@@ -20,7 +20,7 @@ import { readUndone } from './undo.mjs';
 import { readAllowed } from './allowed.mjs';
 import { gitRefuses } from './contract.mjs';
 import { localDay } from './day.mjs';
-import { cli, olderSaid, VERSION } from './copies.mjs';
+import { cli, olderSaid, olderCi, ENGINE, VERSION } from './copies.mjs';
 import { hookVersionNamed, ourCommands, oldestOlder } from './hook-version.mjs';
 import { homedir } from 'node:os';
 
@@ -209,5 +209,8 @@ if (state === 'watching' && (wired === 'user' || wired === 'project')) {
 
 // an older copy on this machine: a bare `sawbuck` and the rule's `npx -y sawbuck check` run that one (copies.mjs)
 { const said = olderSaid(); if (said) { out.push(''); out.push(`   Another copy  ·  ${said.person.replace(/^Sawbuck: /, '')}`); } }
+
+// the check on pull requests here pins an older engine than this release: a fix to the check has not reached it (copies.mjs)
+{ const old = olderCi(join(repo, '.github', 'workflows', 'sawbuck.yml')); if (old) { out.push(''); out.push(`   Pull requests  ·  the check on pull requests here runs an older engine (${old}); this sawbuck pins v${ENGINE}. ${cli('contract')} gives the line to change.`); } }
 
 console.log(out.join('\n'));

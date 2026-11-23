@@ -24,7 +24,7 @@ import { readStdin } from './stdin.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
 import { alignCli, alignOnAttach, alignWould } from './align.mjs';
-import { offerRepo } from './offer.mjs';
+import { offerRepo, canAsk } from './offer.mjs';
 import { shapeCli } from './shape.mjs';
 import { ensureExcluded, clearExcluded, EXCLUDED, RECORD_DIRS } from './exclude.mjs';
 import { repoState, hooksIn, OURS, S_START, WORDS, wordsIn } from './repo-state.mjs';
@@ -35,7 +35,7 @@ import { homedir } from 'node:os';
 import { ownGitOn, personEnv } from './own-git.mjs';
 import { PW } from './bins.mjs';
 import { frameBlock, mandatesInForce, protectedDirty, protectedAmong, blobAt, lockState, gitNames, gitRefuses, stateOf, stateAt, sameState } from './contract.mjs';
-import { cli, onPath, olderOnPath, newerOnPath, olderSaid } from './copies.mjs';
+import { cli, onPath, olderOnPath, newerOnPath, olderSaid, olderCi } from './copies.mjs';
 import { hookVersion, hookVersionNamed, ourCommands, oldestOlder } from './hook-version.mjs';
 ownGitOn();   // Sawbuck's own git calls, and those of the processes it starts: no hook, no fsmonitor, no replace object (own-git.mjs)
 
@@ -449,6 +449,9 @@ switch (cmd) {
     // 0.8.20): a note, never a verdict, in the pull-request comment's own sentence
     if (rep.testsGone) { const t = rep.testsGone; out(`sawbuck: note: ${t.gone} test${t.gone === 1 ? ' that was' : 's that were'} named in the changed files ${t.gone === 1 ? 'is' : 'are'} not named in them now: ${t.names.join(', ')}${t.more ? ` and ${t.more} more` : ''}. A rename reads the same way.`); }
     if (rep.gate && rep.gate.changed) out(`⚠ the gate definition changed in this change (fingerprint ${rep.gate.fingerprint.base} -> ${rep.gate.fingerprint.head}): a metric, guard, evaluatorPath or mandate was added, removed or edited.`);
+    // To a person at a terminal, and never to a pipe (an agent that runs the check): the check on pull requests here
+    // pins an older engine, so a fix to it has not arrived. The workflow file is a protected path and theirs to change.
+    if (canAsk()) { const old = olderCi(join(g('rev-parse', '--show-toplevel') || repo, '.github', 'workflows', 'sawbuck.yml')); if (old) out(`ℹ the check on pull requests here runs an older engine (${old}). ${cli('contract')} gives the line to change, and it is yours to change.`); }
     process.exitCode = code;
     break;
   }

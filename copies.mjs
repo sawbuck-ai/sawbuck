@@ -15,7 +15,11 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MAIN = join(dirname(fileURLToPath(import.meta.url)), 'sawbuck.mjs');
-export const VERSION = (() => { try { return String(JSON.parse(readFileSync(join(dirname(MAIN), 'package.json'), 'utf8')).version || ''); } catch { return ''; } })();
+const PKG = (() => { try { const p = JSON.parse(readFileSync(join(dirname(MAIN), 'package.json'), 'utf8')); return (p && typeof p === 'object') ? p : {}; } catch { return {}; } })();
+export const VERSION = String(PKG.version || '');
+// the engine this release runs, and the commit of it that the check on pull requests is pinned to
+export const ENGINE = String((PKG.dependencies || {}).promptwheel || '');
+export const ACTION_PIN = String(PKG.promptwheelAction || '');
 const real = (p) => { try { return realpathSync(p); } catch { return ''; } };
 
 // three numbers, compared as numbers: 0.1.9 is older than 0.1.10. A version that is not three numbers is neither
@@ -26,6 +30,18 @@ export function older(a, b) {
   if (!x || !y) return false;
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
   return false;
+}
+
+// A fix in the engine reaches the check on pull requests only through the commit its workflow pins, and `contract`
+// writes that workflow once and never again. '' unless the workflow file given pins an OLDER engine than this release:
+// then that engine's version, as "v0.8.9". A workflow on a tag (@v0) follows the tag, and a pin with no version beside
+// it cannot be placed: nothing is said about either. Words only, wherever it is used: a workflow file is a protected
+// path, and the person's.
+export function olderCi(wf) {
+  let text = ''; try { text = readFileSync(wf, 'utf8'); } catch { return ''; }
+  const m = text.match(/^[ \t]*(?:-[ \t]*)?uses:[ \t]*promptwheel-ai\/promptwheel@([0-9a-f]{40})[ \t]*#[ \t]*v(\d+\.\d+\.\d+)/m);
+  if (!m || m[1] === ACTION_PIN || !older(m[2], ENGINE)) return '';
+  return `v${m[2].split('.').map(Number).join('.')}`;
 }
 
 // The first sawbuck on the person's PATH: { path, real, version, self }, or null. `self` when it is this very copy; `version` is

@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PW } from './bins.mjs';
-import { cli } from './copies.mjs';
+import { cli, olderCi } from './copies.mjs';
 import { mandateHits, gitNames } from './contract.mjs';
 import { readCommits } from './lookback.mjs';
 
@@ -21,17 +21,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // tag with write access to pull requests is the kind of thing the unpinned_execution guard exists to flag.
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
 const ACTION = `promptwheel-ai/promptwheel@${PKG.promptwheelAction} # v${PKG.dependencies.promptwheel}`;
-// A fix in the engine reaches a pull-request check only through the commit its workflow pins, and this command writes
-// that workflow once and never again. So it says when the one here pins an older engine than this release. Words only:
-// a workflow file is a protected path, and the person's. A workflow on a tag (@v0) follows the tag and needs no word.
-function olderCi(wf) {
-  let text = ''; try { text = readFileSync(wf, 'utf8'); } catch { return ''; }
-  const m = text.match(/^[ \t]*(?:-[ \t]*)?uses:[ \t]*promptwheel-ai\/promptwheel@([0-9a-f]{40})[ \t]*#[ \t]*v(\d+)\.(\d+)\.(\d+)/m);
-  if (!m || m[1] === PKG.promptwheelAction) return '';
-  const has = [m[2], m[3], m[4]].map(Number), want = String(PKG.dependencies.promptwheel).split('.').map(Number);
-  for (let i = 0; i < 3; i++) if (has[i] !== want[i]) return has[i] < want[i] ? `v${has.join('.')}` : '';
-  return '';
-}
+// This command says when the workflow here pins an older engine than this release (olderCi, copies.mjs).
 const repo = process.argv[2] || process.cwd();
 // --try[=N]: the contract a real run would write, held against the last N commits (20 unless said, 200 at most).
 // It is a dry run that ends in a different report: nothing is written.

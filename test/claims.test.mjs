@@ -2930,6 +2930,33 @@ function leftByAnOlder(before) {
   if (before) json(d, 'promptwheel.config.json', (c) => { const m = c.mandates.find((x) => x.name === 'workflows-frozen'); delete m.allowable; m.reason = 'workflows run with the repository secrets; change them in a separate, reviewed change'; });
   save(d, 'as an older sawbuck left it'); return d;
 }
+// The line above is said by `contract`, and nobody runs `contract` twice. Of six repos that pin their actions by
+// commit, a bot moves the pins in one (proof-bench/pin-bumps, 2026-11-22), so a fix to the check does not travel by
+// itself and nothing told the repo's owner. Two more places say it, both to a person and neither to an agent (a
+// workflow file is a protected path, and theirs): `status`, each time, and `check` when a person runs it at a
+// terminal. No mark is kept: the line goes when the pin moves.
+test('claim: status says when the check on pull requests here pins an older engine, and says nothing when it is current', () => {
+  const d = leftByAnOlder(false);
+  const r = sb(d, 'status'); assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Pull requests {2}· {2}the check on pull requests here runs an older engine \(v0\.8\.9\); this sawbuck pins v\d+\.\d+\.\d+\./);
+  assert.match(r.out, lit(`${PIN} contract gives the line to change.`));
+  edit(d, '.github/workflows/sawbuck.yml', (x) => x.replace(PINNED, pinOf()));
+  assert.doesNotMatch(sb(d, 'status').out, /older engine/, 'a current pin is not spoken of');
+  edit(d, '.github/workflows/sawbuck.yml', (x) => x.replace(PINNED, `promptwheel-ai/promptwheel@${'a'.repeat(40)} # v99.0.0`));
+  assert.doesNotMatch(sb(d, 'status').out, /older engine/, 'nor a newer one, set by hand');
+  const none = repo(true); assert.doesNotMatch(sb(none, 'status').out, /older engine|Pull requests {2}·/, 'nor a repo with no check on pull requests');
+});
+test('claim: sawbuck check tells a person at a terminal about the older engine, and tells a pipe nothing', { skip: spawnSync('script', ['-qec', 'true', '/dev/null'], { encoding: 'utf8' }).status !== 0 && 'no script(1) here' }, () => {
+  const onTerm = (d, ...a) => { const r = spawnSync('script', ['-qec', [process.execPath, CLI, ...a].map((x) => `"${x}"`).join(' '), '/dev/null'], { cwd: d, input: '', encoding: 'utf8', env: ENV, timeout: 120000 }); return (r.stdout || '') + (r.stderr || ''); };
+  const d = leftByAnOlder(false); edit(d, 'src/add.js', (x) => x + '// a note\n'); save(d, 'a change');
+  const SAID = /the check on pull requests here runs an older engine \(v0\.8\.9\)\./;
+  const term = onTerm(d, 'check'); assert.match(term, SAID); assert.match(term, lit(`${PIN} contract gives the line to change, and it is yours to change.`));
+  assert.doesNotMatch(sb(d, 'check').out, /older engine/, 'a pipe is not a person: an agent that runs the check is told nothing of it');
+  const j = sb(d, 'check', '--json'); assert.doesNotMatch(j.out, /older engine/); JSON.parse(j.out.slice(j.out.indexOf('{')));
+  assert.doesNotMatch(onTerm(d, 'check', '--json'), /older engine/, 'and --json stays a report, on a terminal too');
+  edit(d, '.github/workflows/sawbuck.yml', (x) => x.replace(PINNED, pinOf())); save(d, 'ci: the newer check');
+  assert.doesNotMatch(onTerm(d, 'check', '--allow', 'the newer pinned check'), /older engine/, 'and it goes when the pin moves');
+});
 test('claim: a CI check that pins an older engine keeps it; contract says so, gives the line, leaves the file alone, and the change takes one reason', () => {
   const d = leftByAnOlder(false); const wf = join(d, '.github/workflows/sawbuck.yml'); const line = pinOf();
   const r = sb(d, 'contract', '--full'); assert.equal(r.code, 0, r.out);
