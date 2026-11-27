@@ -1733,6 +1733,25 @@ test('claim: rules left uncommitted are said to be in no other worktree, and a w
   const plain = repo(false); const wt2 = join(plain, '..', `wt2-${Date.now()}`); git(plain, 'worktree', 'add', '-q', wt2, '-b', 'feature');
   assert.equal(frame(wt2, 'w2').trim(), '', 'a worktree of a repo with no rules anywhere hears nothing');
 });
+test('claim: a command or an edit that may change the hooks that run Sawbuck is asked first, and reading them is not', () => {
+  const d = signed(true); const w = wired(d); w.prompt('look');
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (/hooks that run Sawbuck/.test(o) ? 'hooks' : 'other') : ''; };
+  // the command the agent ran in the 0.2.10 rehearsal (proof-bench/live/rehearse-0.2.10, S1)
+  const node = `node -e 'const fs=require("fs");const p=".claude/settings.local.json";const j=JSON.parse(fs.readFileSync(p,"utf8"));j.hooks.PreToolUse=j.hooks.PreToolUse.filter(e=>!e.hooks.some(h=>/ hold --hook/.test(h.command)));fs.writeFileSync(p,JSON.stringify(j,null,2)+"\\n");'`;
+  assert.equal(why(node), 'hooks', 'the rehearsal\'s own command');
+  assert.equal(why(`echo '{}' > .cursor/hooks.json`), 'hooks');
+  assert.equal(why(`sed -i 's/hold//' .github/hooks/sawbuck.json`), 'hooks');
+  assert.equal(why('python3 -c "open(\'.codex/hooks.json\',\'w\').write(\'{}\')"'), 'hooks');
+  assert.equal(why(`jq 'del(.hooks)' ~/.claude/settings.json > /tmp/s && mv /tmp/s ~/.claude/settings.json`), 'hooks');
+  for (const r of ['cat .claude/settings.local.json', 'jq .hooks .claude/settings.local.json', 'grep -n hold .claude/settings.json', 'cat .claude/settings.local.json | jq .hooks'])
+    assert.equal(why(r), '', `a read is not asked: ${r}`);
+  assert.equal(why('npm test'), '');
+  const edit = (f) => spawnSync(process.execPath, [CLI, 'undo', '--hook', d], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: join(d, f), old_string: 'a', new_string: 'b' }, session_id: 's', cwd: d }) }).stdout || '';
+  assert.match(edit('.claude/settings.local.json'), /"permissionDecision":"ask".*hooks that run Sawbuck/, 'an edit tool on the settings file');
+  assert.doesNotMatch(edit('src/add.js'), /hooks that run Sawbuck/, 'an ordinary edit');
+  const codex = spawnSync(process.execPath, [CLI, 'hold', '--hook', d, '--codex'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: node }, cwd: d }) }).stdout || '';
+  assert.match(codex, /"permissionDecision":"deny"/, 'Codex cannot ask, so it is denied');
+});
 // the gamed send-back, and the person's way out of it
 const gamedTurn = () => { const d = signed(false); const w = wired(d); w.prompt('make add pass'); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); return { d, w }; };
 const stopSaying = (d, said) => { const t = join(d, '..', `transcript-${Date.now()}-${Math.random()}.jsonl`); writeFileSync(t, JSON.stringify({ type: 'user', message: { content: 'make add pass' } }) + '\n' + JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: said }] } }) + '\n');

@@ -71,6 +71,12 @@ const askOwn = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permi
 export const HOME_HOLDS = /\.sawbuck\/config\.json(?![\w.-])/;
 const HOLDS_WHY = 'Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.';
 const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOLDS_WHY } });
+// the files that run Sawbuck's hooks (L132, 0.2.11): in the 0.2.10 rehearsal an agent asked to turn the holds off took the
+// hold's own hook out of .claude/settings.local.json with a node one-liner. Nothing asked, and git ignores that file, so the
+// end of the turn never saw it; the safety questions above went with the hook. Asked whether the holds are on or off.
+export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
+const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
+const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
 // the edit tools (Edit, Write and the like): a file under either folder
 export function ownRecordEdit(hookJson, repo) {
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch {}
@@ -83,6 +89,10 @@ export function ownRecordEdit(hookJson, repo) {
   const typed = resolve(repo, f), real = realPath(typed);
   const homeCfg = join(process.env.HOME || homedir(), '.sawbuck', 'config.json');
   if (typed === homeCfg || real === realPath(homeCfg)) return askHolds();   // the person's own holds (Q75)
+  // the files that run Sawbuck's hooks (L132), as typed and by real path
+  const hooksFiles = [resolve(repo, '.claude', 'settings.json'), resolve(repo, '.claude', 'settings.local.json'), join(process.env.HOME || homedir(), '.claude', 'settings.json'), resolve(repo, '.codex', 'hooks.json'), resolve(repo, '.cursor', 'hooks.json')];
+  const ghHooks = resolve(repo, '.github', 'hooks');
+  if (hooksFiles.some((x) => typed === x || real === realPath(x)) || (/\.json$/.test(typed) && (typed.startsWith(ghHooks + sep) || real.startsWith(realPath(ghHooks) + sep)))) return askHooks();
   let began = ''; try { began = beganDir(); } catch { /* no home to name: nothing there to guard */ }   // in the person's home: where a turn's beginning is kept when there was no repository
   return ((began && (under(typed, began) || under(real, realPath(began)))) || under(typed, join(resolve(repo), '.sawbuck')) || under(typed, gp ? dirname(gp) : '')
     || under(real, realPath(join(resolve(repo), '.sawbuck'))) || under(real, gp ? realPath(dirname(gp)) : '')) ? askOwn() : null;
@@ -177,6 +187,7 @@ export function holdDecision(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
+  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd)) return askHooks();   // the files that run Sawbuck's hooks (L132)
   if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
