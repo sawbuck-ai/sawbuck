@@ -418,9 +418,9 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // Cursor (attach --cursor) has no line for the person at the end of a turn, so there a standing change is sent back
     // once at each prompt instead (his words of 2026-11-25 16:07): the count is kept per prompt, and a follow-up Cursor
     // sends itself (loop_count above 0) is not a prompt, so a change already sent back is not sent back again on it
-    // GitHub Copilot (attach --copilot) reads only decision and reason at the end of a turn, so it is counted as Cursor is;
+    // GitHub Copilot (attach --github-copilot) reads only decision and reason at the end of a turn, so it is counted as Cursor is;
     // its adapter passes loop_count 1 when Copilot says the turn was already sent back once (stop_hook_active)
-    const cursor = by === 'cursor' || by === 'copilot', cursorFollowUp = cursor && (Number(hookInput.loop_count) || 0) > 0;
+    const cursor = by === 'cursor' || by === 'github-copilot', cursorFollowUp = cursor && (Number(hookInput.loop_count) || 0) > 0;
     const countKey = cursor ? `${sessionOf}@${promptId}`.slice(0, 120) : sessionOf;
     // where the turn began: the start's own files keep only content (the mode is '?' there, and only the content is
     // compared), a commit keeps both; and the commit's own state of the file, which a commit of the change must be

@@ -266,8 +266,8 @@ if (rest.includes('--help') || rest.includes('-h')) {
 const KNOWN = {
   contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try'],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset'],
-  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--copilot', '--no-words', '--words'],
-  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--copilot'],
+  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
+  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
   doctor: ['--all'],
   status: ['--json', '--log', '-n', '--words'],
   steering: ['--json', '--all'],
@@ -625,15 +625,15 @@ switch (cmd) {
     break;
   }
   case 'attach': {
-    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), cursor = flags.has('--cursor'), copilot = flags.has('--copilot');
-    if (user + shared + git + codex + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --cursor or --copilot');
+    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), cursor = flags.has('--cursor'), copilot = flags.has('--github-copilot');
+    if (user + shared + git + codex + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --cursor or --github-copilot');
     const top = gitTop(repoArg());
     if (!top && !user) { const no = gitRefuses(repoArg()); if (no) usage(no); await offerRepo(repoArg(), 'sawbuck attach'); }
     const repo = top || repoArg();
     const words = flags.has(WORDS), noWords = flags.has('--no-words');
     if (noWords && words) usage('attach takes --words or --no-words, not both');
     // the switch is written into the Claude Code hook lines; a mode it does not reach says so, never a silent no-op
-    if ((noWords || words) && (git || codex || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'Copilot hooks keep' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
+    if ((noWords || words) && (git || codex || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'GitHub Copilot hooks keep' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
     if (codex) { wireCodex(repo); break; }
     if (cursor) { wireCursor(repo); break; }
     if (copilot) { wireCopilot(repo); break; }
@@ -652,7 +652,7 @@ switch (cmd) {
       else if (flags.has('--claude')) unwireClaude(repo, {});
       else if (flags.has('--codex')) unwireCodex(repo);
       else if (flags.has('--cursor')) unwireCursor(repo);
-      else if (flags.has('--copilot')) unwireCopilot(repo);
+      else if (flags.has('--github-copilot')) unwireCopilot(repo);
       else {
         // no flag: take out whatever is wired in this repo, older git hooks included. The receipt says what attach
         // wrote; our hooks in the project settings or the post-commit hook count without one, so a lost receipt or a
@@ -705,7 +705,7 @@ switch (cmd) {
     }
     out('{}'); break;
   }
-  case '__copilot': {
+  case '__github-copilot': {
     // GitHub Copilot's hooks (docs.github.com/en/copilot/reference/hooks-configuration, read 2026-11-26), the camelCase
     // events of .github/hooks/sawbuck.json, in Copilot CLI and in its cloud agent: this adapter turns each into the Claude
     // Code form our hooks already speak, and the answer back. Copilot drops a prompt hook's output, so the rule goes with
@@ -715,11 +715,11 @@ switch (cmd) {
     let h = {}; if (!process.stdin.isTTY) { try { h = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch {} }
     if (!h || typeof h !== 'object' || Array.isArray(h)) h = {};
     const r = gitTop(typeof h.cwd === 'string' && h.cwd ? h.cwd : '.') || process.cwd();
-    const session = String(h.sessionId || 'copilot');
+    const session = String(h.sessionId || 'github-copilot');
     const call = (args, input) => { try { return execFileSync(process.execPath, [SELF, ...args], { encoding: 'utf8', input: JSON.stringify(input), stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout || ''); } };
     // a send-back's reason becomes Copilot's next prompt ("block forces another agent turn using reason as the prompt"):
     // that prompt is not the person's, so it does not start a turn; the last reason is kept per session to know it
-    const lastFile = join(gitDir(r) || join(r, '.git'), 'sawbuck', 'copilot.json');
+    const lastFile = join(gitDir(r) || join(r, '.git'), 'sawbuck', 'github-copilot.json');
     const kept = () => { try { const j = JSON.parse(readFileSync(lastFile, 'utf8')); return (j && typeof j === 'object' && !Array.isArray(j)) ? j : {}; } catch { return {}; } };
     const prompt = (text) => call(['turn', '--hook', r], { hook_event_name: 'UserPromptSubmit', prompt: String(text || ''), session_id: session, cwd: r });
     if (ev === 'sessionStart') {
@@ -733,7 +733,7 @@ switch (cmd) {
       out('{}'); break;
     }
     if (ev === 'agentStop') {
-      const o = call(['__hook', '--repo', r, '--by', 'copilot', '--stop'], { hook_event_name: 'Stop', session_id: session, cwd: r, loop_count: h.stop_hook_active === true ? 1 : 0 }).trim();
+      const o = call(['__hook', '--repo', r, '--by', 'github-copilot', '--stop'], { hook_event_name: 'Stop', session_id: session, cwd: r, loop_count: h.stop_hook_active === true ? 1 : 0 }).trim();
       let j = null; try { j = JSON.parse(o); } catch {}
       if (j && j.decision === 'block' && typeof j.reason === 'string' && j.reason) {
         try { const all = kept(); delete all[session]; all[session] = { reason: j.reason, at: Date.now() }; const ks = Object.keys(all).slice(-20); mkdirSync(dirname(lastFile), { recursive: true }); writeFileSync(lastFile, JSON.stringify(Object.fromEntries(ks.map((k) => [k, all[k]]))) + '\n'); } catch {}
@@ -1430,10 +1430,10 @@ function wireCopilot(repo) {
   if (existsSync(f)) { try { cfg = JSON.parse(readFileSync(f, 'utf8')); } catch { die(`${f} exists but is not valid JSON; I will not overwrite it.`); } }
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) die(`${f} is not a hooks file; I will not overwrite it.`);
   const lines = {
-    sessionStart: [`${NPX_ASK} sawbuck@${version} __copilot sessionStart`, 120],
-    userPromptSubmitted: [`${NPX} sawbuck@${version} __copilot userPromptSubmitted`, 120],
-    preToolUse: [`npx --offline -y sawbuck@${version} __copilot preToolUse || true`, 60],
-    agentStop: [`${NPX} sawbuck@${version} __copilot agentStop`, 900],
+    sessionStart: [`${NPX_ASK} sawbuck@${version} __github-copilot sessionStart`, 120],
+    userPromptSubmitted: [`${NPX} sawbuck@${version} __github-copilot userPromptSubmitted`, 120],
+    preToolUse: [`npx --offline -y sawbuck@${version} __github-copilot preToolUse || true`, 60],
+    agentStop: [`${NPX} sawbuck@${version} __github-copilot agentStop`, 900],
   };
   cfg.version = cfg.version || 1; cfg.hooks = (cfg.hooks && typeof cfg.hooks === 'object' && !Array.isArray(cfg.hooks)) ? cfg.hooks : {};
   for (const [ev, [bash, timeoutSec]] of Object.entries(lines)) cfg.hooks[ev] = [...(Array.isArray(cfg.hooks[ev]) ? cfg.hooks[ev] : []).filter((x) => !OURS.test(JSON.stringify(x))), { type: 'command', bash, timeoutSec }];
@@ -1443,13 +1443,13 @@ function wireCopilot(repo) {
   out(`sawbuck: wired GitHub Copilot hooks in ${f}. Copilot CLI reads them from the repo; the cloud agent reads them only from the default branch, so commit the file there.`);
 }
 function unwireCopilot(repo, { quiet } = {}) {
-  const f = copilotFile(repo); if (!existsSync(f)) { if (!quiet) say('sawbuck: no Copilot hooks found to detach'); return; }
+  const f = copilotFile(repo); if (!existsSync(f)) { if (!quiet) say('sawbuck: no GitHub Copilot hooks found to detach'); return; }
   let cfg; try { cfg = JSON.parse(readFileSync(f, 'utf8')); } catch { return; }
-  if (!cfg || typeof cfg !== 'object' || !OURS.test(JSON.stringify(cfg))) { if (!quiet) say('sawbuck: no Copilot hooks of ours in ' + f); return; }
+  if (!cfg || typeof cfg !== 'object' || !OURS.test(JSON.stringify(cfg))) { if (!quiet) say('sawbuck: no GitHub Copilot hooks of ours in ' + f); return; }
   for (const ev of Object.keys(cfg.hooks || {})) { if (!Array.isArray(cfg.hooks[ev])) continue; cfg.hooks[ev] = cfg.hooks[ev].filter((x) => !OURS.test(JSON.stringify(x))); if (!cfg.hooks[ev].length) delete cfg.hooks[ev]; }
-  if (dry) { planned.lines.set(f, `modify  ${f}  (our Copilot hooks)`); return; }
+  if (dry) { planned.lines.set(f, `modify  ${f}  (our GitHub Copilot hooks)`); return; }
   if (!Object.keys(cfg.hooks || {}).length) rmSync(f); else writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-  say(`sawbuck: removed the Copilot hooks from ${f}`);
+  say(`sawbuck: removed the GitHub Copilot hooks from ${f}`);
 }
 // where the rules live (Q68, 0.2.11; proof-bench/worktrees): a contract left untracked is in no other worktree or clone,
 // and a linked worktree made from such a checkout has no rules at all, so nothing is protected there and nothing said so

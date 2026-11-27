@@ -1650,13 +1650,13 @@ test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow
   assert.ok(!/\.cursor/.test(git(d, 'status', '--porcelain')));
   assert.equal(sb(d, 'detach', '--cursor').code, 0); assert.ok(!existsSync(join(d, '.cursor/hooks.json')));
 });
-test('claim: attach --copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
-  const d = signed(false); const r = sb(d, 'attach', '--copilot'); assert.equal(r.code, 0, r.out);
+test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
+  const d = signed(false); const r = sb(d, 'attach', '--github-copilot'); assert.equal(r.code, 0, r.out);
   const f = join(d, '.github/hooks/sawbuck.json'); const h = JSON.parse(readFileSync(f, 'utf8')); assert.equal(h.version, 1);
   const V = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8')).version;
   for (const ev of ['sessionStart', 'userPromptSubmitted', 'preToolUse', 'agentStop']) {
     assert.equal(h.hooks[ev].length, 1, ev); assert.equal(h.hooks[ev][0].type, 'command', ev);
-    assert.ok(h.hooks[ev][0].bash.includes(`sawbuck@${V} __copilot ${ev}`), `${ev}: ${h.hooks[ev][0].bash}`); assert.ok(h.hooks[ev][0].timeoutSec >= 60, ev);
+    assert.ok(h.hooks[ev][0].bash.includes(`sawbuck@${V} __github-copilot ${ev}`), `${ev}: ${h.hooks[ev][0].bash}`); assert.ok(h.hooks[ev][0].timeoutSec >= 60, ev);
   }
   assert.ok(h.hooks.agentStop[0].timeoutSec >= 600, 'the check re-runs tests: Copilot skips a hook after 30 seconds unless told');
   assert.match(h.hooks.preToolUse[0].bash, /^npx --offline .*\|\| true$/, 'a preToolUse line that cannot start must never deny the tool call');
@@ -1692,10 +1692,10 @@ test('claim: attach --copilot wires GitHub Copilot: a gamed commit is sent back 
   // a resumed session gets the rule again; the record stays out of git status; detach takes the file out
   assert.match(json(run('sessionStart', { source: 'resume' })).additionalContext || '', /rules \(sawbuck\)/);
   assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of Sawbuck\'s shows in git status');
-  assert.equal(sb(d, 'detach', '--copilot').code, 0); assert.ok(!existsSync(f));
+  assert.equal(sb(d, 'detach', '--github-copilot').code, 0); assert.ok(!existsSync(f));
 });
 test('claim: under GitHub Copilot a protected change is sent back once at each prompt, and not again on Copilot\'s own continuation', () => {
-  const d = signed(true); assert.equal(sb(d, 'attach', '--copilot').code, 0); save(d, 'the Copilot hooks');
+  const d = signed(true); assert.equal(sb(d, 'attach', '--github-copilot').code, 0); save(d, 'the Copilot hooks');
   const h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8'));
   const bin = mkdtempSync(join(tmpdir(), 'claims-bin-'));
   writeFileSync(join(bin, 'npx'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in sawbuck@*) shift; break;; *) shift;; esac; done\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`, { mode: 0o755 });
@@ -1708,14 +1708,14 @@ test('claim: under GitHub Copilot a protected change is sent back once at each p
   assert.deepEqual(stop(true), {}, 'not again on Copilot\'s own continuation');
   run('userPromptSubmitted', { prompt: 'next' }); assert.match(stop(false).reason || '', /promptwheel\.config\.json/, 'the person\'s next prompt: sent back once at it, as there is no line for the person at the end of a Copilot turn');
 });
-test('claim: attach --copilot keeps hooks of the person\'s own in the same file, and detach leaves them', () => {
+test('claim: attach --github-copilot keeps hooks of the person\'s own in the same file, and detach leaves them', () => {
   const d = signed(true); const mine = { type: 'command', bash: './scripts/lint.sh', timeoutSec: 30 };
   put(d, '.github/hooks/sawbuck.json', JSON.stringify({ version: 1, hooks: { preToolUse: [mine] } }));
-  assert.equal(sb(d, 'attach', '--copilot').code, 0);
+  assert.equal(sb(d, 'attach', '--github-copilot').code, 0);
   let h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8')); assert.deepEqual(h.hooks.preToolUse[0], mine); assert.equal(h.hooks.preToolUse.length, 2);
-  assert.equal(sb(d, 'attach', '--copilot').code, 0, 'attach again');
+  assert.equal(sb(d, 'attach', '--github-copilot').code, 0, 'attach again');
   h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8')); assert.equal(h.hooks.preToolUse.length, 2, 'ours once, not twice');
-  assert.equal(sb(d, 'detach', '--copilot').code, 0);
+  assert.equal(sb(d, 'detach', '--github-copilot').code, 0);
   h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8')); assert.deepEqual(h, { version: 1, hooks: { preToolUse: [mine] } });
 });
 test('claim: rules left uncommitted are said to be in no other worktree, and a worktree made from them says it has none', () => {
