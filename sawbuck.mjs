@@ -321,7 +321,7 @@ switch (cmd) {
     const g = (...a) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
     // 64 (EX_USAGE) for every "could not run" below, never a verdict code: a script or CI must not read it as gamed (2).
     if (!g('rev-parse', '--git-dir')) { const no = gitRefuses(repo); if (no) { out(`sawbuck: ${no}`); process.exit(64); } await offerRepo(repo, 'sawbuck check after your first commit'); }
-    if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); process.exit(64); }
+    if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); if (pass.includes('--allow')) out('✎ your reason was not kept: there is no commit yet for it to go with.'); process.exit(64); }
     const uncommitted = g('status', '--porcelain').length > 0;
     const dirty = !base && !head && uncommitted;
     // --working on a clean tree would read the tree against the commit it already is, and call that held

@@ -3608,6 +3608,12 @@ const noCommitYet = () => {
   return d;
 };
 const sentBackFor = (o, rule) => /"decision":"block"/.test(o) && (!rule || o.includes(rule));
+test('claim: with no commit yet, check --allow says the reason was not kept', () => {
+  const d = noCommitYet(); put(d, '.npmrc', 'registry=https://example.invalid/\n');
+  const r = sb(d, 'check', '--allow', 'the person asked for it'); assert.equal(r.code, 64, r.out);
+  assert.match(r.out, /no commit yet/); assert.match(r.out, lit('✎ your reason was not kept: there is no commit yet for it to go with.'), r.out);
+  assert.doesNotMatch(sb(d, 'check').out, /your reason was not kept/, 'only when a reason was given');
+});
 test('claim: in a repository with no commit yet, the turn that ran contract and attach is not sent back for the contract it wrote, and neither is the next turn, with the files untracked or staged', () => {
   const d = noCommitYet(); const { prompt, stop } = ownHooks(d);
   assert.ok(!sentBackFor(stop()), 'the turn that set Sawbuck up');
