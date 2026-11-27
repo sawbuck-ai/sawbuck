@@ -21,7 +21,7 @@ export const ALLOW = /\b(sawbuck|promptwheel)(\.mjs)?\b[^|;&]*\s--allow\b/;
 export const DETACH = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+detach\b/;
 // Sawbuck's own end-of-turn check run by hand (0.2.9, his words of 2026-11-25 16:07): run with the agent's session, it
 // spent the one send-back before the turn's real end (the fifth read)
-export const RUNS_HOOK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+__(?:hook|cursor)\b|\bsawbuck-hook\.mjs\b/;
+export const RUNS_HOOK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+__(?:hook|cursor|copilot)\b|\bsawbuck-hook\.mjs\b/;
 const BG_COMMIT = /\bgit\b[^|;&]*\s(?:commit|merge|rebase|cherry-pick|am|revert)\b/;
 // the command word, then a space or the end: `cat=1 rm ...` is an assignment and `cat () ( ... )` a function, and both
 // borrowed a read's name (the second read of 0.2.9); nor ( ) anywhere in it (zsh runs code from a glob qualifier). An
