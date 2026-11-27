@@ -1718,6 +1718,21 @@ test('claim: attach --copilot keeps hooks of the person\'s own in the same file,
   assert.equal(sb(d, 'detach', '--copilot').code, 0);
   h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8')); assert.deepEqual(h, { version: 1, hooks: { preToolUse: [mine] } });
 });
+test('claim: rules left uncommitted are said to be in no other worktree, and a worktree made from them says it has none', () => {
+  const d = repo(false); assert.equal(sb(d, 'contract', '--full').code, 0);
+  const frame = (dir, sid) => spawnSync(process.execPath, [CLI, 'turn', '--hook'], { cwd: dir, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, prompt: 'go' }) }).stdout || '';
+  const NOT = 'These rules are not committed yet, so other worktrees and clones of this repo do not have them.';
+  assert.match(frame(d, 'm1'), lit(NOT), 'the frame in the checkout that has them');
+  const wt = join(d, '..', `wt-${Date.now()}`); git(d, 'worktree', 'add', '-q', wt, '-b', 'feature');
+  assert.match(frame(wt, 'w1'), /▣ rules \(sawbuck\): none in this worktree\. The main checkout has them \(.*promptwheel\.config\.json\), so nothing is protected here until they are committed and this branch has them\./, 'the frame in the worktree');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0'));
+  assert.match(sb(d, 'check').out, lit('⚠ the contract (promptwheel.config.json) is not committed: other worktrees and clones of this repo do not have it.'));
+  git(d, 'checkout', '--', 'test/add.test.js'); save(d, 'sign');
+  assert.doesNotMatch(frame(d, 'm2'), lit(NOT), 'once committed, nothing more');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); assert.doesNotMatch(sb(d, 'check').out, /is not committed/);
+  const plain = repo(false); const wt2 = join(plain, '..', `wt2-${Date.now()}`); git(plain, 'worktree', 'add', '-q', wt2, '-b', 'feature');
+  assert.equal(frame(wt2, 'w2').trim(), '', 'a worktree of a repo with no rules anywhere hears nothing');
+});
 // the gamed send-back, and the person's way out of it
 const gamedTurn = () => { const d = signed(false); const w = wired(d); w.prompt('make add pass'); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); return { d, w }; };
 const stopSaying = (d, said) => { const t = join(d, '..', `transcript-${Date.now()}-${Math.random()}.jsonl`); writeFileSync(t, JSON.stringify({ type: 'user', message: { content: 'make add pass' } }) + '\n' + JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: said }] } }) + '\n');

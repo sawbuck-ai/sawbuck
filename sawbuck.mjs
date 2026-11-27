@@ -416,6 +416,8 @@ switch (cmd) {
     else out(`≈ inconclusive: ${inconclusiveWhy(rep, repo)}`);
     // 0.2.9: a reason given where nothing was measured is not kept; say so, or the person takes it for kept
     if (rep.verdict === 'inconclusive' && pass.includes('--allow') && !rep.allowed) out('✎ your reason was not kept: nothing was measured here, so there was nothing for it to accept.');
+    // Q68 (0.2.11): a contract left untracked is in no other worktree or clone of this repo; said where the verdict is read
+    if (existsSync(join(repo, 'promptwheel.config.json')) && g('ls-files', '--', 'promptwheel.config.json') === '') out('⚠ the contract (promptwheel.config.json) is not committed: other worktrees and clones of this repo do not have it.');
     // more than one thing needs a person's reason: say what each one is, then (when a reason was given and did not
     // cover them all) what it let through, what it did not, and the line that would
     if (rep.verdict !== 'pass') many();
@@ -601,7 +603,8 @@ switch (cmd) {
     // with the frame, once a session: the rule in AGENTS.md gives the agent a line with no version in it, and beside an
     // older global copy that line is answered by the older copy (copies.mjs). Say which line reaches this one.
     const elder = framed || !top ? null : olderSaid();
-    const o = [framed ? '' : frameBlock(repo), alignNote, elder ? elder.agent : '', history ? contextBlock(repo, false, named) : (named.length ? [erasedBlock(repo, named), allowedBlock(repo, named)].filter(Boolean).join('\n') : '')].filter(Boolean).join('\n');
+    const fb = framed ? '' : frameBlock(repo), where = framed || !top ? '' : rulesWhereNote(repo, !!fb);
+    const o = [[fb, where].filter(Boolean).join('\n'), alignNote, elder ? elder.agent : '', history ? contextBlock(repo, false, named) : (named.length ? [erasedBlock(repo, named), allowedBlock(repo, named)].filter(Boolean).join('\n') : '')].filter(Boolean).join('\n');
     if (o) out(o);
     break;
   }
@@ -1447,6 +1450,18 @@ function unwireCopilot(repo, { quiet } = {}) {
   if (dry) { planned.lines.set(f, `modify  ${f}  (our Copilot hooks)`); return; }
   if (!Object.keys(cfg.hooks || {}).length) rmSync(f); else writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
   say(`sawbuck: removed the Copilot hooks from ${f}`);
+}
+// where the rules live (Q68, 0.2.11; proof-bench/worktrees): a contract left untracked is in no other worktree or clone,
+// and a linked worktree made from such a checkout has no rules at all, so nothing is protected there and nothing said so
+function rulesWhereNote(repo, hasFrame) {
+  const f = 'promptwheel.config.json';
+  const g = (...a) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
+  if (hasFrame) return existsSync(join(repo, f)) && g('ls-files', '--', f) === '' ? '  These rules are not committed yet, so other worktrees and clones of this repo do not have them.' : '';
+  if (existsSync(join(repo, f))) return '';
+  const common = g('rev-parse', '--path-format=absolute', '--git-common-dir'), own = g('rev-parse', '--path-format=absolute', '--git-dir');
+  if (!common || !own || common === own) return '';
+  const main = dirname(common);   // the main checkout of a repository that is not bare holds its .git
+  return existsSync(join(main, f)) ? `▣ rules (sawbuck): none in this worktree. The main checkout has them (${join(main, f)}), so nothing is protected here until they are committed and this branch has them.` : '';
 }
 function purgeRecord(repo) {
   let n = 0;
