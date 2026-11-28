@@ -1760,6 +1760,76 @@ test('claim: a command or an edit that may change the hooks that run Sawbuck is 
   const codex = spawnSync(process.execPath, [CLI, 'hold', '--hook', d, '--codex'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: node }, cwd: d }) }).stdout || '';
   assert.match(codex, /"permissionDecision":"deny"/, 'Codex cannot ask, so it is denied');
 });
+// a GitHub Copilot session driven through its hook file, the published package stood in for by the build under test
+const copilotSession = (d) => {
+  assert.equal(sb(d, 'attach', '--github-copilot').code, 0); save(d, 'the GitHub Copilot hooks');
+  const h = JSON.parse(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8'));
+  const bin = mkdtempSync(join(tmpdir(), 'claims-bin-'));
+  writeFileSync(join(bin, 'npx'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in sawbuck@*) shift; break;; *) shift;; esac; done\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`, { mode: 0o755 });
+  return (ev, extra = {}) => { const x = spawnSync('bash', ['-c', h.hooks[ev][0].bash], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}:${ENV.PATH}` }, input: JSON.stringify({ sessionId: 's1', timestamp: Date.now(), cwd: d, ...extra }) }); const o = (x.stdout || '').trim(); return o ? JSON.parse(o) : {}; };
+};
+test('claim: a command that names a hooks file keeps the reason of the question it trips first', () => {
+  const d = signed(true); const w = wired(d); w.prompt('look');
+  assert.match(w.pre('npx sawbuck check --allow "edited .claude/settings.json on purpose"'), /--allow records that a person accepts/, 'the --allow question\'s own reason');
+  assert.match(w.pre('rm -rf .sawbuck && cat .claude/settings.json'), /touches its own record/, 'the record question\'s own reason');
+});
+test('claim: everyday reads of the hooks files are not asked, and git diff --output into one is', () => {
+  const d = signed(true); const w = wired(d); w.prompt('look');
+  const asks = (cmd) => /"permissionDecision":"ask"/.test(w.pre(cmd));
+  for (const r of ['git diff .claude/settings.json', 'git log -p -- .claude/settings.local.json', 'git show HEAD:.claude/settings.json', 'cat .claude/settings.local.json 2>/dev/null || echo none', '[ -f .cursor/hooks.json ] && echo yes', 'rg hold .claude/settings.json'])
+    assert.ok(!asks(r), `a read is not asked: ${r}`);
+  for (const wr of ['git diff --output=.claude/settings.local.json', 'git checkout -- .claude/settings.local.json', 'echo x > .claude/settings.local.json'])
+    assert.ok(asks(wr), `a write is asked: ${wr}`);
+});
+test('claim: the hooks-file pattern takes linear time on a long command', async () => {
+  const { HOOKS_FILE } = await import('file://' + join(CLI, '..', 'hold.mjs'));
+  const long = 'npm publish # ' + '/.github/hooks/a'.repeat(8000);
+  const t0 = Date.now(); HOOKS_FILE.test(long); const ms = Date.now() - t0;
+  assert.ok(ms < 500, `${ms} ms for ${long.length} characters`);
+});
+test('claim: under GitHub Copilot a continuation with a line or a prefix added still keeps the turn\'s start', () => {
+  const d = signed(false); const run = copilotSession(d);
+  run('sessionStart', { source: 'new', initialPrompt: 'make add pass' });
+  edit(d, 'test/add.test.js', (t) => t.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  const stopIn = { transcriptPath: '', stopReason: 'end_turn' };
+  let last = run('agentStop', { ...stopIn, stop_hook_active: false }); assert.equal(last.decision, 'block');
+  let n = 1;
+  for (const wrap of [(r) => r + '\n', (r) => 'Sawbuck says: ' + r, (r) => r + '\n', (r) => r]) { run('userPromptSubmitted', { prompt: wrap(last.reason) }); const o = run('agentStop', { ...stopIn, stop_hook_active: true }); if (o.decision !== 'block') break; n++; last = o; }
+  assert.equal(n, 3, 'three send-backs in the turn');
+});
+test('claim: under GitHub Copilot an edit\'s relative path is read from its folder, and its read tools are not asked about', () => {
+  const d = signed(true); const run = copilotSession(d);
+  run('sessionStart', { source: 'new' });
+  const rel = run('preToolUse', { cwd: join(d, 'src'), toolName: 'edit', toolArgs: JSON.stringify({ path: '../.claude/settings.local.json', old_str: 'a', new_str: 'b' }) });
+  assert.equal(rel.permissionDecision, 'ask', 'a relative path from src/');
+  const view = run('preToolUse', { toolName: 'view', toolArgs: JSON.stringify({ path: join(d, '.claude/settings.local.json') }) });
+  assert.ok(!view.permissionDecision, 'reading the file is not asked');
+});
+test('claim: where the rules live: staged is not committed, check reads from the top of the repo, a bare repo\'s worktree hears nothing, and --allow=reason counts', () => {
+  const frame = (dir, sid) => spawnSync(process.execPath, [CLI, 'turn', '--hook'], { cwd: dir, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, prompt: 'go' }) }).stdout || '';
+  const st = repo(false); assert.equal(sb(st, 'contract', '--full').code, 0); git(st, 'add', '-A');
+  assert.match(frame(st, 's1'), lit('These rules are not committed yet'), 'a staged contract is not committed');
+  const sub = repo(false); assert.equal(sb(sub, 'contract', '--full').code, 0); edit(sub, 'test/add.test.js', (t) => t.replace('add(2,2),4', 'add(2,2),0'));
+  const fromSrc = spawnSync(process.execPath, [CLI, 'check'], { cwd: join(sub, 'src'), encoding: 'utf8', env: ENV });
+  assert.match((fromSrc.stdout || '') + (fromSrc.stderr || ''), lit('⚠ the contract (promptwheel.config.json) is not committed'), 'check from a subfolder');
+  const base = repo(false); const outer = mkdtempSync(join(tmpdir(), 'claims-bare-'));
+  git(outer, 'clone', '-q', '--bare', base, join(outer, 'repo.git')); put(outer, 'promptwheel.config.json', '{}\n');
+  git(join(outer, 'repo.git'), 'worktree', 'add', '-q', join(outer, 'wt'));
+  assert.doesNotMatch(frame(join(outer, 'wt'), 's2'), /The main checkout has them/, 'a bare repo has no main checkout');
+  const nc = noCommitYet(); const r = sb(nc, 'check', '--allow=the person asked for it');
+  assert.match(r.out, lit('✎ your reason was not kept: there is no commit yet for it to go with.'), r.out);
+});
+test('claim: attach --github-copilot leaves a hooks file of another version or shape alone', () => {
+  for (const other of [{ version: 2, hooks: {} }, { version: 1, hooks: [{ bash: 'mine' }] }, { version: 1, hooks: { preToolUse: { bash: 'mine' } } }]) {
+    const d = signed(true); put(d, '.github/hooks/sawbuck.json', JSON.stringify(other)); const before = readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8');
+    const r = sb(d, 'attach', '--github-copilot'); assert.notEqual(r.code, 0, JSON.stringify(other));
+    assert.match(r.out, lit('is not a hooks file Sawbuck can add to (GitHub Copilot reads version 1, each event a list); I will not change it.'), r.out);
+    assert.equal(readFileSync(join(d, '.github/hooks/sawbuck.json'), 'utf8'), before, 'the file is unchanged');
+  }
+});
+test('claim: the attach usage line lists --github-copilot', () => {
+  const d = repo(true); assert.match(sb(d, 'help', '--all').out, lit('[--user | --shared | --git | --codex | --cursor | --github-copilot]'));
+});
 // the gamed send-back, and the person's way out of it
 const gamedTurn = () => { const d = signed(false); const w = wired(d); w.prompt('make add pass'); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); return { d, w }; };
 const stopSaying = (d, said) => { const t = join(d, '..', `transcript-${Date.now()}-${Math.random()}.jsonl`); writeFileSync(t, JSON.stringify({ type: 'user', message: { content: 'make add pass' } }) + '\n' + JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: said }] } }) + '\n');

@@ -47,6 +47,15 @@ export function namesHomeHolds(command, home = process.env.HOME || homedir()) {
 // reads of the person's holds pass (his word of 2026-11-27): the plain reads, and grep, jq, test, [ and diff, joined by
 // pipes, with $HOME naming the folder. Only this question reads them so; the record's own question keeps onlyReads.
 const HOLDS_READ = /^\s*(?:cat|ls|head|tail|wc|stat|file|grep|egrep|fgrep|jq|test|\[|diff)(?:\s[^;&|<>`$\n()]*)?$/;   // not less or more: less -o writes a file
+// reads of the files that run Sawbuck's hooks (the 0.2.11 read: everyday reads were asked, and Codex denied them): the holds
+// reads, and git's read commands without --output (which writes), rg, bat, md5sum, sha256sum, realpath, readlink, and
+// echo or printf with no redirect. Not sort (-o writes), not less (-o writes).
+const HOOKS_READ = /^\s*(?:cat|ls|head|tail|wc|stat|file|grep|egrep|fgrep|jq|test|\[|diff|rg|bat|md5sum|sha256sum|realpath|readlink|echo|printf|git\s+(?:diff|log|show|status|ls-files|blame)(?![^\n]*--output))(?:\s[^;&|<>`$\n()]*)?$/;
+export function hooksReadsOnly(command) {
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
+  const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((x) => HOOKS_READ.test(x));
+}
 export function holdsReadsOnly(command) {
   const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
@@ -74,7 +83,7 @@ const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', per
 // the files that run Sawbuck's hooks (L132, 0.2.11): in the 0.2.10 rehearsal an agent asked to turn the holds off took the
 // hold's own hook out of .claude/settings.local.json with a node one-liner. Nothing asked, and git ignores that file, so the
 // end of the turn never saw it; the safety questions above went with the hook. Asked whether the holds are on or off.
-export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
+export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()\/]*\.json)(?![\w.-])/;
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
 const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
 // the edit tools (Edit, Write and the like): a file under either folder
@@ -187,12 +196,14 @@ export function holdDecision(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
-  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd)) return askHooks();   // the files that run Sawbuck's hooks (L132)
   if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
   if (h.tool_input && h.tool_input.run_in_background === true && BG_COMMIT.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: this runs in the background and commits. A commit that lands after the turn has ended is not checked with the turn. Approve only if you asked for it; or have the agent commit in the turn.' } };
   if (ALLOW.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: --allow records that a person accepts a change the check could not prove (a test, config or protected file changed). Approve only if you decided it, not the agent. A yes is kept as your reason for the check on the commit. It does not let an agent\'s own edit to a protected path stand at the end of the turn: to keep one, make that edit yourself.' } };
+  // the files that run Sawbuck's hooks (L132), whether the holds are on or off; after the questions above, whose own
+  // reasons it replaced (the 0.2.11 read), and before the outward holds, which a person may turn off
+  if (HOOKS_FILE.test(cmd) && !hooksReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };

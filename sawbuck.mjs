@@ -28,7 +28,7 @@ import { shapeCli } from './shape.mjs';
 import { ensureExcluded, clearExcluded, EXCLUDED, RECORD_DIRS } from './exclude.mjs';
 import { repoState, hooksIn, OURS, S_START, WORDS, wordsIn } from './repo-state.mjs';
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, rmdirSync, rmSync, readdirSync, statSync } from 'node:fs';
-import { basename, join, dirname, resolve, relative } from 'node:path';
+import { basename, join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { ownGitOn, personEnv } from './own-git.mjs';
@@ -133,7 +133,7 @@ Usage:
                             notes from what your git history shows actually breaks, plus a short guide in
                             AGENTS.md (--no-agent-block to skip). Wizard in a terminal, non-interactive in
                             a pipe/CI (or --yes). An existing config needs --force.
-  sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor] [--words | --no-words] [--dry-run]
+  sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a
                             promptwheel.config.json. --shared: a tracked settings file a team commits.
@@ -323,7 +323,7 @@ switch (cmd) {
     const g = (...a) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
     // 64 (EX_USAGE) for every "could not run" below, never a verdict code: a script or CI must not read it as gamed (2).
     if (!g('rev-parse', '--git-dir')) { const no = gitRefuses(repo); if (no) { out(`sawbuck: ${no}`); process.exit(64); } await offerRepo(repo, 'sawbuck check after your first commit'); }
-    if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); if (pass.includes('--allow')) out('✎ your reason was not kept: there is no commit yet for it to go with.'); process.exit(64); }
+    if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); if (pass.some((x) => x === '--allow' || x.startsWith('--allow='))) out('✎ your reason was not kept: there is no commit yet for it to go with.'); process.exit(64); }
     const uncommitted = g('status', '--porcelain').length > 0;
     const dirty = !base && !head && uncommitted;
     // --working on a clean tree would read the tree against the commit it already is, and call that held
@@ -419,7 +419,8 @@ switch (cmd) {
     // 0.2.9: a reason given where nothing was measured is not kept; say so, or the person takes it for kept
     if (rep.verdict === 'inconclusive' && pass.includes('--allow') && !rep.allowed) out('✎ your reason was not kept: nothing was measured here, so there was nothing for it to accept.');
     // Q68 (0.2.11): a contract left untracked is in no other worktree or clone of this repo; said where the verdict is read
-    if (existsSync(join(repo, 'promptwheel.config.json')) && g('ls-files', '--', 'promptwheel.config.json') === '') out('⚠ the contract (promptwheel.config.json) is not committed: other worktrees and clones of this repo do not have it.');
+    const topOf = g('rev-parse', '--show-toplevel') || repo;   // from a subfolder too (the 0.2.11 read)
+    if (existsSync(join(topOf, 'promptwheel.config.json')) && !g('ls-tree', '--full-tree', '--name-only', 'HEAD', '--', 'promptwheel.config.json')) out('⚠ the contract (promptwheel.config.json) is not committed: other worktrees and clones of this repo do not have it.');
     // more than one thing needs a person's reason: say what each one is, then (when a reason was given and did not
     // cover them all) what it let through, what it did not, and the line that would
     if (rep.verdict !== 'pass') many();
@@ -731,7 +732,9 @@ switch (cmd) {
     }
     if (ev === 'userPromptSubmitted') {
       const p = String(h.prompt || ''), own = kept()[session];
-      if (!(p && own && own.reason === p)) prompt(p);
+      // spaces folded, and a prompt that holds the reason's start counts too: Copilot may add a line or a prefix (the 0.2.11 read)
+      const fold = (x) => String(x || '').replace(/\s+/g, ' ').trim(), P = fold(p), R = own ? fold(own.reason) : '';
+      if (!(P && R && (P === R || P.includes(R.slice(0, 160))))) prompt(p);
       out('{}'); break;
     }
     if (ev === 'agentStop') {
@@ -754,9 +757,12 @@ switch (cmd) {
       } else {
         // GitHub's pages do not name the edit tools' arguments: each plain string argument is read as a path, and one
         // that lands in Sawbuck's own record is asked about
-        for (const v of Object.values(a)) {
+        // its read tools are not asked about (the 0.2.11 read); a relative path is read from the payload's cwd
+        const READS = new Set(['view', 'grep', 'glob', 'rg', 'web_fetch', 'web_search', 'ask_user', 'task', 'update_todo']);
+        const from = typeof h.cwd === 'string' && h.cwd ? h.cwd : r;
+        if (!READS.has(tool)) for (const v of Object.values(a)) {
           if (typeof v !== 'string' || !v || v.length > 4096 || /[\n\r\0]/.test(v)) continue;
-          d = ownRecordEdit(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: v } }), r); if (d) break;
+          d = ownRecordEdit(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: isAbsolute(v) ? v : resolve(from, v) } }), r); if (d) break;
         }
       }
       const o = d && d.hookSpecificOutput;
@@ -1430,7 +1436,11 @@ function copilotFile(repo) { return join(repo, '.github', 'hooks', 'sawbuck.json
 function wireCopilot(repo) {
   const f = copilotFile(repo); let cfg = {};
   if (existsSync(f)) { try { cfg = JSON.parse(readFileSync(f, 'utf8')); } catch { die(`${f} exists but is not valid JSON; I will not overwrite it.`); } }
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) die(`${f} is not a hooks file; I will not overwrite it.`);
+  // a file of another version or shape is left alone, not rewritten (the 0.2.11 read: version 2 was kept and "wired", and
+  // hooks or an event that were not lists were replaced, dropping the person's own entries)
+  const shapeOk = cfg && typeof cfg === 'object' && !Array.isArray(cfg) && (cfg.version === undefined || cfg.version === 1)
+    && (cfg.hooks === undefined || (cfg.hooks && typeof cfg.hooks === 'object' && !Array.isArray(cfg.hooks) && Object.values(cfg.hooks).every((x) => Array.isArray(x))));
+  if (!shapeOk) die(`${f} is not a hooks file Sawbuck can add to (GitHub Copilot reads version 1, each event a list); I will not change it.`);
   const lines = {
     sessionStart: [`${NPX_ASK} sawbuck@${version} __github-copilot sessionStart`, 120],
     userPromptSubmitted: [`${NPX} sawbuck@${version} __github-copilot userPromptSubmitted`, 120],
@@ -1458,10 +1468,12 @@ function unwireCopilot(repo, { quiet } = {}) {
 function rulesWhereNote(repo, hasFrame) {
   const f = 'promptwheel.config.json';
   const g = (...a) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
-  if (hasFrame) return existsSync(join(repo, f)) && g('ls-files', '--', f) === '' ? '  These rules are not committed yet, so other worktrees and clones of this repo do not have them.' : '';
+  if (hasFrame) return existsSync(join(repo, f)) && !g('ls-tree', '--full-tree', '--name-only', 'HEAD', '--', f) ? '  These rules are not committed yet, so other worktrees and clones of this repo do not have them.' : '';
   if (existsSync(join(repo, f))) return '';
   const common = g('rev-parse', '--path-format=absolute', '--git-common-dir'), own = g('rev-parse', '--path-format=absolute', '--git-dir');
   if (!common || !own || common === own) return '';
+  // a worktree of a bare repository has no main checkout (the 0.2.11 read: a file beside the bare repo was named as one)
+  try { if (execFileSync('git', ['--git-dir', common, 'rev-parse', '--is-bare-repository'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true') return ''; } catch { return ''; }
   const main = dirname(common);   // the main checkout of a repository that is not bare holds its .git
   return existsSync(join(main, f)) ? `▣ rules (sawbuck): none in this worktree. The main checkout has them (${join(main, f)}), so nothing is protected here until they are committed and this branch has them.` : '';
 }
