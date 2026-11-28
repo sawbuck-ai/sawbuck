@@ -2,6 +2,25 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published.
 
+## 0.2.11 (2026-11-27): GitHub Copilot
+
+- **GitHub Copilot too (not yet run end to end).** `sawbuck attach --github-copilot` writes `.github/hooks/sawbuck.json`
+  for Copilot CLI and Copilot's cloud agent: the check at the end of each turn, where a gamed commit is sent back
+  (three times at most), and the hold, which asks before an outward shell command. The cloud agent has no one to
+  ask, so there the command is refused, with the reason. The cloud agent reads the file only from the default
+  branch, so commit it there. The line that runs before each tool call never waits on the network, and never
+  refuses a tool call when Sawbuck cannot start.
+- **A change to the hooks that run Sawbuck is asked about first.** A command or an edit that may change Claude
+  Code's settings files (`.claude/settings.json`, `.claude/settings.local.json`, `~/.claude/settings.json`) or the
+  hooks files of Codex, Cursor or GitHub Copilot is asked first, whether the holds are on or off; reading them is
+  not. Before, an agent asked to turn the holds off could take the hold's own hook out of
+  `.claude/settings.local.json` unasked, and nothing was sent back, since git ignores that file.
+- **Where the rules live.** When the contract is not committed yet, the rules and `check` say so, since other
+  worktrees and clones of the repo do not have it, and a worktree made from such a checkout says it has no rules.
+  Before, a worktree made while the contract was uncommitted had no protected paths, and nothing said so.
+- **`check --allow` before a first commit says the reason was not kept.** Before, it said only that there was no
+  commit yet.
+
 ## 0.2.10 (2026-11-27): a setting the agent writes does not take effect
 
 - **A setting the agent writes does not take effect.** `enforce.maxBlocks` and `enforce.remindTurns` in

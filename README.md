@@ -26,7 +26,7 @@ npx sawbuck check
 # 2 · give this repo its rules: the written rule, protected paths, and your tests if it has no config yet
 npm i -g sawbuck          # a global copy does not update itself: run `npm i -g sawbuck@latest` for a new release
 sawbuck contract          # --full adds supply-chain guards, a repo lock and, on a GitHub repo, a CI check
-sawbuck attach            # watch every Claude Code turn in this repo (--shared for a team file, --codex for Codex, --cursor for Cursor, --git for any other agent)
+sawbuck attach            # watch every Claude Code turn in this repo (--shared for a team file, --codex for Codex, --cursor for Cursor, --github-copilot for GitHub Copilot, --git for any other agent)
 ```
 
 What a check looks like:

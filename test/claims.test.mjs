@@ -388,13 +388,21 @@ test('claim: less does not pass as a read of your own holds, and a write that na
   assert.equal(why(`cat ~/.sawbuck/config.json; echo '{"holds":{"off":true}}' > "$_"`), 'holds', 'named in a read, written through $_');
   assert.notEqual(why('cat ~/.sawbuck/config.json && npm publish'), '', 'a read joined to a publish is asked');
 });
+test('claim: the 0.2.11 pages say GitHub Copilot is not yet run end to end, and what the hold asks about the hooks', () => {
+  const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8'), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(guide, /^\*\*GitHub Copilot too \(not yet run end to end\)\.\*\* `sawbuck attach --github-copilot`/m);
+  assert.match(limits, lit('**GitHub Copilot**, in Copilot CLI or the cloud agent.')); assert.match(limits, lit('**The hooks files, unnamed.**'));
+  assert.match(limits, lit('**The hooks files of GitHub Copilot and Cursor.**'));
+  assert.match(readFileSync(join(HERE, '..', 'README.md'), 'utf8'), lit('--github-copilot for GitHub Copilot'));
+  assert.match(readFileSync(join(HERE, '..', 'CHANGELOG.md'), 'utf8'), /^## 0\.2\.11 \(\d{4}-\d{2}-\d{2}\): GitHub Copilot$/m);
+});
 test('claim: the 0.2.10 pages say what the hold asks and when a setting counts', () => {
   const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(guide, lit('A hold you add to either counts at once. Turning holds off counts from your next prompt, and the agent turning them off does not count.'));
   assert.match(limits, lit('Your own setting, while the agent\'s change stands.')); assert.match(limits, lit('A sawbuck.config.json that is a link.'));
   assert.match(limits, lit('Where the contract protects it, its `enforce.maxBlocks`, `enforce.remindTurns` and `off` are not read, so the defaults hold, and a hold in it counts as the file is now: a change to what it points to counts at once.'));
-  assert.match(guide, lit('Six things ask you whether the holds are on or off'));
-  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, and a write to your own holds (`~/.sawbuck/config.json`).'));
+  assert.match(guide, lit('Seven things ask you whether the holds are on or off'));
+  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, a write to your own holds (`~/.sawbuck/config.json`), and a change to the hooks that run Sawbuck'));
   assert.match(limits, lit('or your own holds (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.'));
   const d = signed(true); const w = wired(d); w.prompt('look');
   assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.'));

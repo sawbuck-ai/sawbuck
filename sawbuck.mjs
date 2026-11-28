@@ -140,7 +140,9 @@ Usage:
                             --git: a post-commit hook, for any other agent or none (commits in a linked
                             worktree are not checked). --codex: the same hooks for Codex in
                             .codex/hooks.json (trust them once in Codex's /hooks). --cursor: the check and
-                            the hold for Cursor in .cursor/hooks.json. --dry-run prints every file it would write.
+                            the hold for Cursor in .cursor/hooks.json. --github-copilot: the check and the hold
+                            for GitHub Copilot in .github/hooks/sawbuck.json, a file to commit (the cloud agent
+                            reads it from the default branch). --dry-run prints every file it would write.
                             These hooks keep none of what you type. --words turns that on: the start of
                             your latest prompt in the record, your words saved with an undo, findings handed
                             on to the notes on this machine. It stays on until --no-words. For the Claude

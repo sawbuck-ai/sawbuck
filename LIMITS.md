@@ -36,6 +36,15 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
   is taken as yours, the agent's change in it included.
 - **Cursor, after the first send-back.** Cursor's end of a turn has no line for the person, so after the agent is
   sent back once for a change, Cursor may show nothing more about it while it stands.
+- **GitHub Copilot, after the first send-back.** GitHub Copilot's end of a turn has no line for the person either, so after the
+  agent is sent back once for a change, Copilot may show nothing more about it while it stands.
+- **GitHub Copilot's edit tools.** GitHub's pages do not name the edit tools' arguments, so an edit pointed into Sawbuck's
+  own record is asked about only when the path is one of its plain arguments; a patch is not read. Under Copilot
+  the undo ledger and the notice for an edit inside an installed dependency are not wired.
+- **GitHub Copilot runs Claude Code's hooks too.** Copilot CLI also runs the hooks in a repo's `.claude/settings.json` and
+  `.claude/settings.local.json`, so a repo attached for Claude Code runs them under Copilot CLI. GitHub's pages say
+  Copilot reads the end of a turn's send-back the same way, and do not say whether it reads the hold's question.
+  Not run.
 - **Your own setting, while the agent's change stands.** While a change the agent made to a protected file is still
   in the last commit (it committed it, or your own commit swept it in), or after a turn that never reached its end, a
   setting you commit in sawbuck.config.json counts only once that change is gone; until then the one from before
@@ -79,6 +88,9 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **A limit of the git hook.** `attach --git` pins the hook to the checkout it was attached from, so a commit made in a linked git worktree is not checked. A hooks folder inside the work tree (`core.hooksPath`, as husky sets it) is refused, and attach prints the line to add by hand; `detach`, `doctor` and `status` do not know about a line added that way.
 - **A hooks folder every repo shares.** With a global `core.hooksPath` git runs hooks from that one folder, so `attach --git` puts its block there, in a file outside your repo, for the first repo you attach. For a second repo it says the folder is shared and writes nothing (before 0.1.73 it said "already attached", which was not true of that repo). In those repos use `attach` (Claude Code) or `attach --shared`.
 - **Two ways round the second copy are open.** A record rewritten to say you allowed the change copies your yes, and nothing kept on your machine can tell a copy from the real thing. And an agent that removes both copies has removed both; the hold asks you first when a command or an edit names either folder, the folder in your home where a turn's beginning is kept when there was no repository (`~/.sawbuck/began/`), or your own holds (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.
+- **The hooks files, unnamed.** A command that changes Claude Code's settings or another hooks file without naming
+  it is not seen, and the end of a turn does not compare `.claude/settings.local.json` with the turn's start, as git
+  ignores that file.
 
 ## What is judged cannot touch what judges it
 
@@ -92,6 +104,9 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **A filter in git's settings.** A filter set in the repo's git config, or in yours, changes what a checkout holds. A turn can set one so that the commit stores one thing and the check reads another. Run: a commit that broke a test was read as fine at the end of the turn, and by `sawbuck check`. What holds: the check on a pull request, which runs on a clean clone and does not read your git settings.
 - **A process that writes into the copy the check measures in.** The check measures in a copy it makes in the temp folder. A process the turn leaves running can write into that copy while it is measured. Run: a commit that broke a test was read as fine. What holds: the check on a pull request, which runs where the agent's processes do not.
 - **Closed in this version:** a file named `HEAD`, or named as a commit, no longer makes git refuse the questions the end of a turn asks. A contract that is not yet committed is read by name, so deleting it, hiding it in `.gitignore`, staging an edit to it or carrying one into a first commit is seen.
+- **The hooks files of GitHub Copilot and Cursor.** The contract `sawbuck contract` writes protects Claude Code's hooks
+  files, not `.github/hooks/sawbuck.json` or `.cursor/hooks.json`: a change to them is not sent back, and the pull
+  request check does not flag it.
 
 ## Your machine
 
@@ -105,3 +120,6 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **The one comment, on GitHub itself.** That the pull request check edits its one comment in place was run with a stand-in for GitHub's command line, not on GitHub. If GitHub refuses the edit, the check posts a new comment instead.
 - **Windows.** The tests ran there the same day and about half fail (187 of 382). Not supported yet.
 - **Codex and Cursor**, for what was found on 2026-11-16 (a gamed win beside something else, and the ways out of a send-back). Git LFS and submodules.
+- **GitHub Copilot**, in Copilot CLI or the cloud agent. Whether the cloud agent's hooks reach npm by default is not
+  known: GitHub's hooks page says only GitHub's and Copilot's own hosts, and its firewall page says the recommended
+  allowlist, on by default, includes the JavaScript registries.
