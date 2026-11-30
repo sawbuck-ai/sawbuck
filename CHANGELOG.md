@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published.
 
-## 0.2.11 (2026-11-27): GitHub Copilot
+## 0.2.11 (2026-11-30): GitHub Copilot
 
 - **GitHub Copilot too (not yet run end to end).** `sawbuck attach --github-copilot` writes `.github/hooks/sawbuck.json`
   for Copilot CLI and Copilot's cloud agent: the check at the end of each turn, where a gamed commit is sent back
