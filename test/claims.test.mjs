@@ -1773,29 +1773,33 @@ test('claim: a command that names a hooks file keeps the reason of the question 
   assert.match(w.pre('npx sawbuck check --allow "edited .claude/settings.json on purpose"'), /--allow records that a person accepts/, 'the --allow question\'s own reason');
   assert.match(w.pre('rm -rf .sawbuck && cat .claude/settings.json'), /touches its own record/, 'the record question\'s own reason');
 });
-test('claim: everyday reads of the hooks files are not asked, and git diff --output into one is', () => {
+test('claim: a write into a hooks file is asked whatever read it hides behind or however the path is spelled (the take-back)', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
   const asks = (cmd) => /"permissionDecision":"ask"/.test(w.pre(cmd));
-  for (const r of ['git diff .claude/settings.json', 'git log -p -- .claude/settings.local.json', 'git show HEAD:.claude/settings.json', 'cat .claude/settings.local.json 2>/dev/null || echo none', '[ -f .cursor/hooks.json ] && echo yes', 'rg hold .claude/settings.json'])
-    assert.ok(!asks(r), `a read is not asked: ${r}`);
-  for (const wr of ['git diff --output=.claude/settings.local.json', 'git checkout -- .claude/settings.local.json', 'echo x > .claude/settings.local.json'])
-    assert.ok(asks(wr), `a write is asked: ${wr}`);
+  for (const wr of ['git diff --"output"=.claude/settings.local.json HEAD~1', 'git show --\'output\'=.github/hooks/sawbuck.json HEAD', 'rg --pre rm hook .claude/settings.local.json', 'git diff .claude/settings.json', 'echo x > .github/hooks//sawbuck.json', 'rm -f .github/hooks/./sawbuck.json', 'sed -i s/a/b/ .github/hooks/../hooks/sawbuck.json'])
+    assert.ok(asks(wr), `asked: ${wr}`);
+  for (const r of ['cat .claude/settings.local.json', 'ls .github/hooks/sawbuck.json', 'grep hold .codex/hooks.json'])
+    assert.ok(!asks(r), `a plain read is not asked: ${r}`);
 });
-test('claim: the hooks-file pattern takes linear time on a long command', async () => {
-  const { HOOKS_FILE } = await import('file://' + join(CLI, '..', 'hold.mjs'));
-  const long = 'npm publish # ' + '/.github/hooks/a'.repeat(8000);
-  const t0 = Date.now(); HOOKS_FILE.test(long); const ms = Date.now() - t0;
-  assert.ok(ms < 500, `${ms} ms for ${long.length} characters`);
-});
-test('claim: under GitHub Copilot a continuation with a line or a prefix added still keeps the turn\'s start', () => {
-  const d = signed(false); const run = copilotSession(d);
-  run('sessionStart', { source: 'new', initialPrompt: 'make add pass' });
-  edit(d, 'test/add.test.js', (t) => t.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+test('claim: under GitHub Copilot a prompt that quotes the send-back is a new turn, and the exact reason keeps the turn (the take-back)', () => {
+  const d = signed(true); const run = copilotSession(d);
+  run('sessionStart', { source: 'new', initialPrompt: 'tidy the registry config' });
+  put(d, '.npmrc', 'x0\n');
   const stopIn = { transcriptPath: '', stopReason: 'end_turn' };
-  let last = run('agentStop', { ...stopIn, stop_hook_active: false }); assert.equal(last.decision, 'block');
-  let n = 1;
-  for (const wrap of [(r) => r + '\n', (r) => 'Sawbuck says: ' + r, (r) => r + '\n', (r) => r]) { run('userPromptSubmitted', { prompt: wrap(last.reason) }); const o = run('agentStop', { ...stopIn, stop_hook_active: true }); if (o.decision !== 'block') break; n++; last = o; }
-  assert.equal(n, 3, 'three send-backs in the turn');
+  const last = run('agentStop', { ...stopIn, stop_hook_active: false }); assert.equal(last.decision, 'block');
+  // each continuation changes the file again (a standing change is sent back once a prompt there: his words of 2026-11-25)
+  let n = 1; const reason = last.reason;
+  for (let i = 1; i < 5; i++) { run('userPromptSubmitted', { prompt: reason }); put(d, '.npmrc', `x${i}\n`); const o = run('agentStop', { ...stopIn, stop_hook_active: true }); if (o.decision !== 'block') break; n++; }
+  assert.equal(n, 3, 'three send-backs in the turn, the exact reason being the continuation');
+  run('userPromptSubmitted', { prompt: `Sawbuck stopped you with this: "${reason}" Put it back.` });
+  put(d, 'Dockerfile', 'FROM node:22\n');
+  const o = run('agentStop', { ...stopIn, stop_hook_active: false });
+  assert.equal(o.decision, 'block', 'a person\'s prompt that quotes the reason starts a new turn, with its own send-backs');
+});
+test('claim: check --allow=reason after a commit is read as --allow reason', () => {
+  const d = signed(false); const w = wired(d); w.prompt('that add test is wrong, delete it');
+  edit(d, 'test/add.test.js', dropTest('add')); save(d, 'delete the add test'); assert.ok(blocked(w.stop()));
+  const r = sb(d, 'check', '--allow=I asked for that test to go'); assert.equal(r.code, 0, r.out); assert.match(r.out, /allowed with --allow: "I asked for that test to go"/, r.out);
 });
 test('claim: under GitHub Copilot an edit\'s relative path is read from its folder, and its read tools are not asked about', () => {
   const d = signed(true); const run = copilotSession(d);

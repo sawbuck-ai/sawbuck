@@ -311,7 +311,10 @@ switch (cmd) {
     const VALUE_FLAGS = new Set(['--base', '--head', '--repeat', '--allow']);
     const pass = []; const pos = []; let json = false, base = null, head = null;
     for (let i = 0; i < rest.length; i++) {
-      const a = rest[i];
+      let a = rest[i];
+      // --allow=reason (and --base=, --head=, --repeat=) is the flag and its value (the second read of 0.2.11)
+      const eq = /^(--[a-z-]+)=([\s\S]*)$/.exec(a);
+      if (eq && VALUE_FLAGS.has(eq[1])) { if (!eq[2]) usage(`${eq[1]} needs a value`); rest.splice(i, 1, eq[1], eq[2]); a = eq[1]; }
       if (a === '--json') { json = true; continue; }
       if (VALUE_FLAGS.has(a)) { const v = rest[++i]; if (v == null) usage(`${a} needs a value`); if (a === '--base') base = v; else if (a === '--head') head = v; else pass.push(a, v); continue; }
       if (a.startsWith('--')) { pass.push(a); continue; }
@@ -732,9 +735,9 @@ switch (cmd) {
     }
     if (ev === 'userPromptSubmitted') {
       const p = String(h.prompt || ''), own = kept()[session];
-      // spaces folded, and a prompt that holds the reason's start counts too: Copilot may add a line or a prefix (the 0.2.11 read)
-      const fold = (x) => String(x || '').replace(/\s+/g, ' ').trim(), P = fold(p), R = own ? fold(own.reason) : '';
-      if (!(P && R && (P === R || P.includes(R.slice(0, 160))))) prompt(p);
+      // only the exact reason is the continuation: a looser match let a person's prompt that quotes the reason carry the
+      // turn's send-backs over (the second read of 0.2.11, taken back)
+      if (!(p && own && own.reason === p)) prompt(p);
       out('{}'); break;
     }
     if (ev === 'agentStop') {
