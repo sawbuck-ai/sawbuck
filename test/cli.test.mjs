@@ -1018,7 +1018,7 @@ test('the block names how to restore a person\'s edit the agent overwrote, and t
 
 test('supply chain: the Action runs this exact release and the engines are pinned exactly', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
+  const action = readFileSync(new URL('../debt/action.yml', import.meta.url), 'utf8');   // the debt gate, at debt/ since 0.2.12 (Q22)
   assert.match(action, new RegExp('npx -y sawbuck@' + pkg.version.replace(/\./g, '\\.') + ' '), 'action.yml pins the package version');
   for (const [name, range] of Object.entries(pkg.dependencies)) assert.match(range, /^\d+\.\d+\.\d+$/, name + ' is an exact version');
 });

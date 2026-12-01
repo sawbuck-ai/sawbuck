@@ -1152,7 +1152,7 @@ test('claim: the Action posts the erased history as a PR comment, by running its
   const c = mkdtempSync(join(tmpdir(), 'claims-pr-')); git(c, 'clone', '-q', bare, '.'); git(c, 'fetch', '-q', 'origin', '+refs/sawbuck/ledger:refs/sawbuck/ledger');
   git(c, 'checkout', '-qb', 'feat'); put(c, 'src/cache.js', 'exports.c={max:10}\n'); save(c, 'cache again');
   // the step's run block, taken from action.yml as written, with a stand-in gh that keeps the body it was handed
-  const yml = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
+  const yml = readFileSync(new URL('../debt/action.yml', import.meta.url), 'utf8');   // the debt gate, at debt/ since 0.2.12 (Q22)
   const step = yml.split('- name: the erased history, as a PR comment (opt-in)')[1]; assert.ok(step, 'the comment step exists');
   const script = step.split('run: |\n')[1].split('\n').filter((l) => /^ {8}\S/.test(l)).map((l) => l.slice(8)).join('\n');
   const run = (debtOut) => {
@@ -4108,4 +4108,19 @@ test('claim: --strict on a repo signed strict before it asked about rewritten te
   assert.match(r.out, /needs a person's reason/, 'the contract is a protected path: ' + r.out);
   assert.equal(cfgOf(s).testRewrites, 'ask');
   save(s, 'strict again'); const again = sb(s, 'contract', '--strict'); assert.match(again.out, /already signed, nothing changed/, again.out);
+});
+
+// Q22 (his "Yes, as recommended", then "v1", 2026-12-01): this repo's root action is the pull request check, the engine's
+// action run at the commit sawbuck pins, with every input it declares handed on; the debt gate moved to debt/.
+test('claim: the root action is the pull request check, the engine pinned where sawbuck pins it, every input handed on; the debt gate is at debt/', () => {
+  const root = readFileSync(new URL('../action.yml', import.meta.url), 'utf8'), pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(root, /^name: Sawbuck pull request check$/m);
+  const uses = /uses: promptwheel-ai\/promptwheel@([0-9a-f]{40})/.exec(root); assert.ok(uses, 'it runs the engine\'s action by commit');
+  assert.equal(uses[1], pkg.promptwheelAction, 'at the commit package.json pins');
+  const declared = [...root.split(/^runs:/m)[0].matchAll(/^  ([a-z][a-z0-9_-]*):\s*$/gm)].map((m) => m[1]);
+  const handed = [...root.matchAll(/^        ([a-z][a-z0-9_-]*): \$\{\{ inputs\.([a-z0-9_-]+) \}\}$/gm)].map((m) => [m[1], m[2]]);
+  assert.ok(declared.length >= 6, declared.join(' '));
+  assert.deepEqual(handed.map((h) => h[0]), declared, 'every input declared is handed on'); assert.ok(handed.every((h) => h[0] === h[1]), 'each to itself');
+  const debt = readFileSync(new URL('../debt/action.yml', import.meta.url), 'utf8');
+  assert.match(debt, /^name: Sawbuck debt gate$/m); assert.match(debt, /npx -y sawbuck@\S+ debt --repo/);
 });
