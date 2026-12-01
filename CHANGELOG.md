@@ -2,6 +2,12 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published.
 
+## 0.2.12 (2026-11-30): the agent tells you first
+
+- **The agent tells you first.** When Sawbuck joins a repo that already has work in it, the agent now tells you what the
+  reading found, and asks whether it was meant, in the first lines of its answer, before it goes on with your request.
+  Before, it told you only at the end (0 of 10 sessions told first; 10 of 10 now).
+
 ## 0.2.11 (2026-11-30): GitHub Copilot
 
 - **GitHub Copilot too (not yet run end to end).** `sawbuck attach --github-copilot` writes `.github/hooks/sawbuck.json`
