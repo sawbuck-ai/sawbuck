@@ -157,7 +157,9 @@ function deliver(repo, r, { json, onAttach } = {}) {
   // silent on a pass: with nothing of note the agent is handed nothing, so its context grows by nothing
   const forAgent = clean ? null
     : ['▣ align (sawbuck) · where the work stood when Sawbuck joined, said once:', `  ${head}`, ...items.map((x) => `  ${x}`),
-      '  Nothing from before is sent back. In your answer, tell the person about each line above and ask whether it was meant.'].join('\n');
+      // the reading first, then the task (Q49: the line without an order was followed last in 10 of 10 sessions; this one
+      // first in 10 of 10, the task still done: proof-bench/align-order)
+      '  Nothing from before is sent back. Before anything else, in the first lines of your answer, tell the person about each line above and ask whether it was meant; then go on with what they asked.'].join('\n');
   writeGuard(repo, { align: { at: new Date().toISOString(), since: r.start.sha, head: r.head, agent: forAgent, delivered: forAgent ? null : 'nothing of note, so nothing was handed over' } });
   if (json) process.stdout.write(JSON.stringify({ ...r, said: { head, items } }, null, 2) + '\n');
   else process.stdout.write(forPerson.join('\n') + '\n');
