@@ -7,6 +7,9 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **The agent tells you first.** When Sawbuck joins a repo that already has work in it, the agent now tells you what the
   reading found, and asks whether it was meant, in the first lines of its answer, before it goes on with your request.
   Before, it told you only at the end (0 of 10 sessions told first; 10 of 10 now).
+- **The pull request check is this repo's own Action.** `uses: sawbuck-ai/sawbuck@v1` runs it, at the engine commit
+  this version pins. The debt gate that was here moved to `sawbuck-ai/sawbuck/debt`; `v0` stays the debt gate, so a
+  workflow on `v0` is not changed.
 
 ## 0.2.11 (2026-11-30): GitHub Copilot
 
