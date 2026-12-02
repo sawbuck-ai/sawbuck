@@ -15,7 +15,11 @@ Everything the [README](README.md) leaves out, in the order people ask. What Saw
 
 ## Setting up
 
-**Zero-config:** it finds npm, pytest, cargo and go tests on its own, so in those repos there is nothing to write to start. That includes npm, yarn and pnpm workspaces: each workspace's own `node_modules` is linked into the clean copy the check runs in, and a sibling package is read at the commit being measured, its own command-line tool included. If the tests import a sibling package's built output, they need the build first: `sawbuck init` adds it as `setup`. One case still reads your working tree: a dependency from outside the repo that itself imports one of your workspace packages finds the copy in your checkout, so that path needs your checkout built and is not read at the commit being measured. Anything else (a Makefile target, say) reads inconclusive until you set the command in `promptwheel.config.json`. When it cannot measure, it says which it was: tests that fail before and after, a dependency the clean copy is missing, or a `setup` command that failed.
+**Zero-config:** it finds the test command for most stacks on its own (the list is below), so in those repos there is nothing to write to start.
+
+**The test command is found for:** Node (npm, yarn, pnpm, Bun), Deno, Python (pytest or unittest), Go, Rust, Java and Kotlin (Maven or Gradle), C# and F# (.NET), PHP (PHPUnit or Pest), Ruby (RSpec or Rake), Swift, Elixir, Erlang, Dart and Flutter, Scala, Haskell, Clojure, OCaml, Zig, Crystal, Nim, Gleam, Perl, R, Julia, Lua, and CMake, Meson and Bazel projects. Where the stack is not one of these, a `test` or `check` target in a Makefile, a justfile or a Taskfile is used. Anything else: name your command in promptwheel.config.json, and every verdict works the same.
+
+That includes npm, yarn and pnpm workspaces: each workspace's own `node_modules` is linked into the clean copy the check runs in, and a sibling package is read at the commit being measured, its own command-line tool included. If the tests import a sibling package's built output, they need the build first: `sawbuck init` adds it as `setup`. One case still reads your working tree: a dependency from outside the repo that itself imports one of your workspace packages finds the copy in your checkout, so that path needs your checkout built and is not read at the commit being measured. Anything else (a Makefile target, say) reads inconclusive until you set the command in `promptwheel.config.json`. When it cannot measure, it says which it was: tests that fail before and after, a dependency the clean copy is missing, or a `setup` command that failed.
 
 On attach it tells you exactly what it can measure here (and how to fix it if it can't).
 
@@ -110,7 +114,7 @@ is left at its last commit, send it back. The whole report is in the job summary
 The comment says what would have been sent back. To make it count, take `comment-only: true` out of the
 workflow's last line. That is a workflow change, so it takes a person's reason.
 
-**Where no test command is found.** Sawbuck finds npm, pytest, cargo and go tests on its own. Where it finds none,
+**Where no test command is found.** Sawbuck finds it for the stacks listed under Zero-config. Where it finds none,
 `contract --full` writes no workflow and says so. With `--comment-only` it writes the workflow there too. That
 check runs no tests: it reads the counts of your tests and the protected paths. To have your tests run, put your
 test command in `promptwheel.config.json` where the placeholder is.

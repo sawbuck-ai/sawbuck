@@ -97,7 +97,7 @@ function inconclusiveWhy(rep, repo) {
   try { cmd = String((JSON.parse(readFileSync(cfgFile, 'utf8')).metrics || []).find((x) => x && x.name === (m && m.name))?.cmd || ''); } catch {}
   const placeholder = /set your test command/.test(cmd) || (!hasCfg && !detectedTests(repo));
   const where = hasCfg ? 'in promptwheel.config.json' : 'with `sawbuck init`, then in promptwheel.config.json';
-  if (placeholder) return `there is no test command here, so nothing was measured. It finds npm, pytest, cargo and go tests on its own. Set yours ${where} (the cmd of "${(m && m.name) || 'tests_pass'}").`;
+  if (placeholder) return `there is no test command here, so nothing was measured. Sawbuck finds it for most stacks on its own, and uses a \`test\` target in a Makefile where it does not know the stack; the guide has the list. Set yours ${where} (the cmd of "${(m && m.name) || 'tests_pass'}").`;
   // tests that import a built folder (dist, build) or a sibling package's built output need the build to run first
   let build = false; try { build = !!JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts?.build; } catch {}
   const needsBuild = !build ? '' : hasCfg ? ' This repo has a build script: if your tests need it, set "setup" to it in promptwheel.config.json.' : ' This repo has a build script, and tests often need it first: `sawbuck init` writes a config that runs it.';
@@ -323,7 +323,7 @@ switch (cmd) {
   }
   case 'check': {
     // one-shot: gate your latest change right now (working tree if dirty, else the last commit),
-    // zero-config (the engine finds npm, pytest, cargo and go tests), and say plainly whether the win was
+    // zero-config (the engine finds the test command for most stacks), and say plainly whether the win was
     // earned. No attach, no hook, no record. The try-it-first on-ramp.
     // `sawbuck check` IS `promptwheel run` with a plain-spoken verdict: every engine flag passes
     // through (--base/--head/--repeat/--allow/--json/--no-detect-gaming), so there is one entry

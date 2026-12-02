@@ -3582,7 +3582,7 @@ test('claim: where no test command is found, try mode writes the pull request ch
   // the guide and the limits (the README is one page and at its length: its link to the guide carries this)
   const limits = flat(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8')), guide = flat(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8'));
   assert.match(limits, /\*\*Where no test command is found\.\*\* `sawbuck contract --full --comment-only` writes the pull request check there too\. That check runs no tests\. It reads the counts of your tests and the protected paths, and its job summary says it could not measure\. A test that fails is not seen there until your test command is in `promptwheel\.config\.json`\./);
-  assert.match(guide, /\*\*Where no test command is found\.\*\* Sawbuck finds npm, pytest, cargo and go tests on its own\. Where it finds none, `contract --full` writes no workflow and says so\. With `--comment-only` it writes the workflow there too\. That check runs no tests: it reads the counts of your tests and the protected paths\. To have your tests run, put your test command in `promptwheel\.config\.json` where the placeholder is\./);
+  assert.match(guide, /\*\*Where no test command is found\.\*\* Sawbuck finds it for the stacks listed under Zero-config\. Where it finds none, `contract --full` writes no workflow and says so\. With `--comment-only` it writes the workflow there too\. That check runs no tests: it reads the counts of your tests and the protected paths\. To have your tests run, put your test command in `promptwheel\.config\.json` where the placeholder is\./);
 });
 
 // 0.2.8 (engine 0.8.21): what the note on a rewritten test does not see, said in LIMITS.md and run here the way the
