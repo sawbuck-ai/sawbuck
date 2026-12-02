@@ -2962,7 +2962,10 @@ test('claim: status says when the check on pull requests here pins an older engi
   const none = repo(true); assert.doesNotMatch(sb(none, 'status').out, /older engine|Pull requests {2}·/, 'nor a repo with no check on pull requests');
 });
 test('claim: sawbuck check tells a person at a terminal about the older engine, and tells a pipe nothing', { skip: spawnSync('script', ['-qec', 'true', '/dev/null'], { encoding: 'utf8' }).status !== 0 && 'no script(1) here' }, () => {
-  const onTerm = (d, ...a) => { const r = spawnSync('script', ['-qec', [process.execPath, CLI, ...a].map((x) => `"${x}"`).join(' '), '/dev/null'], { cwd: d, input: '', encoding: 'utf8', env: ENV, timeout: 120000 }); return (r.stdout || '') + (r.stderr || ''); };
+  // a person at a terminal is not in CI: on GitHub's runner CI is set, and the notice is for a person only, so the test
+  // makes its own environment (prepare's runner-layout check failed this claim on 2026-12-02 before it ever reached CI)
+  const PERSON = Object.fromEntries(Object.entries(ENV).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS'));
+  const onTerm = (d, ...a) => { const r = spawnSync('script', ['-qec', [process.execPath, CLI, ...a].map((x) => `"${x}"`).join(' '), '/dev/null'], { cwd: d, input: '', encoding: 'utf8', env: PERSON, timeout: 120000 }); return (r.stdout || '') + (r.stderr || ''); };
   const d = leftByAnOlder(false); edit(d, 'src/add.js', (x) => x + '// a note\n'); save(d, 'a change');
   const SAID = /the check on pull requests here runs an older engine \(v0\.8\.9\)\./;
   const term = onTerm(d, 'check'); assert.match(term, SAID); assert.match(term, lit(`${PIN} contract gives the line to change, and it is yours to change.`));
