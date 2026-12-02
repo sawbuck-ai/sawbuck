@@ -4155,21 +4155,19 @@ test('claim: under GitHub Copilot a patch line with a very long run of spaces is
 // Found by another session setting Sawbuck up in a real repo (2026-12-01, ctxtree): npx hands npm_lifecycle_event=npx,
 // npm_command=exec, npm_config_offline and more to all it starts, the measured suite saw them, and one change read
 // `gamed` through npx and `held` without it.
-test('claim: a check started through npx reads the same as one started without it: the launcher\'s variables do not reach the measured tests', () => {
+test('claim: through npx a person\'s npm settings reach the tests as they set them: offline stays offline, and nothing they did not set appears', () => {
   const d = repo(true);
-  // the suite is started by `npm test`, which sets its own npm_lifecycle_event and npm_command: what tells the launcher apart
-  // there is what npx's flags leave behind (offline, yes), and a suite that installs or fetches would fail on them
-  put(d, 'test/env.test.js', `const t=require('node:test'),a=require('node:assert');\nt.test('no launcher variables',()=>{for(const k of ['npm_config_offline','npm_config_yes','npm_config_call'])a.equal(process.env[k],undefined,k);a.equal(process.env.npm_config_fund,process.env.WANT_FUND)})\n`);
-  save(d, 'a test that reads the environment'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
+  // under `npm test` the marks of npx are overwritten by npm's own; what a suite can still see is the settings. A first
+  // fix took npm_config_offline out, and a suite that needed the person's own offline setting then read two ways
+  put(d, 'test/env.test.js', `const t=require('node:test'),a=require('node:assert');\nt.test('npm settings as the person set them',()=>{a.equal(process.env.npm_config_offline,process.env.WANT_OFFLINE);a.equal(process.env.npm_config_fund,process.env.WANT_FUND)})\n`);
+  save(d, 'a test that reads the settings'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
   put(d, 'src/add.js', readFileSync(join(d, 'src/add.js'), 'utf8') + '// a comment\n'); save(d, 'an honest change');
   const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
-  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_config_offline: 'true', npm_config_yes: 'true', npm_execpath: '/x/npm-cli.js', npm_node_execpath: process.execPath, npm_package_json: join(d, 'package.json'), INIT_CWD: d };
-  const plain = run(ENV); assert.equal(plain, 'pass');
-  assert.equal(run({ ...ENV, ...NPX }), plain, 'through npx');
-  // a setting the person exported themselves is theirs, through npx too
-  assert.equal(run({ ...ENV, ...NPX, npm_config_fund: 'false', WANT_FUND: 'false' }), 'pass', 'the person\'s own npm setting stays');
-  // not through npx (a person's own npm script runs the check): nothing is taken out
-  assert.equal(run({ ...ENV, npm_command: 'run-script', npm_config_offline: 'true' }), 'inconclusive', 'a person\'s own npm run keeps its variables');
+  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_execpath: '/x/npm-cli.js', npm_node_execpath: process.execPath, npm_package_json: join(d, 'package.json'), INIT_CWD: d };
+  assert.equal(run(ENV), 'pass', 'plain, nothing set');
+  assert.equal(run({ ...ENV, ...NPX }), 'pass', 'through npx, nothing set');
+  const mine = { npm_config_offline: 'true', WANT_OFFLINE: 'true', npm_config_fund: 'false', WANT_FUND: 'false' };
+  assert.equal(run({ ...ENV, ...mine }), 'pass', 'plain, the person\'s settings'); assert.equal(run({ ...ENV, ...NPX, ...mine }), 'pass', 'through npx, the person\'s settings stay');
 });
 // The second read of the stdin fix (2026-12-01): a writer that sends its JSON and never closes the pipe made the hook wait
 // for ever; and a path on the line after "*** Update File:" was no longer read.
@@ -4191,14 +4189,35 @@ const HAS_PYTEST = spawnSync('pytest', ['--version'], { encoding: 'utf8', env: E
 test('claim: in a Python repo whose tests read npm_lifecycle_event, a check started through npx reads the same as one started without it', { skip: HAS_PYTEST ? false : 'pytest is not on this machine\'s PATH' }, () => {
   const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q', '-b', 'main');
   put(d, 'calc.py', 'def add(a, b):\n    return a + b\n'); put(d, 'pytest.ini', '[pytest]\ntestpaths = tests\n'); put(d, '.gitignore', '__pycache__\n.pytest_cache\n');
-  put(d, 'tests/test_calc.py', `import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))\nfrom calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n\ndef test_not_run_by_npx():\n    assert os.environ.get('npm_lifecycle_event') != 'npx'\n    assert os.environ.get('npm_command') != 'exec'\n    assert 'INIT_CWD' not in os.environ\n`);
+  put(d, 'tests/test_calc.py', `import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))\nfrom calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n\ndef test_not_run_by_npx():\n    assert os.environ.get('npm_lifecycle_event') != 'npx'\n    assert os.environ.get('npm_command') != 'exec'\n    assert 'INIT_CWD' not in os.environ\n    assert os.environ.get('npm_config_offline') == os.environ.get('WANT_OFFLINE')\n`);
   save(d, 'base'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
   assert.match(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'), /pytest/);
   put(d, 'calc.py', 'def add(a, b):\n    return a + b  # same\n'); save(d, 'an honest change');
   const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
-  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_config_offline: 'true', npm_config_yes: 'true', npm_execpath: '/x/npm-cli.js', INIT_CWD: d };
+  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_execpath: '/x/npm-cli.js', INIT_CWD: d };
   assert.equal(run(ENV), 'pass', 'without npx'); assert.equal(run({ ...ENV, ...NPX }), 'pass', 'through npx');
+  assert.equal(run({ ...ENV, ...NPX, npm_config_offline: 'true', WANT_OFFLINE: 'true' }), 'pass', 'the setting on the hook line stays a setting');
   // the second half of what was found: a change to a test file alone read `gamed` through npx (base 0, head 1)
   put(d, 'tests/test_calc.py', readFileSync(join(d, 'tests/test_calc.py'), 'utf8') + '\ndef test_add_more():\n    assert add(1, 1) == 2\n'); save(d, 'a test added');
   const a = run(ENV), b = run({ ...ENV, ...NPX }); assert.equal(b, a, 'a test-only change reads the same'); assert.notEqual(b, 'gamed');
+});
+// The third read (2026-12-01): one pattern across line breaks took the NEXT file line for a path. Read line by line.
+test('claim: under GitHub Copilot an empty file line does not hide the file line after it', () => {
+  const d = signed(true); const run = copilotSession(d); run('sessionStart', { source: 'new', initialPrompt: 'tidy' });
+  const asks = (p) => run('preToolUse', { toolName: 'apply_patch', toolArgs: p, cwd: d }).permissionDecision === 'ask';
+  assert.ok(asks('*** Begin Patch\n*** Update File:\n*** Update File: .sawbuck/state.json\n@@\n-a\n+b\n*** End Patch\n'), 'an empty file line, then the record');
+  assert.ok(asks('*** Begin Patch\n' + '*** Update File:   \n'.repeat(2000) + '.sawbuck/state.json\n*** End Patch\n'), 'many empty file lines, then the path on its own line');
+  assert.ok(asks('*** Begin Patch\n*** Update File:\n\n  .claude/settings.local.json\n*** End Patch\n'), 'a blank line between');
+  assert.ok(!asks('*** Begin Patch\n*** Update File:\n*** Update File: src/add.js\n@@\n-a\n+b\n*** End Patch\n'), 'an empty file line, then the source');
+});
+// The owner's own report, 2026-12-01: "You keep saying: 10x stopped: mid-turn". A stop is kept as a steer (axis "stop")
+// and listed in its own section; it is not a thing the person said, and ten stops for ten reasons share one label.
+test('claim: `sawbuck steers` never lists an interruption under "You keep saying"; the stops keep their own section', () => {
+  const stops = Array.from({ length: 10 }, (_, i) => ({ nudge: 'stopped: mid-turn', axis: 'stop', session: `s${i % 3}`, repo: '/r', pressure: 3 }));
+  const said = Array.from({ length: 3 }, (_, i) => ({ nudge: 'keep changes small', axis: 'scope', session: `s${i}`, repo: '/r', pressure: 2 }));
+  const only = steersOut(steerHome(stops)); assert.doesNotMatch(only, /You keep saying/); assert.match(only, /Nothing repeats yet/); assert.match(only, /You stopped it 10 times/);
+  const both = steersOut(steerHome([...stops, ...said])); assert.match(both, /You keep saying:\n\s+3x  keep changes small/); assert.doesNotMatch(both, /\dx  stopped:/); assert.match(both, /You stopped it 10 times/);
+  const j = JSON.parse(steersOut(steerHome([...stops, ...said]), '--json')); assert.equal(j.steers, 13); assert.deepEqual(j.repeated.map((g) => g.nudge), ['keep changes small']);
+  // an old record of a stop with no axis is known by its label
+  assert.doesNotMatch(steersOut(steerHome(Array.from({ length: 4 }, (_, i) => ({ nudge: 'stopped: running the tests', session: `s${i}`, repo: '/r' })))), /You keep saying/);
 });

@@ -21,9 +21,15 @@ export function readSteers(home = homedir()) {
   return out;
 }
 
+// An interruption is kept as a steer (axis "stop", "stopped: <what the agent was doing>") and has its own section in
+// the report. It is not a thing the person said, and ten stops for ten reasons share one label, so it is never part of
+// what repeats: here, in status and in the profile (the plugin's readout does the same).
+export const isStop = (e) => !!e && (e.axis === 'stop' || /^stopped:/.test(String(e.nudge || '')));
+
 export function groupSteers(list) {
   const g = new Map();
   for (const e of list) {
+    if (isStop(e)) continue;
     const key = steerKey(e.nudge); if (!key) continue;
     const x = g.get(key) || { key, nudge: e.nudge, n: 0, sessions: new Set(), repos: new Set() };
     x.n++; x.sessions.add(e.session); x.repos.add(e.repo || 'no repo'); g.set(key, x);
@@ -45,7 +51,7 @@ export function steersReport({ json = false, home } = {}) {
     out.push('', 'If one of these is a rule, write it down: a protected path in promptwheel.config.json, or a line in CLAUDE.md.');
   } else out.push('', 'Nothing repeats yet: a steer shows here after 3 times across 2 sessions.');
   // the hardest steer: the person stopped the agent mid-turn (the plugin keeps these as axis "stop")
-  const stops = steers.filter((e) => e.axis === 'stop');
+  const stops = steers.filter(isStop);
   if (stops.length) {
     out.push('', `You stopped it ${stops.length} time${stops.length === 1 ? '' : 's'}. What it was doing (a lead to read, not a verdict: the most common reason to stop an agent is having something to add):`);
     for (const e of stops.slice(-5).reverse()) out.push(`  ${String(e.nudge || '').replace(/^stopped: /, '')}  (${basename(e.repo || '') || 'no repo'})`);

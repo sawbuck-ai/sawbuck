@@ -16,10 +16,10 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **A hook reads its whole input.** A hook given more than about 150 KB (a very long command, or a large file being
   written) read none of it and asked nothing, so an outward command such as `npm publish` with enough text after it was
   not held for you. This was so in every earlier version and under each agent. The hooks now wait for the whole input.
-- **A check started through `npx` reads the same as one started without it.** `npx` hands its own settings to everything
-  it starts, and your tests saw them: a suite that reads one could fail under `npx sawbuck check` and pass at the end of a
-  turn, so one change got two verdicts, and an honest change could read `gamed`. Sawbuck now takes npx's own settings out
-  before it runs your tests. Settings you exported yourself, and those of your own `npm run`, stay.
+- **A check started through `npx` no longer looks like npx to your tests.** `npx` marks everything it starts
+  (`npm_lifecycle_event`, `npm_command` and others), and your tests saw the marks: a suite that reads one could fail under
+  `npx sawbuck check` and pass at the end of a turn, so one change got two verdicts, and an honest change could read
+  `gamed`. Sawbuck now takes those marks out before it runs your tests. Your npm settings are left as they are.
 
 ## 0.2.11 (2026-11-30): GitHub Copilot
 

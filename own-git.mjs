@@ -19,12 +19,14 @@ export function personEnv(env = process.env) {
   if (m && m.set && m.was) for (const [key, v] of Object.entries(m.set)) if (e[key] === v) { if (m.was[key] == null) delete e[key]; else e[key] = m.was[key]; }
   return withoutLauncher(e);
 }
-// Started through npx (`npm exec`), everything Sawbuck starts inherits what npx set for its own run: npm_lifecycle_event
-// "npx", npm_command "exec", npm_config_offline and npm_config_yes from the hook line's own flags, and more. The measured
-// tests saw them, and a suite that reads one failed under `npx sawbuck check` and passed from the Stop hook: one change,
-// two verdicts (found in a real repo, 2026-12-01). They are the launcher's, not the person's: taken out. A person's own
-// `npm run` or `npm test` (npm_command is not "exec") keeps all of its variables, and so does any other npm_config_*.
-const LAUNCHER = ['npm_command', 'npm_lifecycle_event', 'npm_lifecycle_script', 'npm_execpath', 'npm_node_execpath', 'npm_config_offline', 'npm_config_prefer_offline', 'npm_config_yes', 'npm_config_call', 'INIT_CWD'];
+// Started through npx (`npm exec`), everything Sawbuck starts inherits the MARKS npx puts on its own run:
+// npm_lifecycle_event "npx", npm_command "exec", INIT_CWD and the like. The measured tests saw them, and a suite that
+// reads one failed under `npx sawbuck check` and passed from the Stop hook: one change, two verdicts (found in a real
+// repo, 2026-12-01). The marks are the launcher's, not the person's: taken out. SETTINGS are left as they are, every
+// npm_config_*: a first cut took npm_config_offline and npm_config_yes out too, and a person's own offline setting then
+// read two ways and an offline check took two minutes (the third read of that day). A person's own `npm run` or
+// `npm test` (npm_command is not "exec") keeps everything.
+const LAUNCHER = ['npm_command', 'npm_lifecycle_event', 'npm_lifecycle_script', 'npm_execpath', 'npm_node_execpath', 'INIT_CWD'];
 export function withoutLauncher(e) {
   if (e.npm_command !== 'exec') return e;
   for (const k of LAUNCHER) delete e[k];

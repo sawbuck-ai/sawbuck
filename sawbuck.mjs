@@ -769,7 +769,23 @@ switch (cmd) {
         // each plain one-line argument is a path; a patch (a raw string, or an argument holding one) gives its paths from its
         // file lines ("*** Update File: x", "*** Add File:", "*** Delete File:", "*** Move to:") and from diff headers
         // (the path may follow a line break after the colon: a parser that trims would take it)
-        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.*)$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1].trim()).filter((x) => x && x !== '/dev/null');
+        // Read line by line (one pattern across line breaks took the next file line for a path, the third read): a file
+        // line's path is the rest of its line, or, where that is empty, the next line that is not blank and not itself a file line.
+        const FILE_LINE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to):(.*)$/, DIFF_LINE = /^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/;
+        const patchPaths = (t) => {
+          const lines = String(t).split(/\r\n|[\r\n\u2028\u2029]/), found = [];
+          for (let i = 0; i < lines.length; i++) {
+            const f = FILE_LINE.exec(lines[i]);
+            if (f) {
+              let p = f[1].trim();
+              if (!p) { let j = i + 1; while (j < lines.length && !lines[j].trim()) j++; if (j < lines.length && !FILE_LINE.test(lines[j])) p = lines[j].trim(); }
+              if (p) found.push(p);
+              continue;
+            }
+            const h = DIFF_LINE.exec(lines[i]); if (h && h[1] !== '/dev/null') found.push(h[1]);
+          }
+          return found;
+        };
         // a read tool's arguments are not read at all; each path is asked about once
         const paths = READS.has(tool) ? [] : [...patchPaths(rawPatch)];
         if (!READS.has(tool)) for (const v of Object.values(a)) {
