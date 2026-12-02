@@ -10,6 +10,9 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **The pull request check is this repo's own Action.** `uses: sawbuck-ai/sawbuck@v1` runs it, at the engine commit
   this version pins. The debt gate that was here moved to `sawbuck-ai/sawbuck/debt`; `v0` stays the debt gate, so a
   workflow on `v0` is not changed.
+- **GitHub Copilot's edits are asked about too.** Copilot edits files with `apply_patch`, whose argument is a patch rather
+  than a path, so an edit into Sawbuck's own record or into the files that run its hooks was not asked about before it
+  happened. Sawbuck now reads the paths in the patch. Found in the first live Copilot session.
 
 ## 0.2.11 (2026-11-30): GitHub Copilot
 

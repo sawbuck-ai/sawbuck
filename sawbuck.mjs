@@ -750,7 +750,9 @@ switch (cmd) {
       break;
     }
     if (ev === 'preToolUse') {
-      let a = h.toolArgs; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
+      // Copilot's edit tool, apply_patch, hands its patch as a raw string, not JSON with a path (Q81, the first live session,
+      // 2026-12-01): kept, so the paths in it are read below
+      let a = h.toolArgs, rawPatch = ''; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { rawPatch = a; a = {}; } }
       if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
       const tool = String(h.toolName || ''); let d = null;
       if (tool === 'bash' || tool === 'powershell') {
@@ -763,8 +765,15 @@ switch (cmd) {
         // its read tools are not asked about (the 0.2.11 read); a relative path is read from the payload's cwd
         const READS = new Set(['view', 'grep', 'glob', 'rg', 'web_fetch', 'web_search', 'ask_user', 'task', 'update_todo']);
         const from = typeof h.cwd === 'string' && h.cwd ? h.cwd : r;
-        if (!READS.has(tool)) for (const v of Object.values(a)) {
-          if (typeof v !== 'string' || !v || v.length > 4096 || /[\n\r\0]/.test(v)) continue;
+        // each plain one-line argument is a path; a patch (a raw string, or an argument holding one) gives its paths from its
+        // file lines ("*** Update File: x", "*** Add File:", "*** Delete File:", "*** Move to:") and from diff headers
+        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+?)\s*$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1]).filter((x) => x && x !== '/dev/null');
+        const paths = [...patchPaths(rawPatch)];
+        for (const v of Object.values(a)) {
+          if (typeof v !== 'string' || !v || v.length > 1e6) continue;
+          if (/[\n\r]/.test(v)) paths.push(...patchPaths(v)); else if (v.length <= 4096 && !/\0/.test(v)) paths.push(v);
+        }
+        if (!READS.has(tool)) for (const v of paths) {
           d = ownRecordEdit(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: isAbsolute(v) ? v : resolve(from, v) } }), r); if (d) break;
         }
       }

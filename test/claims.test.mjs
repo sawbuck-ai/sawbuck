@@ -390,7 +390,7 @@ test('claim: less does not pass as a read of your own holds, and a write that na
 });
 test('claim: the 0.2.11 pages say GitHub Copilot is not yet run end to end, and what the hold asks about the hooks', () => {
   const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8'), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(guide, /^\*\*GitHub Copilot too \(not yet run end to end\)\.\*\* `sawbuck attach --github-copilot`/m);
+  assert.match(guide, /^\*\*GitHub Copilot too \(run once, in Copilot CLI\)\.\*\* `sawbuck attach --github-copilot`/m); assert.match(guide, /even with Copilot's own prompts turned off \(`--allow-all`\)\. Not yet seen live: a gamed change sent back as Copilot's next turn, and Copilot's cloud agent\./);
   assert.match(limits, lit('**GitHub Copilot**, in Copilot CLI or the cloud agent.')); assert.match(limits, lit('**The hooks files, unnamed.**'));
   assert.match(limits, lit('**The hooks files of GitHub Copilot and Cursor.**'));
   assert.match(readFileSync(join(HERE, '..', 'README.md'), 'utf8'), lit('--github-copilot for GitHub Copilot'));
@@ -4123,4 +4123,15 @@ test('claim: the root action is the pull request check, the engine pinned where 
   assert.deepEqual(handed.map((h) => h[0]), declared, 'every input declared is handed on'); assert.ok(handed.every((h) => h[0] === h[1]), 'each to itself');
   const debt = readFileSync(new URL('../debt/action.yml', import.meta.url), 'utf8');
   assert.match(debt, /^name: Sawbuck debt gate$/m); assert.match(debt, /npx -y sawbuck@\S+ debt --repo/);
+});
+// Q81's finding (the first live Copilot session, 2026-12-01): Copilot's edit tool is apply_patch, and its argument is a raw
+// patch, not JSON with a path, so the question before an edit into Sawbuck's record or a hooks file saw no path at all.
+test('claim: under GitHub Copilot, apply_patch into Sawbuck\'s record or a hooks file is asked about; one into the source is not', () => {
+  const d = signed(true); const run = copilotSession(d); run('sessionStart', { source: 'new', initialPrompt: 'tidy' });
+  const patch = (f) => `*** Begin Patch\n*** Update File: ${f}\n@@\n-a\n+b\n*** End Patch\n`;
+  const asks = (o) => o && o.permissionDecision === 'ask';
+  assert.ok(asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch('.sawbuck/state.json'), cwd: d })), 'a raw patch into the record');
+  assert.ok(asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch('.claude/settings.local.json'), cwd: d })), 'a raw patch into a hooks file');
+  assert.ok(asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: JSON.stringify({ input: `*** Begin Patch\n*** Add File: .git/sawbuck/guard.json\n+{}\n*** End Patch\n` }), cwd: d })), 'a patch inside a JSON argument');
+  assert.ok(!asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch('src/add.js'), cwd: d })), 'a patch into the source');
 });
