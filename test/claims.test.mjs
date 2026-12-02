@@ -4252,7 +4252,9 @@ test('claim: `sawbuck steers` never lists an interruption under "You keep saying
   const both = steersOut(steerHome([...stops, ...said])); assert.match(both, /You keep saying:\n\s+3x  keep changes small/); assert.doesNotMatch(both, /\dx  stopped:/); assert.match(both, /You stopped it 10 times/);
   const j = JSON.parse(steersOut(steerHome([...stops, ...said]), '--json')); assert.equal(j.steers, 13); assert.deepEqual(j.repeated.map((g) => g.nudge), ['keep changes small']);
   // an old record of a stop with no axis is known by its label
-  assert.doesNotMatch(steersOut(steerHome(Array.from({ length: 4 }, (_, i) => ({ nudge: 'stopped: running the tests', session: `s${i}`, repo: '/r' })))), /You keep saying/);
+  assert.doesNotMatch(steersOut(steerHome(Array.from({ length: 4 }, (_, i) => ({ nudge: 'stopped: running the tests', session: `s${i}`, repo: '/r' })))), /You keep saying/);  // a steer the person typed that begins "stopped:" is a thing they said: it repeats, and it is not counted as a stop
+  const typed = steersOut(steerHome([...stops, ...Array.from({ length: 3 }, (_, i) => ({ nudge: 'stopped: using the old API, use v2', axis: 'approach', session: `s${i}`, repo: '/r', pressure: 2 }))]));
+  assert.match(typed, /3x  stopped: using the old API, use v2/); assert.match(typed, /You stopped it 10 times/);
 });
 
 // Found in real use (2026-12-01): the contract kept out of the repository, the work done in `git worktree` checkouts,

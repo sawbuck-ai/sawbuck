@@ -24,7 +24,10 @@ export function readSteers(home = homedir()) {
 // An interruption is kept as a steer (axis "stop", "stopped: <what the agent was doing>") and has its own section in
 // the report. It is not a thing the person said, and ten stops for ten reasons share one label, so it is never part of
 // what repeats: here, in status and in the profile (the plugin's readout does the same).
-export const isStop = (e) => !!e && (e.axis === 'stop' || /^stopped:/.test(String(e.nudge || '')));
+// A stop is what the plugin recorded as one (axis "stop"). A record with no axis at all (an older one) is known by its
+// label. A steer the person typed that happens to begin "stopped:" has its own axis and stays a thing they said (the
+// last read of 0.2.12 found it counted as a stop).
+export const isStop = (e) => !!e && (e.axis === 'stop' || (!e.axis && /^stopped:/.test(String(e.nudge || ''))));
 
 export function groupSteers(list) {
   const g = new Map();
