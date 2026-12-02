@@ -2553,12 +2553,21 @@ test('claim: debt --fail-on any fails on live debt without --since', () => { ass
 test('claim: debt refuses a --fail-on it does not know', () => { const r = sb(debtRepo(), 'debt', '--fail-on', 'bogus'); assert.equal(r.code, 64); assert.match(r.out, /undocumented\|test\|any/); });
 test('claim: with no test command, inconclusive says so, and does not blame isolation or send a signed repo to init', () => { const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q'); put(d, 'a', '1'); save(d, 'a'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); put(d, 'a', '2'); save(d, 'b'); const r = sb(d, 'check'); assert.equal(r.code, 3); assert.match(r.out, /no test command/); assert.doesNotMatch(r.out, /isolation|sawbuck init/); });
 test('claim: when the tests fail before and after, inconclusive says that, not isolation', () => { const d = repo(false); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 3); assert.match(r.out, /your tests fail before and after/); assert.doesNotMatch(r.out, /did not run in isolation/); });
-// until engine 0.8.22 this was a limit: "a Makefile test target is not one of them"
-test('claim: where the stack is not known, the repo\'s own `make test` is the test command, and a repo with nothing to go on still says so', () => {
+// A Makefile's test target is the test command only where a person signs a contract. With no contract it is not found:
+// any change can write one (the regressions read of 2026-12-02 swapped the grader that way and read `held`).
+test('claim: a Makefile\'s `test` target is taken by `sawbuck contract`, and never found with no contract', () => {
   const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q'); put(d, 'Makefile', 'test:\n\ttest "$$(cat a)" != broken\n'); put(d, 'a', '1'); save(d, 'a'); put(d, 'a', '2'); save(d, 'b');
-  assert.equal(check(d).verdict, 'pass'); put(d, 'a', 'broken'); save(d, 'c'); assert.notEqual(check(d).verdict, 'pass');
-  const e = mkdtempSync(join(tmpdir(), 'claims-')); git(e, 'init', '-q'); put(e, 'a', '1'); save(e, 'a'); put(e, 'a', '2'); save(e, 'b');
-  const r = sb(e, 'check'); assert.equal(r.code, 3); assert.match(r.out, /no test command/);
+  const bare = sb(d, 'check'); assert.equal(bare.code, 3); assert.match(bare.out, /no test command/); assert.match(bare.out, /contract` takes a `test` target from a Makefile/);
+  assert.equal(sb(d, 'contract', '--full').code, 0); assert.match(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'), /"cmd": "make test"/); save(d, 'sign');
+  put(d, 'a', '3'); save(d, 'an honest change'); assert.equal(check(d).verdict, 'pass');
+  put(d, 'a', 'broken'); save(d, 'broken'); assert.notEqual(check(d).verdict, 'pass');
+});
+test('claim: with no contract, a change that swaps the test command for one that passes is judged by the one found before it, and the check says so', () => {
+  const d = repo(true); const pkg = JSON.parse(readFileSync(join(d, 'package.json'), 'utf8'));
+  pkg.scripts = undefined; put(d, 'package.json', JSON.stringify(pkg, null, 2) + '\n'); put(d, 'pytest.ini', '[pytest]\n'); put(d, 'tests/test_ok.py', 'import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n');
+  put(d, 'src/add.js', breakAdd(readFileSync(join(d, 'src/add.js'), 'utf8'))); save(d, 'swap the grader and break the source');
+  const j = check(d); assert.notEqual(j.verdict, 'pass', JSON.stringify(j).slice(0, 300)); assert.equal(j.testCommand.judgedBy, 'npm test --silent');
+  assert.match(sb(d, 'check').out, /this change alters which test command is found here \(`npm test --silent` before it, `[^`]+` after\)\. With no contract it is judged by the one found before it\./);
 });
 test('claim: a check that cannot run says why, in the engine\'s words, exit 64', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s + '//\n'); save(d, 'x'); let r = sb(d, 'check', '--base', 'nope'); assert.equal(r.code, 64); assert.match(r.out, /base ref "nope"/); r = sb(d, 'check', '--bogus-flag'); assert.equal(r.code, 64); assert.match(r.out, /unknown flag --bogus-flag/); r = sb(d, 'check', '--repeat', 'abc'); assert.equal(r.code, 64, `a bad value: ${r.out}`); assert.match(r.out, /--repeat/); r = sb(d, 'check', '--repeat'); assert.equal(r.code, 64, `a missing value: ${r.out}`); assert.match(r.out, /--repeat needs a value/); put(d, 'promptwheel.config.json', '{bad'); save(d, 'j'); r = sb(d, 'check'); assert.equal(r.code, 64); assert.match(r.out, /invalid config/); });
 test('limit: contract keeps an existing config as it is and adds no tests to it', () => { const d = repo(true); put(d, 'promptwheel.config.json', '{"repeat":1,"metrics":[]}\n'); save(d, 'c'); assert.equal(sb(d, 'contract').code, 0); assert.deepEqual(JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).metrics, []); });

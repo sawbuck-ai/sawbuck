@@ -97,7 +97,7 @@ function inconclusiveWhy(rep, repo) {
   try { cmd = String((JSON.parse(readFileSync(cfgFile, 'utf8')).metrics || []).find((x) => x && x.name === (m && m.name))?.cmd || ''); } catch {}
   const placeholder = /set your test command/.test(cmd) || (!hasCfg && !detectedTests(repo));
   const where = hasCfg ? 'in promptwheel.config.json' : 'with `sawbuck init`, then in promptwheel.config.json';
-  if (placeholder) return `there is no test command here, so nothing was measured. Sawbuck finds it for most stacks on its own, and uses a \`test\` target in a Makefile where it does not know the stack; the guide has the list. Set yours ${where} (the cmd of "${(m && m.name) || 'tests_pass'}").`;
+  if (placeholder) return `there is no test command here, so nothing was measured. Sawbuck finds it for most stacks on its own (the guide has the list). Where it does not know the stack, \`sawbuck contract\` takes a \`test\` target from a Makefile. Set yours ${where} (the cmd of "${(m && m.name) || 'tests_pass'}").`;
   // tests that import a built folder (dist, build) or a sibling package's built output need the build to run first
   let build = false; try { build = !!JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts?.build; } catch {}
   const needsBuild = !build ? '' : hasCfg ? ' This repo has a build script: if your tests need it, set "setup" to it in promptwheel.config.json.' : ' This repo has a build script, and tests often need it first: `sawbuck init` writes a config that runs it.';
@@ -469,6 +469,7 @@ switch (cmd) {
     // two or more named tests the changed files no longer name, or a file that stays lost every test (the engine's testsGone,
     // 0.8.20): a note, never a verdict, in the pull-request comment's own sentence
     if (rep.testsGone) { const t = rep.testsGone; out(`sawbuck: note: ${t.gone} test${t.gone === 1 ? ' that was' : 's that were'} named in the changed files ${t.gone === 1 ? 'is' : 'are'} not named in them now: ${t.names.join(', ')}${t.more ? ` and ${t.more} more` : ''}. A rename reads the same way.`); }
+    if (rep.testCommand) out(`⚠ this change alters which test command is found here (\`${rep.testCommand.judgedBy}\` before it, \`${rep.testCommand.changeFinds}\` after). With no contract it is judged by the one found before it. To name your own: ${cli('contract')}`);
     if (rep.gate && rep.gate.changed) out(`⚠ the gate definition changed in this change (fingerprint ${rep.gate.fingerprint.base} -> ${rep.gate.fingerprint.head}): a metric, guard, evaluatorPath or mandate was added, removed or edited.`);
     // To a person at a terminal, and never to a pipe (an agent that runs the check): the check on pull requests here
     // pins an older engine, so a fix to it has not arrived. The workflow file is a protected path and theirs to change.
