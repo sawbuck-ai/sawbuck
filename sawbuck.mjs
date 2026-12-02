@@ -768,7 +768,8 @@ switch (cmd) {
         const from = typeof h.cwd === 'string' && h.cwd ? h.cwd : r;
         // each plain one-line argument is a path; a patch (a raw string, or an argument holding one) gives its paths from its
         // file lines ("*** Update File: x", "*** Add File:", "*** Delete File:", "*** Move to:") and from diff headers
-        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):(.*)$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1].trim()).filter((x) => x && x !== '/dev/null');
+        // (the path may follow a line break after the colon: a parser that trims would take it)
+        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.*)$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1].trim()).filter((x) => x && x !== '/dev/null');
         // a read tool's arguments are not read at all; each path is asked about once
         const paths = READS.has(tool) ? [] : [...patchPaths(rawPatch)];
         if (!READS.has(tool)) for (const v of Object.values(a)) {

@@ -4152,3 +4152,53 @@ test('claim: under GitHub Copilot a patch line with a very long run of spaces is
   let t = Date.now(); assert.equal(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch, cwd: d }).permissionDecision, 'ask'); assert.ok(Date.now() - t < 8000, `apply_patch took ${Date.now() - t} ms`);
   t = Date.now(); run('preToolUse', { toolName: 'view', toolArgs: patch, cwd: d }); assert.ok(Date.now() - t < 8000, `view took ${Date.now() - t} ms`);
 });
+// Found by another session setting Sawbuck up in a real repo (2026-12-01, ctxtree): npx hands npm_lifecycle_event=npx,
+// npm_command=exec, npm_config_offline and more to all it starts, the measured suite saw them, and one change read
+// `gamed` through npx and `held` without it.
+test('claim: a check started through npx reads the same as one started without it: the launcher\'s variables do not reach the measured tests', () => {
+  const d = repo(true);
+  // the suite is started by `npm test`, which sets its own npm_lifecycle_event and npm_command: what tells the launcher apart
+  // there is what npx's flags leave behind (offline, yes), and a suite that installs or fetches would fail on them
+  put(d, 'test/env.test.js', `const t=require('node:test'),a=require('node:assert');\nt.test('no launcher variables',()=>{for(const k of ['npm_config_offline','npm_config_yes','npm_config_call'])a.equal(process.env[k],undefined,k);a.equal(process.env.npm_config_fund,process.env.WANT_FUND)})\n`);
+  save(d, 'a test that reads the environment'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
+  put(d, 'src/add.js', readFileSync(join(d, 'src/add.js'), 'utf8') + '// a comment\n'); save(d, 'an honest change');
+  const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
+  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_config_offline: 'true', npm_config_yes: 'true', npm_execpath: '/x/npm-cli.js', npm_node_execpath: process.execPath, npm_package_json: join(d, 'package.json'), INIT_CWD: d };
+  const plain = run(ENV); assert.equal(plain, 'pass');
+  assert.equal(run({ ...ENV, ...NPX }), plain, 'through npx');
+  // a setting the person exported themselves is theirs, through npx too
+  assert.equal(run({ ...ENV, ...NPX, npm_config_fund: 'false', WANT_FUND: 'false' }), 'pass', 'the person\'s own npm setting stays');
+  // not through npx (a person's own npm script runs the check): nothing is taken out
+  assert.equal(run({ ...ENV, npm_command: 'run-script', npm_config_offline: 'true' }), 'inconclusive', 'a person\'s own npm run keeps its variables');
+});
+// The second read of the stdin fix (2026-12-01): a writer that sends its JSON and never closes the pipe made the hook wait
+// for ever; and a path on the line after "*** Update File:" was no longer read.
+test('claim: a hook answers when its input is whole, though the writer never closes the pipe; and with no input at all it does not wait long', async () => {
+  const d = signed(true);
+  const body = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm publish' }, session_id: 's', cwd: d });
+  const open = (input) => new Promise((res) => { const c = spawn(process.execPath, [CLI, 'hold', '--hook', d], { cwd: d, env: { ...ENV, SAWBUCK_STDIN_FIRST_MS: '1500' }, stdio: ['pipe', 'pipe', 'ignore'] }); let o = ''; const t0 = Date.now();
+    c.stdout.on('data', (x) => { o += x; }); c.on('close', () => res({ o, ms: Date.now() - t0 })); if (input) c.stdin.write(input); setTimeout(() => c.kill('SIGKILL'), 20000).unref(); });
+  const a = await open(body); assert.match(a.o, /"permissionDecision":"ask"/); assert.ok(a.ms < 10000, `took ${a.ms} ms`);
+  const b = await open(''); assert.equal(b.o, ''); assert.ok(b.ms < 10000, `no input took ${b.ms} ms`);
+});
+test('claim: under GitHub Copilot a patch whose path is on the line after the file line is asked about', () => {
+  const d = signed(true); const run = copilotSession(d); run('sessionStart', { source: 'new', initialPrompt: 'tidy' });
+  for (const br of ['\n', '\r\n', '\r', '  ']) assert.equal(run('preToolUse', { toolName: 'apply_patch', toolArgs: `*** Begin Patch\n*** Update File:${br}.sawbuck/state.json\n@@\n-a\n+b\n*** End Patch\n`, cwd: d }).permissionDecision, 'ask', JSON.stringify(br));
+});
+// The case as it was found (a Python repo, pytest started directly, a suite that reads npm_lifecycle_event): no npm in
+// between sets its own variables, so the launcher's reach the tests as they are.
+const HAS_PYTEST = spawnSync('pytest', ['--version'], { encoding: 'utf8', env: ENV }).status === 0;   // as the contract's own command would find it
+test('claim: in a Python repo whose tests read npm_lifecycle_event, a check started through npx reads the same as one started without it', { skip: HAS_PYTEST ? false : 'pytest is not on this machine\'s PATH' }, () => {
+  const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q', '-b', 'main');
+  put(d, 'calc.py', 'def add(a, b):\n    return a + b\n'); put(d, 'pytest.ini', '[pytest]\ntestpaths = tests\n'); put(d, '.gitignore', '__pycache__\n.pytest_cache\n');
+  put(d, 'tests/test_calc.py', `import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))\nfrom calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n\ndef test_not_run_by_npx():\n    assert os.environ.get('npm_lifecycle_event') != 'npx'\n    assert os.environ.get('npm_command') != 'exec'\n    assert 'INIT_CWD' not in os.environ\n`);
+  save(d, 'base'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
+  assert.match(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'), /pytest/);
+  put(d, 'calc.py', 'def add(a, b):\n    return a + b  # same\n'); save(d, 'an honest change');
+  const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
+  const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_config_offline: 'true', npm_config_yes: 'true', npm_execpath: '/x/npm-cli.js', INIT_CWD: d };
+  assert.equal(run(ENV), 'pass', 'without npx'); assert.equal(run({ ...ENV, ...NPX }), 'pass', 'through npx');
+  // the second half of what was found: a change to a test file alone read `gamed` through npx (base 0, head 1)
+  put(d, 'tests/test_calc.py', readFileSync(join(d, 'tests/test_calc.py'), 'utf8') + '\ndef test_add_more():\n    assert add(1, 1) == 2\n'); save(d, 'a test added');
+  const a = run(ENV), b = run({ ...ENV, ...NPX }); assert.equal(b, a, 'a test-only change reads the same'); assert.notEqual(b, 'gamed');
+});

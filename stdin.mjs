@@ -1,21 +1,36 @@
-// A hook's input, all of it. Asking `process.stdin.isTTY` first makes a piped stdin non-blocking, and readFileSync(0)
-// then gives up (EAGAIN) on an input the writer has not finished sending: over about 150 KB a hook read nothing and
-// asked nothing (the 0.2.12 regressions read, 2026-12-01). So: ask the descriptor, not the stream, and wait for the rest.
+// A hook's input, all of it, and no longer than it takes. Two faults this answers:
+// - `readFileSync(0)` after `process.stdin.isTTY` gave up (EAGAIN) on an input the writer had not finished sending: over
+//   about 150 KB, or 64 KB behind `cat |`, or a payload a moment late, a hook read nothing and asked nothing (found
+//   2026-12-01). So the read waits for the rest.
+// - A read that waits for the end waits for ever on a writer that sends its JSON and never closes the pipe (the second
+//   read of the same day). So the read ends when what has arrived is one whole JSON value, and it has three limits: no
+//   first byte in FIRST ms means no input; SILENCE ms with nothing more ends it with what there is; TOTAL ms ends it.
+// Touching `process.stdin` is what makes a pipe non-blocking, which is what lets the limits work: done on purpose here.
 import { readSync } from 'node:fs';
 import { isatty } from 'node:tty';
+const FIRST = +(process.env.SAWBUCK_STDIN_FIRST_MS) || 5000, SILENCE = +(process.env.SAWBUCK_STDIN_SILENCE_MS) || 20000, TOTAL = 55000;
+const whole = (t) => { const s = t.trimEnd(); if (!s || !'}]"'.includes(s[s.length - 1])) return false; try { JSON.parse(s); return true; } catch { return false; } };
 export function readStdin() {
   if (isatty(0)) return '';
-  const chunks = [], b = Buffer.alloc(65536), nap = new Int32Array(new SharedArrayBuffer(4)); let waited = 0;
+  try { void process.stdin; } catch { /* a closed descriptor: the read below says so */ }
+  const chunks = [], b = Buffer.alloc(65536), nap = new Int32Array(new SharedArrayBuffer(4)); const t0 = Date.now(); let last = t0, size = 0;
+  const text = () => Buffer.concat(chunks).toString('utf8');
   for (;;) {
     let n;
     try { n = readSync(0, b, 0, b.length, null); }
     catch (e) {
-      if (e && e.code === 'EAGAIN' && waited < 30000) { Atomics.wait(nap, 0, 0, 5); waited += 5; continue; }
+      if (e && e.code === 'EAGAIN') {
+        const now = Date.now();
+        if (now - t0 > TOTAL || (size ? now - last > SILENCE : now - t0 > FIRST)) break;
+        Atomics.wait(nap, 0, 0, 5); continue;
+      }
       if (e && e.code === 'EOF') break;
       throw e;
     }
     if (!n) break;
-    chunks.push(Buffer.from(b.subarray(0, n)));
+    chunks.push(Buffer.from(b.subarray(0, n))); size += n; last = Date.now();
+    // a short read is the end of what the writer has sent so far: if that is one whole JSON value, it is the input
+    if (n < b.length && whole(text())) break;
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return text();
 }

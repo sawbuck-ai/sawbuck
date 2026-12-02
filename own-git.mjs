@@ -17,5 +17,17 @@ export function personEnv(env = process.env) {
   const e = { ...env }; let m = null; try { m = JSON.parse(e[MARK] || 'null'); } catch { /* not ours */ }
   delete e[MARK];
   if (m && m.set && m.was) for (const [key, v] of Object.entries(m.set)) if (e[key] === v) { if (m.was[key] == null) delete e[key]; else e[key] = m.was[key]; }
+  return withoutLauncher(e);
+}
+// Started through npx (`npm exec`), everything Sawbuck starts inherits what npx set for its own run: npm_lifecycle_event
+// "npx", npm_command "exec", npm_config_offline and npm_config_yes from the hook line's own flags, and more. The measured
+// tests saw them, and a suite that reads one failed under `npx sawbuck check` and passed from the Stop hook: one change,
+// two verdicts (found in a real repo, 2026-12-01). They are the launcher's, not the person's: taken out. A person's own
+// `npm run` or `npm test` (npm_command is not "exec") keeps all of its variables, and so does any other npm_config_*.
+const LAUNCHER = ['npm_command', 'npm_lifecycle_event', 'npm_lifecycle_script', 'npm_execpath', 'npm_node_execpath', 'npm_config_offline', 'npm_config_prefer_offline', 'npm_config_yes', 'npm_config_call', 'INIT_CWD'];
+export function withoutLauncher(e) {
+  if (e.npm_command !== 'exec') return e;
+  for (const k of LAUNCHER) delete e[k];
+  for (const k of Object.keys(e)) if (k.startsWith('npm_package_')) delete e[k];
   return e;
 }
