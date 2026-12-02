@@ -13,6 +13,9 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **GitHub Copilot's edits are asked about too.** Copilot edits files with `apply_patch`, whose argument is a patch rather
   than a path, so an edit into Sawbuck's own record or into the files that run its hooks was not asked about before it
   happened. Sawbuck now reads the paths in the patch. Found in the first live Copilot session.
+- **A hook reads its whole input.** A hook given more than about 150 KB (a very long command, or a large file being
+  written) read none of it and asked nothing, so an outward command such as `npm publish` with enough text after it was
+  not held for you. This was so in every earlier version and under each agent. The hooks now wait for the whole input.
 
 ## 0.2.11 (2026-11-30): GitHub Copilot
 
