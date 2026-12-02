@@ -30,7 +30,7 @@ import { ensureExcluded, clearExcluded, EXCLUDED, RECORD_DIRS } from './exclude.
 import { repoState, hooksIn, OURS, S_START, WORDS, wordsIn } from './repo-state.mjs';
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, rmdirSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, dirname, resolve, relative, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { ownGitOn, personEnv } from './own-git.mjs';
 import { PW } from './bins.mjs';
@@ -107,12 +107,16 @@ function inconclusiveWhy(rep, repo) {
   return `your tests fail before and after this change, so there was no win or loss to measure ("${(m && m.name) || 'tests_pass'}"). Fix the failing tests first. If they pass for you, the clean copy the check runs in is missing something: set setup or linkDirs ${where}.${needsBuild}`;
 }
 // the test commands the engine finds with no config (promptwheel's detectTestCmd)
+// Whether a test command is found here with no contract. The engine's own rule is asked (its detectTestCmd, since
+// 0.8.22: one list, in one place); an older engine has no such export, and the four stacks it found are looked for here.
 function detectedTests(repo) {
+  try {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', 'const m = await import(process.argv[1]); process.stdout.write(typeof m.detectTestCmd === "function" ? m.detectTestCmd(process.argv[2]) : "?")', pathToFileURL(PW).href, repo], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = String(r.stdout || '');
+    if (r.status === 0 && out && out !== '?') return !/set your test command/.test(out);
+  } catch { /* fall through to the older rule */ }
   const has = (f) => existsSync(join(repo, f));
   if (['go.mod', 'Cargo.toml', 'pyproject.toml', 'setup.py', 'pytest.ini'].some(has)) return true;
-  // the stacks the engine finds a test command for since 0.8.22 (its detectTestCmd is the rule; this only chooses a message)
-  if (['requirements.txt', 'setup.cfg', 'tox.ini', 'Pipfile', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'mix.exs', 'Package.swift', 'phpunit.xml', 'phpunit.xml.dist', '.rspec'].some(has)) return true;
-  try { if (readdirSync(repo).some((n) => /\.(sln|slnx|csproj|fsproj)$/.test(n))) return true; } catch { /* not readable: not found */ }
   try { return !!JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts?.test; } catch { return false; }
 }
 // is the metric live (actually ran), or inert (never ran in isolation)?
