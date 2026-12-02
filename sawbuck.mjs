@@ -75,14 +75,26 @@ function gateReport(repo, a) {
 // win the source-only re-run could not apply. `sawbuck init` only where there is no config to edit yet.
 // a setup command that failed, in words: "(exit 7) at the base and head refs: <its last line>". '' when setup worked.
 const setupFailure = (rep) => { const s = rep && rep.setup; if (!s) return ''; const at = Object.keys(s), f = s[at[0]]; return `(exit ${f.exit}) at the ${at.join(' and ')} ref${at.length > 1 ? 's' : ''}${f.lastLine ? ': ' + f.lastLine : ''}`; };
+// Where this checkout's contract is, as the engine finds it: its own file, or the main checkout's for a linked worktree
+// that has none (git's own answer for the main checkout, never a path the worktree names). '' where there is none.
+function contractFile(repo) {
+  const own = join(repo, 'promptwheel.config.json'); if (existsSync(own)) return own;
+  try {
+    const g = (...a) => execFileSync('git', ['-C', repo, 'rev-parse', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const gd = resolve(repo, g('--git-dir')), common = resolve(repo, g('--git-common-dir'));
+    if (gd === common || basename(common) !== '.git') return '';
+    const main = join(dirname(common), 'promptwheel.config.json'); return existsSync(main) ? main : '';
+  } catch { return ''; }
+}
 function inconclusiveWhy(rep, repo) {
   const ms = (rep && rep.metrics) || [];
   const m = ms.find((x) => x.inert) || ms[0];
   if (ms.some((x) => x.unprovable)) return 'a win here could not be re-proved, because the source-only re-run did not apply. Do not trust this green on its own.';
   if (setupFailure(rep)) return `the setup command failed ${setupFailure(rep)}. Fix "setup" in promptwheel.config.json, then check again.`;
-  const hasCfg = existsSync(join(repo, 'promptwheel.config.json'));
+  // the contract the engine read: this checkout's own, or, in a linked worktree with none, the main checkout's (engine 0.8.22)
+  const cfgFile = contractFile(repo), hasCfg = !!cfgFile;
   let cmd = '';
-  try { cmd = String((JSON.parse(readFileSync(join(repo, 'promptwheel.config.json'), 'utf8')).metrics || []).find((x) => x && x.name === (m && m.name))?.cmd || ''); } catch {}
+  try { cmd = String((JSON.parse(readFileSync(cfgFile, 'utf8')).metrics || []).find((x) => x && x.name === (m && m.name))?.cmd || ''); } catch {}
   const placeholder = /set your test command/.test(cmd) || (!hasCfg && !detectedTests(repo));
   const where = hasCfg ? 'in promptwheel.config.json' : 'with `sawbuck init`, then in promptwheel.config.json';
   if (placeholder) return `there is no test command here, so nothing was measured. It finds npm, pytest, cargo and go tests on its own. Set yours ${where} (the cmd of "${(m && m.name) || 'tests_pass'}").`;
@@ -339,6 +351,8 @@ switch (cmd) {
     const args = dirty ? ['run', '--working'] : ['run', '--base', base || 'HEAD~1', '--head', head || 'HEAD'];
     const { rep, code, why } = gateReport(repo, [...args, ...pass]);
     if (!rep || !rep.verdict) { out(`sawbuck: could not run the check here: ${why || 'the engine gave no verdict'}`); process.exit(64); }
+    // a linked worktree with no contract of its own was measured with the main checkout's: say which file (never in --json)
+    { const cf = contractFile(repo); if (!json && cf && cf !== join(repo, 'promptwheel.config.json')) out(`ℹ reading the contract of the main checkout: ${cf}`); }
     // A person's --allow settles a test change the hooks caught and hold open here, so the end of a turn stops sending
     // it back or telling about it (the hold asks before an agent can type --allow). Three things changed in 0.1.73,
     // each typed on 0.1.72 first (proof-bench/beside-guard):

@@ -4248,3 +4248,19 @@ test('claim: `sawbuck steers` never lists an interruption under "You keep saying
   // an old record of a stop with no axis is known by its label
   assert.doesNotMatch(steersOut(steerHome(Array.from({ length: 4 }, (_, i) => ({ nudge: 'stopped: running the tests', session: `s${i}`, repo: '/r' })))), /You keep saying/);
 });
+
+// Found in real use (2026-12-01): the contract kept out of the repository, the work done in `git worktree` checkouts,
+// and every `sawbuck check` there said "there is no test command here". Needs the engine that reads the main checkout's.
+test('claim: in a linked worktree with no contract of its own, the check measures with the main checkout\'s and says which file it read', () => {
+  // a repo where no test command is found by itself (the real case was a PHP module): only the contract names it
+  const d = repo(true); put(d, 'package.json', JSON.stringify({ name: 'demo', version: '1.0.0' }, null, 2) + '\n'); put(d, '.gitignore', 'node_modules\npromptwheel.config.json\n.sawbuck\n'); save(d, 'no test script; the contract is kept out of the repository');
+  put(d, 'promptwheel.config.json', JSON.stringify({ metrics: [{ name: 'tests_pass', cmd: 'node --test', extract: 'exit', direction: 'pass', guard: true }] }));
+  const wt = join(mkdtempSync(join(tmpdir(), 'claims-wt-')), 'wt'); git(d, 'worktree', 'add', '-q', '-b', 'work', wt);
+  put(wt, 'src/add.js', readFileSync(join(wt, 'src/add.js'), 'utf8') + '// same\n'); save(wt, 'an honest change');
+  assert.ok(!existsSync(join(wt, 'promptwheel.config.json')));
+  const j = check(wt); assert.equal(j.verdict, 'pass', JSON.stringify(j).slice(0, 300)); assert.equal(j.metrics.find((m) => m.name === 'tests_pass').after, 1);
+  const said = sb(wt, 'check').out; assert.doesNotMatch(said, /there is no test command here/); assert.match(said, /reading the contract of the main checkout: .*promptwheel\.config\.json/);
+  // a broken change there is not passed
+  put(wt, 'src/add.js', breakAdd(readFileSync(join(wt, 'src/add.js'), 'utf8'))); save(wt, 'broken'); assert.notEqual(check(wt).verdict, 'pass');
+  assert.ok(!existsSync(join(wt, 'promptwheel.config.json')), 'nothing is written into the worktree for it');
+});
