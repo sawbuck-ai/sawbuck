@@ -34,7 +34,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: promptwheel-ai/promptwheel@8f97abcf5b9a74a4d6fc27d1a77b67a8c6f1c8b7
+    - uses: promptwheel-ai/promptwheel@7e8c212be9347677f9970ab238ecb591e7c09596
       with:
         base: ${{ inputs.base }}
         repeat: ${{ inputs.repeat }}

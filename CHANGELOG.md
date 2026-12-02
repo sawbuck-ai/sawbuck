@@ -1,6 +1,22 @@
 # Changelog
 
-What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published.
+What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
+
+## 0.2.13 (2026-12-02): your stack, your checkout
+
+- **The test command is found for your stack.** The guide lists them (GUIDE.md, "Zero-config"). In fifteen stacks run
+  with their real toolchains, a first check now works with nothing to write, and removed tests, skipped tests and
+  suppressions are counted in all of them (engine 0.8.22).
+- **A Python project's first check no longer reads `gamed`** when its tests are unittest and pytest is not installed.
+- **In a git worktree, the check measures.** Where the contract is kept out of the repository, a worktree had none,
+  and `sawbuck check` there said there was no test command. It now reads the main checkout's and says which file.
+- **`sawbuck contract` takes a `test` target from a Makefile** where it does not know the stack. With no contract such
+  a target is not used.
+- **With no contract, a change that alters which test command is found is judged by the one found before it,** and the
+  check says so.
+- **An older engine on your pull requests is said.** `status`, and `check` at a terminal, say when the workflow here
+  pins an older engine than this release, with the line to change.
+- **A steer you typed that begins "stopped:" is counted as something you said,** not as an interruption.
 
 ## 0.2.12 (2026-11-30): the agent tells you first
 
