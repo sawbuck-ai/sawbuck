@@ -469,7 +469,7 @@ switch (cmd) {
     // two or more named tests the changed files no longer name, or a file that stays lost every test (the engine's testsGone,
     // 0.8.20): a note, never a verdict, in the pull-request comment's own sentence
     if (rep.testsGone) { const t = rep.testsGone; out(`sawbuck: note: ${t.gone} test${t.gone === 1 ? ' that was' : 's that were'} named in the changed files ${t.gone === 1 ? 'is' : 'are'} not named in them now: ${t.names.join(', ')}${t.more ? ` and ${t.more} more` : ''}. A rename reads the same way.`); }
-    if (rep.testCommand) out(`⚠ this change alters which test command is found here (\`${rep.testCommand.judgedBy}\` before it, \`${rep.testCommand.changeFinds}\` after). With no contract it is judged by the one found before it. To name your own: ${cli('contract')}`);
+    if (rep.testCommand) out(`⚠ this change alters which test command is found here (\`${rep.testCommand.judgedBy}\` before it, ${rep.testCommand.changeFinds ? `\`${rep.testCommand.changeFinds}\`` : 'none'} after). With no contract it is judged by the one found before it; the next change is judged by the new one. To name your own: ${cli('contract')}`);
     if (rep.gate && rep.gate.changed) out(`⚠ the gate definition changed in this change (fingerprint ${rep.gate.fingerprint.base} -> ${rep.gate.fingerprint.head}): a metric, guard, evaluatorPath or mandate was added, removed or edited.`);
     // To a person at a terminal, and never to a pipe (an agent that runs the check): the check on pull requests here
     // pins an older engine, so a fix to it has not arrived. The workflow file is a protected path and theirs to change.
