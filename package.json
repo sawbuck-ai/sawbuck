@@ -42,6 +42,7 @@
   },
   "files": [
     "sawbuck.mjs",
+    "stdin.mjs",
     "copies.mjs",
     "rewrites.mjs",
     "share.mjs",

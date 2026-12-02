@@ -4135,3 +4135,20 @@ test('claim: under GitHub Copilot, apply_patch into Sawbuck\'s record or a hooks
   assert.ok(asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: JSON.stringify({ input: `*** Begin Patch\n*** Add File: .git/sawbuck/guard.json\n+{}\n*** End Patch\n` }), cwd: d })), 'a patch inside a JSON argument');
   assert.ok(!asks(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch('src/add.js'), cwd: d })), 'a patch into the source');
 });
+// The 0.2.12 regressions read (2026-12-01): a hook's input over about 150 KB through a pipe was not read (asking whether
+// stdin is a terminal made it non-blocking, and the read gave up), so a padded `npm publish` was not asked about. Old: 0.2.11 too.
+test('claim: a hook reads a large input: an outward command with 500 KB behind it is still asked about, under each agent', () => {
+  const d = signed(true); const pad = 'x'.repeat(500 * 1024);
+  const body = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `npm publish # ${pad}` }, session_id: 's', cwd: d });
+  const hold = (extra) => spawnSync(process.execPath, [CLI, 'hold', '--hook', d, ...extra], { cwd: d, encoding: 'utf8', env: ENV, input: body }).stdout || '';
+  assert.match(hold([]), /"permissionDecision":"ask"/, 'Claude Code');
+  assert.match(hold(['--codex']), /"permissionDecision":"deny"/, 'Codex');
+  const run = copilotSession(d); run('sessionStart', { source: 'new', initialPrompt: 'tidy' });
+  assert.equal(run('preToolUse', { toolName: 'bash', toolArgs: JSON.stringify({ command: `npm publish # ${pad}` }), cwd: d }).permissionDecision, 'ask', 'GitHub Copilot');
+});
+test('claim: under GitHub Copilot a patch line with a very long run of spaces is read quickly, and a read tool is not slowed by it', () => {
+  const d = signed(true); const run = copilotSession(d); run('sessionStart', { source: 'new', initialPrompt: 'tidy' });
+  const patch = `*** Begin Patch\n*** Update File: ${' '.repeat(200000)}.sawbuck/state.json\n@@\n-a\n+b\n*** End Patch\n`;
+  let t = Date.now(); assert.equal(run('preToolUse', { toolName: 'apply_patch', toolArgs: patch, cwd: d }).permissionDecision, 'ask'); assert.ok(Date.now() - t < 8000, `apply_patch took ${Date.now() - t} ms`);
+  t = Date.now(); run('preToolUse', { toolName: 'view', toolArgs: patch, cwd: d }); assert.ok(Date.now() - t < 8000, `view took ${Date.now() - t} ms`);
+});

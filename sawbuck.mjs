@@ -20,6 +20,7 @@ import { profileCli } from './profile.mjs';
 import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_MATCHER } from './undo.mjs';
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
+import { readStdin } from './stdin.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
 import { alignCli, alignOnAttach, alignWould } from './align.mjs';
@@ -505,7 +506,7 @@ switch (cmd) {
     // baseline's commit does not advance past a flagged commit until a clean stop or a commit the
     // person made between turns that no longer carries the flagged content.
     let hookEvent = '', session = '', framed = false, promptText = '', alignNote = '';
-    if (flags.has('--hook') && !process.stdin.isTTY) { try { const h = JSON.parse(readFileSync(0, 'utf8') || '{}'); hookEvent = String(h.hook_event_name || ''); session = String(h.session_id || ''); promptText = String(h.prompt || ''); } catch {} }
+    if (flags.has('--hook')) { try { const h = JSON.parse(readStdin() || '{}'); hookEvent = String(h.hook_event_name || ''); session = String(h.session_id || ''); promptText = String(h.prompt || ''); } catch {} }
     // where this turn begins: on the record the repository keeps, or, where there is no repository to keep one, on a
     // line in the person's own folder that the end of the turn can read (began.mjs). A folder git refuses to read
     // (another user owns it) is a repository all the same: nothing is noted there.
@@ -688,7 +689,7 @@ switch (cmd) {
     // form our hooks already speak, and the answer back. Cursor cannot add context to a prompt, so the prompt hook only
     // records the turn's baseline and the person's words; the rules reach the agent through AGENTS.md and .cursorrules.
     const [ev, r0] = rest.filter((a) => !a.startsWith('--')); const r = gitTop(r0 || '.') || r0 || process.cwd();
-    let h = {}; if (!process.stdin.isTTY) { try { h = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch {} }
+    let h = {}; try { h = JSON.parse(readStdin() || '{}'); } catch {}
     const session = String(h.conversation_id || h.session_id || 'cursor');
     const call = (args, input) => { try { return execFileSync(process.execPath, [SELF, ...args], { encoding: 'utf8', input: JSON.stringify(input), stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout || ''); } };
     if (ev === 'beforeSubmitPrompt') { call(['turn', '--hook', r], { hook_event_name: 'UserPromptSubmit', prompt: String(h.prompt || ''), session_id: session, cwd: r }); out(JSON.stringify({ continue: true })); break; }
@@ -718,7 +719,7 @@ switch (cmd) {
     // the session's start; at the end of a turn it reads only decision and reason, so there is no line for the person
     // there, and the count is kept per prompt as Cursor's is (sawbuck-hook.mjs).
     const [ev] = rest.filter((a) => !a.startsWith('--'));
-    let h = {}; if (!process.stdin.isTTY) { try { h = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch {} }
+    let h = {}; try { h = JSON.parse(readStdin() || '{}'); } catch {}
     if (!h || typeof h !== 'object' || Array.isArray(h)) h = {};
     const r = gitTop(typeof h.cwd === 'string' && h.cwd ? h.cwd : '.') || process.cwd();
     const session = String(h.sessionId || 'github-copilot');
@@ -767,13 +768,14 @@ switch (cmd) {
         const from = typeof h.cwd === 'string' && h.cwd ? h.cwd : r;
         // each plain one-line argument is a path; a patch (a raw string, or an argument holding one) gives its paths from its
         // file lines ("*** Update File: x", "*** Add File:", "*** Delete File:", "*** Move to:") and from diff headers
-        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+?)\s*$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1]).filter((x) => x && x !== '/dev/null');
-        const paths = [...patchPaths(rawPatch)];
-        for (const v of Object.values(a)) {
-          if (typeof v !== 'string' || !v || v.length > 1e6) continue;
+        const patchPaths = (t) => [...String(t).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):(.*)$/gm), ...String(t).matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S+)/gm)].map((m) => m[1].trim()).filter((x) => x && x !== '/dev/null');
+        // a read tool's arguments are not read at all; each path is asked about once
+        const paths = READS.has(tool) ? [] : [...patchPaths(rawPatch)];
+        if (!READS.has(tool)) for (const v of Object.values(a)) {
+          if (typeof v !== 'string' || !v) continue;
           if (/[\n\r]/.test(v)) paths.push(...patchPaths(v)); else if (v.length <= 4096 && !/\0/.test(v)) paths.push(v);
         }
-        if (!READS.has(tool)) for (const v of paths) {
+        for (const v of new Set(paths)) {
           d = ownRecordEdit(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: isAbsolute(v) ? v : resolve(from, v) } }), r); if (d) break;
         }
       }
@@ -786,7 +788,7 @@ switch (cmd) {
   case 'hold': {
     // the PreToolUse hook attach wires on Bash: an outward command (publish, release, merge, public comment, force push)
     // becomes a question to the person; everything else passes. Reads the hook's JSON on stdin only under --hook.
-    let body = ''; if (flags.has('--hook') && !process.stdin.isTTY) { try { body = readFileSync(0, 'utf8'); } catch {} }
+    let body = ''; if (flags.has('--hook')) { try { body = readStdin(); } catch {} }
     // the same hook sees a shell write into an installed dependency (sed -i, a redirect, cp): recorded for the notice
     // at the end of the turn, never held here (the person may have asked for it)
     dependencyEditFromHook(body, gitTop(repoArg()) || repoArg());
@@ -802,7 +804,7 @@ switch (cmd) {
     // the undo ledger's hook, wired by attach on PreToolUse and PostToolUse for the edit tools. Before an edit: snapshot
     // the file once per session. The undo itself is judged when the turn ends (sawbuck-hook.mjs) and when the next
     // prompt arrives (the turn hook), from the file as it is then: undo.mjs says why.
-    let body = ''; if (flags.has('--hook') && !process.stdin.isTTY) { try { body = readFileSync(0, 'utf8'); } catch {} }
+    let body = ''; if (flags.has('--hook')) { try { body = readStdin(); } catch {} }
     const r = gitTop(repoArg()) || repoArg();
     { const q = ownRecordEdit(body, r); if (q) out(JSON.stringify(q)); }   // an edit tool pointed into sawbuck's own record: a person says yes first (hold.mjs)
     dependencyEditFromHook(body, r);   // an edit inside an installed dependency is in no diff: recorded for the notice at the end of the turn

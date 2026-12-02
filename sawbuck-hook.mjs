@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readStdin } from './stdin.mjs';
 import { ensureExcluded } from './exclude.mjs';
 import { shareFinding } from './share.mjs';
 // sawbuck-hook.mjs: the Sawbuck Claude Code Stop-hook entry.
@@ -34,7 +35,7 @@ const repo = flag('--repo', '') || sh(process.cwd(), 'rev-parse', '--show-toplev
 const git = (...a) => sh(repo, ...a);
 if (!git('rev-parse', '--git-dir')) process.exit(0);
 let hookInput = {};
-if (stop) { try { hookInput = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch {} }   // the Stop hook's JSON on stdin (stop_hook_active, prompt_id, ...)
+if (stop) { try { hookInput = JSON.parse(readStdin() || '{}'); } catch {} }   // the Stop hook's JSON on stdin (stop_hook_active, prompt_id, ...)
 ensureExcluded(repo);   // keep the record out of git status under ANY attach mode (incl. --user)
 
 const CHECK_TIMEOUT = +(process.env.SAWBUCK_CHECK_TIMEOUT_MS) || 600000;   // never hang a turn
