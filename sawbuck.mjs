@@ -110,6 +110,9 @@ function inconclusiveWhy(rep, repo) {
 function detectedTests(repo) {
   const has = (f) => existsSync(join(repo, f));
   if (['go.mod', 'Cargo.toml', 'pyproject.toml', 'setup.py', 'pytest.ini'].some(has)) return true;
+  // the stacks the engine finds a test command for since 0.8.22 (its detectTestCmd is the rule; this only chooses a message)
+  if (['requirements.txt', 'setup.cfg', 'tox.ini', 'Pipfile', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'mix.exs', 'Package.swift', 'phpunit.xml', 'phpunit.xml.dist', '.rspec'].some(has)) return true;
+  try { if (readdirSync(repo).some((n) => /\.(sln|slnx|csproj|fsproj)$/.test(n))) return true; } catch { /* not readable: not found */ }
   try { return !!JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts?.test; } catch { return false; }
 }
 // is the metric live (actually ran), or inert (never ran in isolation)?
