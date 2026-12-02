@@ -18,6 +18,8 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **More turns are more tries.** A run judged over several turns gets several tries at the measure. The best turn is measured once more before it is kept, which stops a win that was noise. It does not stop a loop from fitting the measure: the longer the run, the more that matters.
 - **A run that is killed outright cannot put the tree back.** An interrupt (Ctrl-C, a stop signal) does. A kill that cannot be caught leaves the tree as the attempt had it. The next `sawbuck improve` says so, prints the one line that puts the tree back, and deletes nothing by itself.
 - **The record is a hint.** It is a file in the repo's git folder. Anything that can write to the repo can write to it, so it never decides a check.
+- **Through `npx`, your tests can still differ from a plain run.** Sawbuck takes npx's marks out, not its settings: what the `npx` line itself set (offline, for one) and the folders npx adds to PATH still reach your tests. A suite that installs something npm has not cached can fail through `npx --offline` and pass when run plain.
+- **Your tests no longer see `INIT_CWD`, `npm_execpath` or `npm_package_json` through `npx sawbuck`.** A suite that relied on one of them there now reads as it does when you run it yourself. Through your own `npm run` nothing is taken out.
 
 ## In a session
 
