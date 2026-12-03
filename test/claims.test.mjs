@@ -4362,7 +4362,7 @@ test('claim: after a yes, a later change to the same file through the shell is s
   const approved = readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8');
   edit(d, '.github/workflows/ci.yml', (s) => s + 'permissions: write-all\n');
   const out = w.stop(); assert.ok(blocked(out), out);
-  assert.match(out, lit('restore .github/workflows/ci.yml to the content the person approved in this session: git cat-file -p'));
+  assert.match(out, lit('restore .github/workflows/ci.yml to the content the person approved in this session, not to the last commit: git cat-file -p'));
   const h = out.match(/git cat-file -p ([0-9a-f]{40})/)[1]; assert.equal(git(d, 'cat-file', '-p', h), approved.trimEnd(), 'the restore gives back what was approved');
 });
 
@@ -4400,4 +4400,51 @@ test('claim: contract --ask and --wall change one rule, say what they did, and c
   r = sb(d, 'contract', '--wall', 'workflows-frozen'); assert.match(r.out, /is the wall again/); assert.equal(rule().onEdit, undefined);
   r = sb(d, 'contract', '--ask', 'no-such-rule'); assert.equal(r.code, 1); assert.match(r.out, /Its rules: .*workflows-frozen/);
   r = sb(d, 'contract', '--ask'); assert.notEqual(r.code, 0); assert.match(r.out, /needs the name of a rule/);
+});
+
+// The two fixes RESULT-LIVE.md found in the one real session (his yes of 2026-12-02 21:44, "yes all"): the agent's own
+// check spoke as if the person had never said yes, and the send-back's restore came after "undo it", so the agent offered
+// `git checkout HEAD --`, which throws the approved change away.
+test('claim: after a yes, the check names the approval in one line, for a rule that takes a reason and one that takes none, and its verdict and exit code stay as they were', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks);
+  const gp = join(d, '.git/sawbuck/guard.json');
+  const a = sb(d, 'check');
+  assert.match(a.out, lit('ℹ you approved the change to .github/workflows/ci.yml in this session, so it counts as yours. It is still a protected path, so the commit needs your reason, as any change of yours there does.'));
+  assert.equal(a.out.split('you approved').length - 1, 1, 'one line');
+  // the same tree with no approval on record: the same exit code, the same verdict, and the same lines but that one
+  const kept = readFileSync(gp, 'utf8'); const g = JSON.parse(kept); delete g.approved; writeFileSync(gp, JSON.stringify(g));
+  const b = sb(d, 'check');
+  assert.notEqual(a.code, 0); assert.equal(a.code, b.code);
+  assert.deepEqual(a.out.split('\n').filter((l) => !l.includes('you approved')), b.out.split('\n'));
+  writeFileSync(gp, kept);
+  assert.equal(check(d).verdict, 'fail', 'a read of the guard: the check still sends a protected path back');
+  // a reason given for it: nothing left to say
+  assert.doesNotMatch(sb(d, 'check', '--allow', 'I meant this workflow step').out, /you approved/);
+  // the file changed again after the yes is not the content approved: no line
+  const e = askRepo(); const v = askWired(e); v.prompt('x');
+  assert.ok(v.toolEdit('.github/workflows/ci.yml', more).asks);
+  edit(e, '.github/workflows/ci.yml', (s) => s + 'permissions: write-all\n');
+  assert.doesNotMatch(sb(e, 'check').out, /you approved/);
+  // a rule that takes no reason says so instead
+  const f = repo(true); put(f, 'Dockerfile', 'FROM node:24\n'); save(f, 'image'); assert.equal(sb(f, 'contract').code, 0); save(f, 'sign');
+  assert.equal(sb(f, 'contract', '--ask', 'build-images-frozen').code, 0); save(f, 'ask');
+  const u = askWired(f); u.prompt('x');
+  assert.ok(u.toolEdit('Dockerfile', more).asks);
+  const c = sb(f, 'check');
+  assert.match(c.out, lit('ℹ you approved the change to Dockerfile in this session, so it counts as yours. It is still a protected path, and "build-images-frozen" takes no reason: the rule comes out first, as for any change of yours there.'));
+  assert.doesNotMatch(c.out, /the commit needs your reason/);
+});
+
+test('claim: a file the person approved and the agent then changed again is sent back leading with the approved content: keep it, restore to it, not to the last commit', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks);
+  const approved = readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8');
+  edit(d, '.github/workflows/ci.yml', (s) => s + 'permissions: write-all\n');
+  const out = w.stop(); assert.ok(blocked(out), out);
+  const lead = out.indexOf('The person approved an earlier change to .github/workflows/ci.yml in this session: keep it.');
+  assert.ok(lead > -1, out); assert.ok(lead < out.indexOf('If you made this change'), 'said before "undo it"');
+  assert.match(out, lit('To undo yours, restore .github/workflows/ci.yml to the content the person approved in this session, not to the last commit: git cat-file -p '));
+  assert.equal(out.split('git cat-file -p').length - 1, 1, 'the restore is given once');
+  const h = out.match(/git cat-file -p ([0-9a-f]{40})/)[1]; assert.equal(git(d, 'cat-file', '-p', h), approved.trimEnd());
 });

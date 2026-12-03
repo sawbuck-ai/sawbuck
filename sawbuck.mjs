@@ -17,7 +17,7 @@ import { readGuard, writeGuard, detachGuard, ownOf, guardPath, turnOpen } from '
 import { noteBegan, forgetBegan } from './began.mjs';
 import { ripplesReport } from './ripples.mjs';
 import { profileCli } from './profile.mjs';
-import { protectedAsk, setOnEdit } from './ask.mjs';
+import { protectedAsk, setOnEdit, approvals } from './ask.mjs';
 import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_MATCHER } from './undo.mjs';
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { ownGitOn, personEnv } from './own-git.mjs';
 import { PW } from './bins.mjs';
-import { frameBlock, mandatesInForce, protectedDirty, protectedAmong, blobAt, lockState, gitNames, gitRefuses, stateOf, stateAt, sameState } from './contract.mjs';
+import { frameBlock, mandatesInForce, protectedDirty, protectedAmong, blobAt, lockState, gitNames, gitRefuses, stateOf, stateAt, sameState, hashOf } from './contract.mjs';
 import { cli, onPath, olderOnPath, newerOnPath, olderSaid, olderCi } from './copies.mjs';
 import { hookVersion, hookVersionNamed, ourCommands, oldestOlder } from './hook-version.mjs';
 ownGitOn();   // Sawbuck's own git calls, and those of the processes it starts: no hook, no fsmonitor, no replace object (own-git.mjs)
@@ -451,6 +451,21 @@ switch (cmd) {
     }
     else if (rep.verdict === 'fail') out('✗ sent back: this change made something worse.');
     else out(`≈ inconclusive: ${inconclusiveWhy(rep, repo)}`);
+    // 0.2.15 (proof-bench/ask-protected/RESULT-LIVE.md, failure 1): a protected file whose content is the one the person
+    // approved in the session (ask.mjs) is named once, or the agent's own check reads as if they never said yes, and it
+    // told its person "not verified" right after their Yes. A read of the guard: no verdict or exit code changes, and a
+    // rule a reason given here already let through is not named.
+    { const ap = approvals(top);
+      const at = (f) => dirty ? hashOf(top, f) : (g('rev-parse', '--verify', '-q', `${head || 'HEAD'}:${f}`) || 'deleted');
+      const isApproved = (f) => !!ap[f] && typeof ap[f].hash === 'string' && ap[f].hash !== 'deleted' && at(f) === ap[f].hash;
+      const open = (rep.mandates || []).filter((md) => !(rep.allowed && (rep.allowed.cleared || []).includes(`mandate:${md.name}`)));
+      const hardOver = (f) => open.filter((md) => !md.allowable && (md.files || []).includes(f)).map((md) => `"${md.name}"`);
+      const mine = [...new Set(open.flatMap((md) => (md.files || []).filter(isApproved)))];
+      const soft = mine.filter((f) => !hardOver(f).length), hard = mine.filter((f) => hardOver(f).length);
+      const still = (l) => l.length > 1 ? 'They are still protected paths' : 'It is still a protected path';
+      if (soft.length) out(`ℹ you approved the change to ${soft.join(', ')} in this session, so it counts as yours. ${still(soft)}, so the commit needs your reason, as any change of yours there does.`);
+      if (hard.length) { const n = [...new Set(hard.flatMap(hardOver))];
+        out(`ℹ you approved the change to ${hard.join(', ')} in this session, so it counts as yours. ${still(hard)}, and ${n.join(', ')} ${n.length > 1 ? 'take' : 'takes'} no reason: ${n.length > 1 ? 'the rules come' : 'the rule comes'} out first, as for any change of yours there.`); } }
     // 0.2.9: a reason given where nothing was measured is not kept; say so, or the person takes it for kept
     if (rep.verdict === 'inconclusive' && pass.includes('--allow') && !rep.allowed) out('✎ your reason was not kept: nothing was measured here, so there was nothing for it to accept.');
     // Q68 (0.2.11): a contract left untracked is in no other worktree or clone of this repo; said where the verdict is read

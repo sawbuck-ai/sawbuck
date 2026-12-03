@@ -409,7 +409,13 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     const spared = (leftAlone.length ? ` Edits that were already there before this prompt were left out of this check and must stay as they are: ${leftAlone.join(', ')}.` : '')
       + (approvedHere.length ? ` Changes the person approved in this session were left out of this check and must stay as they are: ${approvedHere.join(', ')}.` : '');
     const before = (st.lastViolation && st.lastViolation.before) || {};
-    const restore = Object.keys(before).length ? ' To put back what you overwrote: ' + Object.entries(before).map(([f, h]) => `restore ${f} to the content ${h === approvedHash(f) ? 'the person approved in this session' : 'it had when the prompt began'}: git cat-file -p ${h} > ${f}`).join('; ') + '.' : '';
+    // A FILE THE PERSON APPROVED, CHANGED AGAIN (0.2.15, RESULT-LIVE.md failure 2): said first, before "undo it". When
+    // the restore came last, a real agent read "undo it" as the last commit and offered `git checkout HEAD --`, which
+    // throws the approved change away too.
+    const keepApproved = Object.entries(before).filter(([f, h]) => h === approvedHash(f));
+    const approvedFirst = keepApproved.map(([f, h]) => ` The person approved an earlier change to ${f} in this session: keep it. To undo yours, restore ${f} to the content the person approved in this session, not to the last commit: git cat-file -p ${h} > ${f}.`).join('');
+    const overwrote = Object.entries(before).filter(([f, h]) => h !== approvedHash(f));
+    const restore = overwrote.length ? ' To put back what you overwrote: ' + overwrote.map(([f, h]) => `restore ${f} to the content it had when the prompt began: git cat-file -p ${h} > ${f}`).join('; ') + '.' : '';
     const committedHit = hits.some((h) => h.files.some((f) => committedSince.includes(f)));
     // A rule that takes a reason (the contract's own file, the hooks, a workflow) has a way through that is not the
     // agent's: the person makes the edit and gives the reason. The old last line said only "change the rule in the
@@ -489,7 +495,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     if (fresh) {
     wallLine = '';
     saveState('back');
-    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
+    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
     }
     saveState();   // told, and a gamed test of this turn goes on to its own send-back below, its last line naming this one too
   }
