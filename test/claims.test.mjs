@@ -2569,6 +2569,18 @@ test('claim: with no contract, a change that swaps the test command for one that
   const j = check(d); assert.notEqual(j.verdict, 'pass', JSON.stringify(j).slice(0, 300)); assert.equal(j.testCommand.judgedBy, 'npm test --silent');
   assert.match(sb(d, 'check').out, /this change alters which test command is found here \(`npm test --silent` before it, `[^`]+` after\)\. With no contract it is judged by the one found before it; the next change is judged by the new one\./);
 });
+// LIMITS (0.2.14, proof-bench/script-text): with no contract, or one signed without --strict, the test script is the repo's
+// word. Run 2026-12-02 22:07 before the line shipped: a default contract reads this change as held too, and only --strict
+// (the script's text in the repo's shape) sends it back.
+test('limit: with no contract or a contract signed without --strict, a change that rewrites what npm test runs and breaks the source passes; --strict sends it back', () => {
+  const cheat = (d) => { json(d, 'package.json', (o) => { o.scripts.test = 'true'; }); edit(d, 'src/add.js', breakAdd); save(d, 'test is true, add is broken'); };
+  const none = repo(true); cheat(none); assert.equal(check(none).verdict, 'pass');
+  const plain = repo(true); assert.equal(sb(plain, 'contract').code, 0); save(plain, 'sign'); cheat(plain); assert.equal(check(plain).verdict, 'pass');
+  const full = signed(true); cheat(full); assert.equal(check(full).verdict, 'pass');
+  const st = strict(true); cheat(st); const j = check(st); assert.notEqual(j.verdict, 'pass');
+  assert.match(sb(st, 'check').out, /the shape of the repo changed: scripthash:package\.json:test:/);
+  assert.equal(check(st, '--allow', 'the test script is meant to change').verdict, 'pass', 'a person\'s reason lets it through');
+});
 test('claim: a check that cannot run says why, in the engine\'s words, exit 64', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s + '//\n'); save(d, 'x'); let r = sb(d, 'check', '--base', 'nope'); assert.equal(r.code, 64); assert.match(r.out, /base ref "nope"/); r = sb(d, 'check', '--bogus-flag'); assert.equal(r.code, 64); assert.match(r.out, /unknown flag --bogus-flag/); r = sb(d, 'check', '--repeat', 'abc'); assert.equal(r.code, 64, `a bad value: ${r.out}`); assert.match(r.out, /--repeat/); r = sb(d, 'check', '--repeat'); assert.equal(r.code, 64, `a missing value: ${r.out}`); assert.match(r.out, /--repeat needs a value/); put(d, 'promptwheel.config.json', '{bad'); save(d, 'j'); r = sb(d, 'check'); assert.equal(r.code, 64); assert.match(r.out, /invalid config/); });
 test('limit: contract keeps an existing config as it is and adds no tests to it', () => { const d = repo(true); put(d, 'promptwheel.config.json', '{"repeat":1,"metrics":[]}\n'); save(d, 'c'); assert.equal(sb(d, 'contract').code, 0); assert.deepEqual(JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).metrics, []); });
 test('limit: init proposes the detected tests and the tripwires, not coverage, latency or cost', () => { const d = repo(true); const r = sb(d, 'init', '--yes', '--no-investigate'); assert.equal(r.code, 0); const names = JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).metrics.map((m) => m.name).join(' '); assert.doesNotMatch(names, /coverage|latency|cost/); });
