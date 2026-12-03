@@ -4448,3 +4448,27 @@ test('claim: a file the person approved and the agent then changed again is sent
   assert.equal(out.split('git cat-file -p').length - 1, 1, 'the restore is given once');
   const h = out.match(/git cat-file -p ([0-9a-f]{40})/)[1]; assert.equal(git(d, 'cat-file', '-p', h), approved.trimEnd());
 });
+
+// LIMITS (0.2.15, the ask): where nothing is asked, and the yes as a record on the machine. Bypass, dontAsk and a harness
+// that sends no mode (Cursor, Copilot) are held by the modes claim above; `claude -p` was measured, not tested here
+// (proof-bench/ask-protected/RESULT.md run D: Claude Code refused the edit, with no one to ask).
+test('limit: a rule set to ask asks nothing in Codex: its edit hook says nothing, and the change is sent back as before', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  const body = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: join(d, '.github/workflows/ci.yml') }, tool_use_id: 'toolu_codex', permission_mode: 'default', cwd: d, session_id: 's' });
+  const r = spawnSync(process.execPath, [CLI, 'undo', '--hook', '--codex'], { cwd: d, encoding: 'utf8', env: ENV, input: body });
+  assert.doesNotMatch(r.stdout || '', /permissionDecision/, r.stdout);
+  const control = spawnSync(process.execPath, [CLI, 'undo', '--hook'], { cwd: d, encoding: 'utf8', env: ENV, input: body.replace('toolu_codex', 'toolu_cc') });
+  assert.match(control.stdout || '', /"permissionDecision":"ask"/, 'the same edit in Claude Code asks');
+  edit(d, '.github/workflows/ci.yml', more);
+  assert.ok(blocked(w.stop()), 'the wall, as before');
+  assert.equal(Object.keys(guardOf(d).approved || {}).length, 0, 'the Claude Code ask had no yes (no PostToolUse), so nothing is approved');
+});
+
+test('limit: the yes is kept in .git/sawbuck/guard.json, and a hand that writes an approval there makes the end of the turn spare that change', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  edit(d, '.github/workflows/ci.yml', more);   // through the shell: never asked about
+  const gp = join(d, '.git/sawbuck/guard.json'); const g = guardOf(d);
+  g.approved = { '.github/workflows/ci.yml': { hash: git(d, 'hash-object', '-w', '.github/workflows/ci.yml'), at: new Date().toISOString() } };
+  writeFileSync(gp, JSON.stringify(g));
+  assert.ok(!blocked(w.stop()), 'a record rewritten by hand copies a person\'s yes, as with every record kept on the machine');
+});
