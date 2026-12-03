@@ -613,6 +613,12 @@ switch (cmd) {
             const pin = !!(st.lastViolation && st.lastViolation.sha);
             if (moved && !stillInHead && st.lastViolation) delete st.lastViolation.sha;
             const startSha = ((!moved || stillInHead) && pin && st.lastViolation.sha) || sha;
+            // 0.2.15: a change the person approved in the session (ask.mjs) is theirs "as if made before the prompt", so a
+            // fresh start takes it in (in the commit, or among the files already there) and the approval ends here. Held over
+            // only while the start is pinned to a change the wall still stands on: that turn reads the approved commit as
+            // its own again. Kept past a fresh start, it let the agent write the approved content back over the person's own
+            // later commit with nothing said (the second read of 5808d38).
+            const pinnedStart = (!moved || stillInHead) && pin && !!(st.lastViolation && st.lastViolation.sha);
             // Q70 (0.2.10): the settings as the turn's start has sawbuck.config.json, not as the working tree has it now. A
             // change of the agent's that the wall flagged is held out of the start above, so a setting it wrote does not
             // take effect (an agent's maxBlocks 0 disarmed the wall from the next prompt; its holds.off took the ask before a
@@ -621,7 +627,7 @@ switch (cmd) {
             st.turnBaseline = { at: now, sha: startSha, files, lock: lockState(repo), rules: mandatesInForce(repo), refs: refTips(repo), maxBlocks: settingOf(startCfg, 'maxBlocks'), remindTurns: settingOf(startCfg, 'remindTurns'), holds: (startCfg.holds && typeof startCfg.holds === 'object' && !Array.isArray(startCfg.holds)) ? startCfg.holds : null, homeHolds: homeHoldsNow() };
             // a new turn: a catch the last turn was still being sent back for is an open item like any other from here
             // on (0.2.0: no turn is sent back for what an earlier turn did). An interrupted turn the person typed over is one.
-            { const g0 = readGuard(repo); const was = Array.isArray(g0.open) ? g0.open : []; const patch = { baseline: st.turnBaseline }; if (was.some((o) => o && o.live)) patch.open = was.map((o) => { const c = { ...o }; delete c.live; return c; }); writeGuard(repo, patch); }   // the baseline's second copy in the git folder: the record folder is out of git status, so its loss during a turn must not lose the turn's starting point (guard.mjs)
+            { const g0 = readGuard(repo); const was = Array.isArray(g0.open) ? g0.open : []; const patch = { baseline: st.turnBaseline, ...(pinnedStart ? {} : { approved: null }) }; if (was.some((o) => o && o.live)) patch.open = was.map((o) => { const c = { ...o }; delete c.live; return c; }); writeGuard(repo, patch); }   // the baseline's second copy in the git folder: the record folder is out of git status, so its loss during a turn must not lose the turn's starting point (guard.mjs)
           }
         }
         // a turn is open from here to an end of turn that lets it end. What that hook counts (the last commit it looked

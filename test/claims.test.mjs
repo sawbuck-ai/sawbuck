@@ -4515,3 +4515,26 @@ test('claim: a command that also sets a rule to ask keeps the hold\'s own questi
   assert.match(allow, /--allow records that a person accepts/); assert.match(allow, /sets a protected path to ask you in the session/);
   assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/, 'alone, it is asked as before');
 });
+
+// The second read of 5808d38 (2026-12-03): an approval outlived the turn. A yes makes the change the person's "as if they
+// had made it before the prompt", so the next prompt's fresh baseline takes it in, and the approval ends there; held over
+// only while the turn's start is pinned to a change the wall still stands on.
+test('claim: an approval ends when the next prompt takes a fresh baseline: the agent writing the approved content back over the person\'s own later commit is sent back', () => {
+  const ci = '.github/workflows/ci.yml';
+  for (const committed of [true, false]) {
+    const d = askRepo(); const w = askWired(d); w.prompt('x');
+    assert.ok(w.toolEdit(ci, more).asks); const approved = readFileSync(join(d, ci), 'utf8');
+    if (committed) save(d, 'ci: approved');
+    assert.ok(!blocked(w.stop()));
+    put(d, ci, WF0 + '# the person\'s own line\n'); save(d, 'the person, between turns');
+    w.prompt('next'); put(d, ci, approved);   // the agent, through the shell
+    const out = w.stop(); assert.ok(blocked(out), `committed=${committed}: ${out}`);
+  }
+  // the control: the turn's start pinned to a change the wall still stands on keeps the approval for the next turn
+  const f = askRepo(); put(f, 'Dockerfile', 'FROM node:24\n'); save(f, 'image'); const v = askWired(f); v.prompt('x');
+  assert.ok(v.toolEdit(ci, more).asks); save(f, 'ci: approved');
+  edit(f, 'Dockerfile', more); assert.ok(blocked(v.stop()), 'the wall, for the Dockerfile');
+  assert.ok(!blocked(v.stop()), 'told, not sent back again');
+  v.prompt('next'); const out = v.stop();
+  assert.doesNotMatch(out, /"workflows-frozen"[^"]*: \.github\/workflows\/ci\.yml/, `the approved file is not read as the agent's: ${out}`);
+});
