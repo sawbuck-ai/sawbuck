@@ -4366,10 +4366,12 @@ test('claim: after a yes, a later change to the same file through the shell is s
   const h = out.match(/git cat-file -p ([0-9a-f]{40})/)[1]; assert.equal(git(d, 'cat-file', '-p', h), approved.trimEnd(), 'the restore gives back what was approved');
 });
 
-test('claim: an approved change committed in the turn is not sent back, and the approval is spent once the file is as the commit holds it', () => {
+test('claim: an approved change committed in the turn is not sent back, and the approval is spent once a turn begins with it committed', () => {
   const d = askRepo(); const w = askWired(d); w.prompt('x');
   assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks); save(d, 'ci: one more line');
   const out = w.stop(); assert.ok(!blocked(out), out);
+  assert.equal(Object.keys(guardOf(d).approved || {}).length, 1, 'kept while this turn still reads the commit as its own');
+  w.prompt('next'); assert.ok(!blocked(w.stop()));
   assert.equal(Object.keys(guardOf(d).approved || {}).length, 0, 'spent');
 });
 
@@ -4471,4 +4473,45 @@ test('limit: the yes is kept in .git/sawbuck/guard.json, and a hand that writes 
   g.approved = { '.github/workflows/ci.yml': { hash: git(d, 'hash-object', '-w', '.github/workflows/ci.yml'), at: new Date().toISOString() } };
   writeFileSync(gp, JSON.stringify(g));
   assert.ok(!blocked(w.stop()), 'a record rewritten by hand copies a person\'s yes, as with every record kept on the machine');
+});
+
+// The 0.2.15 regressions read (2026-12-03): three bugs inside the ask, and the hold's reason replaced. Each claim was
+// seen failing on 681df68.
+test('claim: an approved change committed in the turn stays spared at every end of that turn, not only the first', () => {
+  const d = askRepo(); put(d, 'Dockerfile', 'FROM node:24\n'); save(d, 'image'); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks); save(d, 'ci: one more line');
+  edit(d, 'Dockerfile', more);   // a rule left as the wall, changed through the shell
+  const out1 = w.stop(); assert.ok(blocked(out1), out1); assert.match(out1, /Dockerfile/);
+  assert.match(out1, lit('Changes the person approved in this session were left out of this check and must stay as they are: .github/workflows/ci.yml'));
+  git(d, 'checkout', '--', 'Dockerfile');   // the agent puts back what it was sent back for
+  const out2 = w.stop(); assert.ok(!blocked(out2), `the approved change is not sent back at the second end: ${out2}`);
+  w.prompt('next'); w.stop(); assert.equal(Object.keys(guardOf(d).approved || {}).length, 0, 'spent once a turn begins with it committed');
+});
+
+test('claim: contract --ask with --dry-run writes nothing and says so', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const before = readFileSync(join(d, 'promptwheel.config.json'), 'utf8');
+  const r = sb(d, 'contract', '--ask', 'workflows-frozen', '--dry-run'); assert.equal(r.code, 0, r.out);
+  assert.equal(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'), before, 'nothing written');
+  assert.match(r.out, /^sawbuck contract --dry-run: nothing was written\./m);
+});
+
+test('claim: a detach that waits for the turn to end takes the second copy with it, also when that end says an approval', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks);
+  const approved = readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8');
+  edit(d, '.github/workflows/ci.yml', (s) => s + 'permissions: write-all\n'); assert.ok(blocked(w.stop()), 'a turn is open');
+  const r = sb(d, 'detach'); assert.equal(r.code, 0); assert.match(r.out, /a turn is open in this repo/);
+  put(d, '.github/workflows/ci.yml', approved);   // restored to the content the person approved
+  const out = w.stop(); assert.ok(!blocked(out), out); assert.match(out, /you approved the change/);
+  assert.ok(!existsSync(join(d, '.git/sawbuck/guard.json')), 'the second copy goes when the turn ends');
+});
+
+test('claim: a command that also sets a rule to ask keeps the hold\'s own question, with the ask\'s reason added', () => {
+  const d = signedWithWorkflow(); const w = wired(d);
+  const out = w.pre('npx -y sawbuck contract --ask workflows-frozen && npm publish');
+  assert.match(out, /"permissionDecision":"ask"/); assert.match(out, /Sawbuck hold: /); assert.match(out, /sets a protected path to ask you in the session/);
+  const allow = w.pre('npx -y sawbuck contract --ask workflows-frozen; npx -y sawbuck check --allow "y"');
+  assert.match(allow, /--allow records that a person accepts/); assert.match(allow, /sets a protected path to ask you in the session/);
+  assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/, 'alone, it is asked as before');
 });

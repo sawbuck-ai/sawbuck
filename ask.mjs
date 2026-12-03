@@ -86,7 +86,7 @@ export function approvals(repo) {
 
 // `sawbuck contract --ask <rule>` / `--wall <rule>`: the person's own line. Only the repo's own promptwheel.config.json is
 // changed; a rule that guards Sawbuck itself always stays the wall. Returns the line to print and an exit code.
-export function setOnEdit(repo, name, mode) {
+export function setOnEdit(repo, name, mode, { dry = false } = {}) {
   const p = join(repo, 'promptwheel.config.json');
   let raw = ''; try { raw = readFileSync(p, 'utf8'); } catch { return { code: 1, line: 'sawbuck: no promptwheel.config.json here. Give the repo its rules first: sawbuck contract' }; }
   let cfg; try { cfg = JSON.parse(raw); } catch { return { code: 1, line: 'sawbuck: promptwheel.config.json is not valid JSON, so nothing was changed.' }; }
@@ -99,8 +99,8 @@ export function setOnEdit(repo, name, mode) {
   if (was === mode) return { code: 0, line: `sawbuck: "${m.name}" already ${mode === 'ask' ? 'asks you before an agent edits its paths' : 'sends an agent\'s edit back at the end of the turn'}. Nothing changed.` };
   if (mode === 'ask') m.onEdit = 'ask'; else delete m.onEdit;
   const indent = (raw.match(/^[ \t]+(?=")/m) || ['  '])[0];
-  writeFileSync(p, JSON.stringify(cfg, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
-  return { code: 0, line: mode === 'ask'
+  if (!dry) writeFileSync(p, JSON.stringify(cfg, null, indent) + (raw.endsWith('\n') ? '\n' : ''));
+  return { code: 0, line: (dry ? 'sawbuck contract --dry-run: nothing was written. A real run would say: ' : '') + (mode === 'ask'
     ? `sawbuck: "${m.name}" now asks you in the session before an agent's edit tool changes ${pathsOf(m).join(', ')}, from the next prompt on, in Claude Code. A yes makes the change yours. A change made through the shell is still sent back. Commit promptwheel.config.json to keep it.`
-    : `sawbuck: "${m.name}" is the wall again: an agent's change to ${pathsOf(m).join(', ')} is sent back at the end of the turn. Commit promptwheel.config.json to keep it.` };
+    : `sawbuck: "${m.name}" is the wall again: an agent's change to ${pathsOf(m).join(', ')} is sent back at the end of the turn. Commit promptwheel.config.json to keep it.`) };
 }

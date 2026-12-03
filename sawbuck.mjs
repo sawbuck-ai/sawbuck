@@ -313,7 +313,7 @@ switch (cmd) {
     { const k = rest.findIndex((a) => a === '--ask' || a === '--wall');
       if (k > -1) { const name = rest[k + 1] && !rest[k + 1].startsWith('--') ? rest[k + 1] : '';
         if (!name) usage(`contract ${rest[k]} needs the name of a rule in promptwheel.config.json: sawbuck contract ${rest[k]} workflows-frozen`);
-        const r = setOnEdit(top, name, rest[k] === '--ask' ? 'ask' : 'wall'); out(r.line); process.exit(r.code); } }
+        const r = setOnEdit(top, name, rest[k] === '--ask' ? 'ask' : 'wall', { dry }); out(r.line); process.exit(r.code); } }
     try { execFileSync(process.execPath, [join(HERE, 'contract-cmd.mjs'), top, ...rest.filter((a) => KNOWN.contract.includes(a) || TRY_N.test(a))], { stdio: 'inherit' }); }
     catch (e) { process.exit(e.status || 1); }
     break;

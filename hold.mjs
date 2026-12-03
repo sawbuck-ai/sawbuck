@@ -182,7 +182,18 @@ export function withoutCommitMessages(command) {
 }
 
 // the PreToolUse answer: a question to the person for an outward command, nothing for everything else
+// A command that also sets a rule to ask (SETS_ASK) keeps the question the hold would ask anyway, with the ask's reason
+// added to it; alone, it is asked with its own (the 0.2.15 regressions read: placed first, it replaced the other reasons)
 export function holdDecision(hookJson, repo) {
+  const d = holdDecisionOwn(hookJson, repo);
+  let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch { return d; }
+  if (h.tool_name && h.tool_name !== 'Bash') return d;
+  if (!SETS_ASK.test(withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : ''))) return d;
+  if (!d) return askSetsAsk();
+  const o = d.hookSpecificOutput;
+  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${o.permissionDecisionReason} ${ASK_WHY}` } } : d;
+}
+function holdDecisionOwn(hookJson, repo) {
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch {}
   if (h.tool_name && h.tool_name !== 'Bash') return null;
   const cmd = withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : '');
@@ -192,7 +203,6 @@ export function holdDecision(hookJson, repo) {
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
   if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
-  if (SETS_ASK.test(cmd)) return askSetsAsk();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
   if (h.tool_input && h.tool_input.run_in_background === true && BG_COMMIT.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: this runs in the background and commits. A commit that lands after the turn has ended is not checked with the turn. Approve only if you asked for it; or have the agent commit in the turn.' } };

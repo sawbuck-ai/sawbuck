@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 import { mandateHits, hashOf, hashFollowing, hashRaw, isLink, protectedAmong, lockState, sinceBegan, stateOf, stateAt, sameState } from './contract.mjs';
 import { dependencyEditsSince, dependencyNotice } from './deps.mjs';
-import { readGuard, writeGuard, clearGuard, OWN, ownOf } from './guard.mjs';
+import { readGuard, writeGuard, clearGuard, OWN, ownOf, guardPath } from './guard.mjs';
 import { approvals } from './ask.mjs';
 import { beganWithoutRepo, forgetBegan } from './began.mjs';
 import { readAllowed, keptOnTree } from './allowed.mjs';
@@ -375,8 +375,10 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   const approvedHere = [...new Set([...dirty.filter((f) => !untouched(f) && approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && committedApproved(f))])];
   const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f))])];
   const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter(committedAsTheyWere)])];
-  // an approval is spent once the file is as the last commit holds it (committed, or put back): kept until then
-  { const spent = Object.keys(approvedAll).filter((f) => !dirty.includes(f));
+  // an approval is spent once the file is neither changed in the working tree nor committed in this turn: put back, or
+  // committed and taken in by the next prompt's baseline. Spent at the first end after a commit, it left the approved
+  // file to be sent back at a later end of the same turn (the 0.2.15 regressions read)
+  { const spent = Object.keys(approvedAll).filter((f) => !dirty.includes(f) && !committedSince.includes(f));
     if (spent.length) { const keep = { ...approvedAll }; for (const f of spent) delete keep[f]; writeGuard(repo, { approved: Object.keys(keep).length ? keep : null }); } }
   approvedSaidFiles = approvedHere.filter((f) => !(approvedAll[f] && approvedAll[f].told)); approvedSaid = approvedLine(approvedSaidFiles);
   // the rules in force when the turn began: a rule this turn adds does not apply to it, so signing a contract does
@@ -579,7 +581,8 @@ const hint = (stop && by === 'claude' && !process.env.SAWBUCK_NO_ENFORCE) ? undo
 const hintSaid = hint ? `Sawbuck: recorded that ${hint.added} line${hint.added === 1 ? ' was' : 's were'} taken out of ${hint.file} at your request. The reason is not kept. If it should last, tell Claude Code "Remember that for next time.", or have Sawbuck keep your words from now on: ${cli('attach --words')}.` : '';
 // what the person is told when a turn ends, with the open line, the redo line and the reason line after it when there are any
 // an approval said once is marked, so the next quiet end does not say it again
-const approvedTold = () => { const a = approvals(repo); for (const f of approvedSaidFiles) if (a[f]) a[f] = { ...a[f], told: true }; writeGuard(repo, { approved: a }); };
+// not when the turn's end has just taken the guard away (a detach that waited for it): writing would make it again
+const approvedTold = () => { const gp = guardPath(repo); if (!gp || !existsSync(gp)) return; const a = approvals(repo); for (const f of approvedSaidFiles) if (a[f]) a[f] = { ...a[f], told: true }; writeGuard(repo, { approved: a }); };
 const tell = (msg) => { if (approvedSaid) approvedTold(); if (redoSaid) redoTold(repo); if (hintSaid) undoHintTold(repo, hookInput.session_id); process.stdout.write(JSON.stringify({ systemMessage: [msg, approvedSaid, openSaid, redoSaid, hintSaid].filter(Boolean).join(' ') })); };
 
 // 3a) A DEPENDENCY EDITED IN PLACE: the check's clean copy borrows node_modules and the venv from the working tree, so
