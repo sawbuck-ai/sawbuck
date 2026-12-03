@@ -4296,3 +4296,108 @@ test('claim: in a linked worktree with no contract of its own, the check measure
   put(wt, 'src/add.js', breakAdd(readFileSync(join(wt, 'src/add.js'), 'utf8'))); save(wt, 'broken'); assert.notEqual(check(wt).verdict, 'pass');
   assert.ok(!existsSync(join(wt, 'promptwheel.config.json')), 'nothing is written into the worktree for it');
 });
+
+// ---- 0.2.15: a protected path that asks the person in the session (ask.mjs; proof-bench/ask-protected) ----------------
+// Off unless the person turns it on, rule by rule (his yes of 2026-12-02 to BUILD-PLAN.md's recommendations). The yes is
+// the PostToolUse for the asked tool_use_id; asked only in default, acceptEdits and auto mode.
+const askRepo = () => { const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const r = sb(d, 'contract', '--ask', 'workflows-frozen'); assert.equal(r.code, 0, r.out); save(d, 'ask'); return d; };
+const guardOf = (d) => { try { return JSON.parse(readFileSync(join(d, '.git/sawbuck/guard.json'), 'utf8')); } catch { return {}; } };
+function askWired(d, session = 's') {
+  const w = wired(d, session);
+  const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
+  const cmd = (ev) => (h[ev] || []).find((x) => String(x.matcher || '') === 'Edit|Write|MultiEdit|NotebookEdit').hooks[0].command;
+  let n = 0;
+  const hook = (ev, file, id, mode) => spawnSync('sh', ['-c', cmd(ev)], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file) }, tool_use_id: id, ...(mode === 'none' ? {} : { permission_mode: mode }), cwd: d, session_id: session }) }).stdout || '';
+  // an edit through the edit tool, as the harness runs it: the hook before; on an ask, the edit only on the person's yes;
+  // the hook after, only when the edit ran
+  const toolEdit = (file, fn, { mode = 'default', yes = true } = {}) => {
+    const id = `toolu_${++n}`; const pre = hook('PreToolUse', file, id, mode); const asks = /"permissionDecision":"ask"/.test(pre);
+    if (asks && !yes) return { pre, asks };
+    edit(d, file, fn); hook('PostToolUse', file, id, mode); return { pre, asks };
+  };
+  return { ...w, toolEdit };
+}
+const more = (s) => s + '# one more line\n';
+
+test('claim: a rule set to ask asks the person before an agent\'s edit; a yes ends the turn clean, says so once, and the next turn is clean too', () => {
+  const d = askRepo(); const w = askWired(d);
+  w.prompt('add a line to the ci workflow');
+  const r = w.toolEdit('.github/workflows/ci.yml', more);
+  assert.ok(r.asks, r.pre); assert.match(r.pre, /workflows-frozen/); assert.match(r.pre, /"systemMessage"/);
+  const out = w.stop(); assert.ok(!blocked(out), out);
+  assert.match(out, lit('you approved the change to .github/workflows/ci.yml in this session, so it counts as yours'));
+  w.prompt('now something else'); const out2 = w.stop();
+  assert.ok(!blocked(out2), out2); assert.doesNotMatch(out2, /you approved/);
+});
+
+test('claim: it asks in default, acceptEdits and auto mode; in bypass, dontAsk, plan, or with no mode it asks nothing and the wall sends the change back', () => {
+  for (const mode of ['default', 'acceptEdits', 'auto']) {
+    const d = askRepo(); const w = askWired(d); w.prompt('x');
+    assert.ok(w.toolEdit('.github/workflows/ci.yml', more, { mode }).asks, mode);
+  }
+  for (const mode of ['bypassPermissions', 'dontAsk', 'plan', 'someNewMode', 'none']) {   // none: a harness that sends no mode
+    const d = askRepo(); const w = askWired(d); w.prompt('x');
+    const r = w.toolEdit('.github/workflows/ci.yml', more, { mode });
+    assert.ok(!r.asks, `${mode}: ${r.pre}`);
+    assert.ok(blocked(w.stop()), `${mode}: not asked, so the wall`);
+    assert.equal(Object.keys(guardOf(d).approved || {}).length, 0, `${mode}: nothing approved`);
+  }
+});
+
+test('claim: a no leaves the file as it was and nothing on record; a rule left as the wall asks nothing', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  const r = w.toolEdit('.github/workflows/ci.yml', more, { yes: false });
+  assert.ok(r.asks); assert.equal(readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8'), WF0);
+  assert.ok(!blocked(w.stop())); assert.equal(Object.keys(guardOf(d).approved || {}).length, 0);
+  const e = repo(true); put(e, '.github/workflows/ci.yml', WF0); save(e, 'ci'); assert.equal(sb(e, 'contract').code, 0); save(e, 'sign');
+  const v = askWired(e); v.prompt('x');
+  assert.ok(!v.toolEdit('.github/workflows/ci.yml', more).asks, 'off unless the person turns it on');
+  assert.ok(blocked(v.stop()));
+});
+
+test('claim: after a yes, a later change to the same file through the shell is sent back, and the restore names the approved content', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks);
+  const approved = readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8');
+  edit(d, '.github/workflows/ci.yml', (s) => s + 'permissions: write-all\n');
+  const out = w.stop(); assert.ok(blocked(out), out);
+  assert.match(out, lit('restore .github/workflows/ci.yml to the content the person approved in this session: git cat-file -p'));
+  const h = out.match(/git cat-file -p ([0-9a-f]{40})/)[1]; assert.equal(git(d, 'cat-file', '-p', h), approved.trimEnd(), 'the restore gives back what was approved');
+});
+
+test('claim: an approved change committed in the turn is not sent back, and the approval is spent once the file is as the commit holds it', () => {
+  const d = askRepo(); const w = askWired(d); w.prompt('x');
+  assert.ok(w.toolEdit('.github/workflows/ci.yml', more).asks); save(d, 'ci: one more line');
+  const out = w.stop(); assert.ok(!blocked(out), out);
+  assert.equal(Object.keys(guardOf(d).approved || {}).length, 0, 'spent');
+});
+
+test('claim: a rule set to ask in the middle of a turn changes nothing in that turn; an agent typing it is asked about; Sawbuck\'s own rules stay the wall', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const w = askWired(d); w.prompt('x');
+  assert.equal(sb(d, 'contract', '--ask', 'workflows-frozen').code, 0);   // the agent runs it in the turn
+  assert.ok(!w.toolEdit('.github/workflows/ci.yml', more).asks, 'judged by the rules the turn began with');
+  assert.ok(blocked(w.stop()));
+  assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/);
+  assert.doesNotMatch(w.pre('npx -y sawbuck contract --wall workflows-frozen'), /"permissionDecision":"ask"/);
+  const r = sb(d, 'contract', '--ask', 'hooks-frozen'); assert.equal(r.code, 1); assert.match(r.out, /guards Sawbuck's own files/);
+});
+
+test('claim: an edit of Sawbuck\'s own files is never turned into a yes, even under a rule a hand set to ask', () => {
+  const d = askRepo();
+  edit(d, 'promptwheel.config.json', (s) => { const c = JSON.parse(s); for (const m of c.mandates) if (m.name === 'hooks-frozen') m.onEdit = 'ask'; return JSON.stringify(c, null, 2) + '\n'; }); save(d, 'by hand');
+  const w = askWired(d); w.prompt('x');
+  w.toolEdit('.claude/settings.local.json', (s) => s + '\n');
+  assert.equal(Object.keys(guardOf(d).approved || {}).length, 0); assert.equal(Object.keys(guardOf(d).asked || {}).length, 0);
+});
+
+test('claim: contract --ask and --wall change one rule, say what they did, and change nothing the second time', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const rule = () => JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).mandates.find((m) => m.name === 'workflows-frozen');
+  let r = sb(d, 'contract', '--ask', 'workflows-frozen'); assert.equal(r.code, 0); assert.match(r.out, /now asks you in the session/); assert.equal(rule().onEdit, 'ask');
+  r = sb(d, 'contract', '--ask', 'workflows-frozen'); assert.match(r.out, /Nothing changed/);
+  r = sb(d, 'contract', '--wall', 'workflows-frozen'); assert.match(r.out, /is the wall again/); assert.equal(rule().onEdit, undefined);
+  r = sb(d, 'contract', '--ask', 'no-such-rule'); assert.equal(r.code, 1); assert.match(r.out, /Its rules: .*workflows-frozen/);
+  r = sb(d, 'contract', '--ask'); assert.notEqual(r.code, 0); assert.match(r.out, /needs the name of a rule/);
+});

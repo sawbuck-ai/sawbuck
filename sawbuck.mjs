@@ -17,6 +17,7 @@ import { readGuard, writeGuard, detachGuard, ownOf, guardPath, turnOpen } from '
 import { noteBegan, forgetBegan } from './began.mjs';
 import { ripplesReport } from './ripples.mjs';
 import { profileCli } from './profile.mjs';
+import { protectedAsk, setOnEdit } from './ask.mjs';
 import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_MATCHER } from './undo.mjs';
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
@@ -128,8 +129,8 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 const rest = argv.slice(1);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
-// `-n N` (status --log) and `--since REF` (align) are flags with a value, not a repo path.
-const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since');
+// `-n N` (status --log), `--since REF` (align) and `--ask RULE` / `--wall RULE` (contract) are flags with a value, not a repo path.
+const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since' && !(cmd === 'contract' && (rest[i - 1] === '--ask' || rest[i - 1] === '--wall')));
 const repoArg = () => resolve(positional[0] || '.');
 const dry = flags.has('--dry-run');
 
@@ -221,6 +222,10 @@ Usage:
                             pull request, it says what it would have sent back. --solo: for a repo with one
                             person in it, a reason in a commit clears a removed test and your own comment
                             counts on a pull request
+  sawbuck contract --ask <rule> | --wall <rule>
+                            How one protected rule meets an agent's edit. --ask: Claude Code asks you first, and
+                            a yes makes the change yours (a change through the shell is still sent back). --wall:
+                            sent back at the end of the turn (the default). Sawbuck's own files always stay the wall
   sawbuck rules --prepare   Gather your messages on this machine so an agent can propose the rules you never wrote
   sawbuck rules --check F   Keep only proposed rules with 2 quotes that are really yours
   sawbuck undo --hook       The edit-tool hooks attach wires: an edit the person had undone in a session is kept, with their words, and shown with the prompt that names the file
@@ -286,7 +291,7 @@ if (rest.includes('--help') || rest.includes('-h')) {
 // a flag a command does not know is an error, never a silent no-op. `check` is not here: it passes its flags to the
 // engine, which refuses the ones it does not know. --claude is what older installs pass: taken, not listed.
 const KNOWN = {
-  contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try'],
+  contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall'],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
   detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
@@ -304,6 +309,11 @@ switch (cmd) {
   case 'contract': {
     const top = gitTop(repoArg());
     if (!top) { const no = gitRefuses(repoArg()); if (no) usage(no); await offerRepo(repoArg(), 'sawbuck contract'); }
+    // --ask <rule> / --wall <rule>: how one rule meets an agent's edit (ask.mjs). Nothing else is run.
+    { const k = rest.findIndex((a) => a === '--ask' || a === '--wall');
+      if (k > -1) { const name = rest[k + 1] && !rest[k + 1].startsWith('--') ? rest[k + 1] : '';
+        if (!name) usage(`contract ${rest[k]} needs the name of a rule in promptwheel.config.json: sawbuck contract ${rest[k]} workflows-frozen`);
+        const r = setOnEdit(top, name, rest[k] === '--ask' ? 'ask' : 'wall'); out(r.line); process.exit(r.code); } }
     try { execFileSync(process.execPath, [join(HERE, 'contract-cmd.mjs'), top, ...rest.filter((a) => KNOWN.contract.includes(a) || TRY_N.test(a))], { stdio: 'inherit' }); }
     catch (e) { process.exit(e.status || 1); }
     break;
@@ -848,7 +858,7 @@ switch (cmd) {
     // prompt arrives (the turn hook), from the file as it is then: undo.mjs says why.
     let body = ''; if (flags.has('--hook')) { try { body = readStdin(); } catch {} }
     const r = gitTop(repoArg()) || repoArg();
-    { const q = ownRecordEdit(body, r); if (q) out(JSON.stringify(q)); }   // an edit tool pointed into sawbuck's own record: a person says yes first (hold.mjs)
+    { const q = ownRecordEdit(body, r) || protectedAsk(body, r, { codex: flags.has('--codex') }); if (q) out(JSON.stringify(q)); }   // an edit tool pointed into sawbuck's own record: a person says yes first (hold.mjs); a path under a rule set to ask: the same, and the yes is kept (ask.mjs)
     dependencyEditFromHook(body, r);   // an edit inside an installed dependency is in no diff: recorded for the notice at the end of the turn
     if (flags.has('--codex')) undoCodex(body, r); else undoHook(body, r);
     break;

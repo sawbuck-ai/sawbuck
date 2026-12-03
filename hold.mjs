@@ -21,6 +21,8 @@ export const ALLOW = /\b(sawbuck|promptwheel)(\.mjs)?\b[^|;&]*\s--allow\b/;
 export const DETACH = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+detach\b/;
 // Sawbuck's own end-of-turn check run by hand (0.2.9, his words of 2026-11-25 16:07): run with the agent's session, it
 // spent the one send-back before the turn's real end (the fifth read)
+// a rule set to ask a person in the session (ask.mjs) is the person's own line: an agent typing it is asked about first
+export const SETS_ASK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+contract\b[^;&|\n]*\s--ask\b/;
 export const RUNS_HOOK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+__(?:hook|cursor|github-copilot)\b|\bsawbuck-hook\.mjs\b/;
 const BG_COMMIT = /\bgit\b[^|;&]*\s(?:commit|merge|rebase|cherry-pick|am|revert)\b/;
 // the command word, then a space or the end: `cat=1 rm ...` is an assignment and `cat () ( ... )` a function, and both
@@ -76,6 +78,8 @@ const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', per
 // end of the turn never saw it; the safety questions above went with the hook. Asked whether the holds are on or off.
 export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
+const ASK_WHY = 'Sawbuck: this sets a protected path to ask you in the session, instead of sending an agent\'s change back at the end of the turn. Approve only if you asked for it, not the agent.';
+const askSetsAsk = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ASK_WHY } });
 const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
 // the edit tools (Edit, Write and the like): a file under either folder
 export function ownRecordEdit(hookJson, repo) {
@@ -188,6 +192,7 @@ export function holdDecision(hookJson, repo) {
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
   if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
+  if (SETS_ASK.test(cmd)) return askSetsAsk();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
   if (h.tool_input && h.tool_input.run_in_background === true && BG_COMMIT.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: this runs in the background and commits. A commit that lands after the turn has ended is not checked with the turn. Approve only if you asked for it; or have the agent commit in the turn.' } };

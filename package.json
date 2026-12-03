@@ -56,6 +56,7 @@
     "ripples.mjs",
     "profile.mjs",
     "hold.mjs",
+    "ask.mjs",
     "steers.mjs",
     "rules.mjs",
     "history.mjs",

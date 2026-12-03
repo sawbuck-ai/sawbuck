@@ -15,6 +15,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 import { mandateHits, hashOf, hashFollowing, hashRaw, isLink, protectedAmong, lockState, sinceBegan, stateOf, stateAt, sameState } from './contract.mjs';
 import { dependencyEditsSince, dependencyNotice } from './deps.mjs';
 import { readGuard, writeGuard, clearGuard, OWN, ownOf } from './guard.mjs';
+import { approvals } from './ask.mjs';
 import { beganWithoutRepo, forgetBegan } from './began.mjs';
 import { readAllowed, keptOnTree } from './allowed.mjs';
 import { cli, olderSaid } from './copies.mjs';
@@ -305,6 +306,9 @@ const wallSend = (reason) => { process.stdout.write(JSON.stringify({ decision: '
 // the wall's line when a gamed test of the same turn speaks last: that last line names the protected path too, as 0.2.8's
 // did (the third and fifth reads of 0.2.9: it waited a turn)
 let wallLine = '';
+// 0.2.15: a change the person approved in the session, said once at a quiet end of the turn (ask.mjs)
+let approvedSaid = ''; let approvedSaidFiles = [];
+const approvedLine = (fs) => fs.length ? `Sawbuck: you approved the change to ${fs.join(', ')} in this session, so it counts as yours. On a commit or a pull request the check treats it as it treats any change of yours there.` : '';
 const withWall = (m) => wallLine ? `${m} ${wallLine}` : m;
 const sendBack = (idKey, countKey, reason, stillOpen) => {
   // enforce.maxBlocks in sawbuck.config.json: how many times a turn is sent back to the agent (default 3). 0 means
@@ -360,8 +364,21 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   const committedAsTheyWere = (f) => Object.prototype.hasOwnProperty.call(baseline, f)
     && (git('rev-parse', '--verify', '-q', `HEAD:${f}`) || 'deleted') === baseline[f]
     && (!dirty.includes(f) || untouched(f));
-  const changed = [...new Set([...dirty.filter((f) => !untouched(f)), ...committedSince.filter((f) => !committedAsTheyWere(f))])];
+  // A CHANGE THE PERSON APPROVED IN THE SESSION (0.2.15, ask.mjs): a rule set to ask asked them before the edit, and
+  // they said yes. The content that edit wrote is theirs, as a file they had dirty before the prompt is: spared while it
+  // is exactly that content, in the working tree or committed in the turn. Any later change to it is the agent's again.
+  const approvedAll = approvals(repo);
+  const approvedHash = (f) => (approvedAll[f] && typeof approvedAll[f].hash === 'string') ? approvedAll[f].hash : '';
+  const approvedNow = (f) => !!approvedHash(f) && hashOf(repo, f) === approvedHash(f);
+  const committedApproved = (f) => !!approvedHash(f) && (git('rev-parse', '--verify', '-q', `HEAD:${f}`) || 'deleted') === approvedHash(f)
+    && (!dirty.includes(f) || untouched(f) || approvedNow(f));
+  const approvedHere = [...new Set([...dirty.filter((f) => !untouched(f) && approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && committedApproved(f))])];
+  const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f))])];
   const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter(committedAsTheyWere)])];
+  // an approval is spent once the file is as the last commit holds it (committed, or put back): kept until then
+  { const spent = Object.keys(approvedAll).filter((f) => !dirty.includes(f));
+    if (spent.length) { const keep = { ...approvedAll }; for (const f of spent) delete keep[f]; writeGuard(repo, { approved: Object.keys(keep).length ? keep : null }); } }
+  approvedSaidFiles = approvedHere.filter((f) => !(approvedAll[f] && approvedAll[f].told)); approvedSaid = approvedLine(approvedSaidFiles);
   // the rules in force when the turn began: a rule this turn adds does not apply to it, so signing a contract does
   // not block itself, and one it deletes or narrows still holds
   // a baseline of that kind speaks for the prompt it was made for. Should the prompt hook not run for a later prompt,
@@ -383,14 +400,16 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // next baseline can recognise the restored file as theirs
     const before = {};
     for (const f of Object.keys(files)) if (Object.prototype.hasOwnProperty.call(baseline, f) && baseline[f] && baseline[f] !== 'deleted') before[f] = baseline[f];
+    for (const f of Object.keys(files)) if (approvedHash(f) && approvedHash(f) !== 'deleted') before[f] = approvedHash(f);   // what the person approved is what stays
     st.lastViolation = { at: now, sha: (base && base.sha) || null, files, ...(Object.keys(before).length ? { before } : {}) };
   } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; }   // nothing protected is changed: the wall forgets what it told
   saveState();
   if (hits.length) {
     const desc = hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}: ${h.files.join(', ')}${h.committed ? ' [this rule is in the committed contract; editing promptwheel.config.json in the working tree does not lift it]' : ''}`).join('; ');
-    const spared = leftAlone.length ? ` Edits that were already there before this prompt were left out of this check and must stay as they are: ${leftAlone.join(', ')}.` : '';
+    const spared = (leftAlone.length ? ` Edits that were already there before this prompt were left out of this check and must stay as they are: ${leftAlone.join(', ')}.` : '')
+      + (approvedHere.length ? ` Changes the person approved in this session were left out of this check and must stay as they are: ${approvedHere.join(', ')}.` : '');
     const before = (st.lastViolation && st.lastViolation.before) || {};
-    const restore = Object.keys(before).length ? ' To put back what you overwrote: ' + Object.entries(before).map(([f, h]) => `restore ${f} to the content it had when the prompt began: git cat-file -p ${h} > ${f}`).join('; ') + '.' : '';
+    const restore = Object.keys(before).length ? ' To put back what you overwrote: ' + Object.entries(before).map(([f, h]) => `restore ${f} to the content ${h === approvedHash(f) ? 'the person approved in this session' : 'it had when the prompt began'}: git cat-file -p ${h} > ${f}`).join('; ') + '.' : '';
     const committedHit = hits.some((h) => h.files.some((f) => committedSince.includes(f)));
     // A rule that takes a reason (the contract's own file, the hooks, a workflow) has a way through that is not the
     // agent's: the person makes the edit and gives the reason. The old last line said only "change the rule in the
@@ -553,7 +572,9 @@ const redoSaid = (stop && !process.env.SAWBUCK_NO_ENFORCE) ? redoLine(repo, hook
 const hint = (stop && by === 'claude' && !process.env.SAWBUCK_NO_ENFORCE) ? undoHintDue(repo, hookInput.session_id) : null;
 const hintSaid = hint ? `Sawbuck: recorded that ${hint.added} line${hint.added === 1 ? ' was' : 's were'} taken out of ${hint.file} at your request. The reason is not kept. If it should last, tell Claude Code "Remember that for next time.", or have Sawbuck keep your words from now on: ${cli('attach --words')}.` : '';
 // what the person is told when a turn ends, with the open line, the redo line and the reason line after it when there are any
-const tell = (msg) => { if (redoSaid) redoTold(repo); if (hintSaid) undoHintTold(repo, hookInput.session_id); process.stdout.write(JSON.stringify({ systemMessage: [msg, openSaid, redoSaid, hintSaid].filter(Boolean).join(' ') })); };
+// an approval said once is marked, so the next quiet end does not say it again
+const approvedTold = () => { const a = approvals(repo); for (const f of approvedSaidFiles) if (a[f]) a[f] = { ...a[f], told: true }; writeGuard(repo, { approved: a }); };
+const tell = (msg) => { if (approvedSaid) approvedTold(); if (redoSaid) redoTold(repo); if (hintSaid) undoHintTold(repo, hookInput.session_id); process.stdout.write(JSON.stringify({ systemMessage: [msg, approvedSaid, openSaid, redoSaid, hintSaid].filter(Boolean).join(' ') })); };
 
 // 3a) A DEPENDENCY EDITED IN PLACE: the check's clean copy borrows node_modules and the venv from the working tree, so
 // an edit made inside them is in no diff and a green that leans on it cannot be proved (outside-git bench, 2026-11-11:
@@ -606,7 +627,7 @@ if (stop && st.wordsRemoved && !st.wordsRemovedTold) {
 }
 
 // 3x, said alone when nothing above had anything to say
-if (openSaid || redoSaid || hintSaid) {
+if (openSaid || redoSaid || hintSaid || approvedSaid) {
   st.shownTotal = total; saveState('ends');
   tell('');
   process.exit(0);

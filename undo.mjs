@@ -47,7 +47,7 @@ export function readUndone(repo) {
 
 // As typed first. A path that reads as outside the repo is tried again by real paths: a tool may name a file through a
 // symlink to the repo's folder (on a Mac /tmp is one), and it is the same file.
-const relFile = (repo, p) => {
+export const relFile = (repo, p) => {
   if (!p) return ''; const abs = isAbsolute(p) ? p : join(repo, p);
   let r = relative(repo, abs); if (!r || r.startsWith('..')) r = relative(realPath(repo), realPath(abs));
   return !r || r.startsWith('..') ? '' : r;
