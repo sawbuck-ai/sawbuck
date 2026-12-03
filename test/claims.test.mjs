@@ -4514,6 +4514,11 @@ test('claim: a command that also sets a rule to ask keeps the hold\'s own questi
   const allow = w.pre('npx -y sawbuck contract --ask workflows-frozen; npx -y sawbuck check --allow "y"');
   assert.match(allow, /--allow records that a person accepts/); assert.match(allow, /sets a protected path to ask you in the session/);
   assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/, 'alone, it is asked as before');
+  // joined to a question that ends the same way, "Approve only if ..." is said once, at the end (his word, 2026-12-03)
+  const hooks = w.pre('npx -y sawbuck contract --ask workflows-frozen && echo x > .claude/settings.json');
+  assert.match(hooks, /may change the hooks that run Sawbuck/); assert.match(hooks, /sets a protected path to ask you in the session/);
+  assert.equal(hooks.split('Approve only if you asked for it, not the agent.').length - 1, 1, `said once: ${hooks}`);
+  assert.match(hooks, /Approve only if you asked for it, not the agent\."/, 'and last');
 });
 
 // The second read of 5808d38 (2026-12-03): an approval outlived the turn. A yes makes the change the person's "as if they

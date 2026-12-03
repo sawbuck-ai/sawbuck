@@ -78,6 +78,7 @@ const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', per
 // end of the turn never saw it; the safety questions above went with the hook. Asked whether the holds are on or off.
 export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
+const APPROVE_ONLY = 'Approve only if you asked for it, not the agent.';
 const ASK_WHY = 'Sawbuck: this sets a protected path to ask you in the session, instead of sending an agent\'s change back at the end of the turn. Approve only if you asked for it, not the agent.';
 const askSetsAsk = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ASK_WHY } });
 const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
@@ -191,7 +192,9 @@ export function holdDecision(hookJson, repo) {
   if (!SETS_ASK.test(withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : ''))) return d;
   if (!d) return askSetsAsk();
   const o = d.hookSpecificOutput;
-  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${o.permissionDecisionReason} ${ASK_WHY}` } } : d;
+  // the closing "Approve only if ..." is said once, at the end, when the hold's own reason ends the same way
+  const own = String(o && o.permissionDecisionReason || '').replace(` ${APPROVE_ONLY}`, '');
+  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${own} ${ASK_WHY}` } } : d;
 }
 function holdDecisionOwn(hookJson, repo) {
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch {}
