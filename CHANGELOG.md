@@ -2,6 +2,12 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.2.14 (2026-12-03): a limit written down
+
+- **A limit is written down.** With no contract, or a contract signed without `--strict`, a change that rewrites what
+  `npm test` runs (to `true`, say) is judged by that script, so it can pass while the source breaks. A contract signed
+  with `--strict` sends that change back until a person gives a reason. LIMITS.md has it, with what was measured.
+
 ## 0.2.13 (2026-12-02): your stack, your checkout
 
 - **The test command is found for your stack.** The guide lists them (GUIDE.md, "Zero-config"). In fifteen stacks run
