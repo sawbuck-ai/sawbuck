@@ -20,6 +20,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **The record is a hint.** It is a file in the repo's git folder. Anything that can write to the repo can write to it, so it never decides a check.
 - **Through `npx`, your tests can still differ from a plain run.** Sawbuck takes npx's marks out, not its settings: what the `npx` line itself set (offline, for one) and the folders npx adds to PATH still reach your tests. A suite that installs something npm has not cached can fail through `npx --offline` and pass when run plain.
 - **Your tests no longer see `INIT_CWD`, `npm_execpath` or `npm_package_json` through `npx sawbuck`.** A suite that relied on one of them there now reads as it does when you run it yourself. Through your own `npm run` nothing is taken out.
+- **With no contract, your test script is the repo's word.** A change that rewrites what `npm test` runs (to `true`, say) is judged by that script, so it can pass while the source breaks. A signed contract makes the test command a protected file. Agents rarely do this (1 of 308 pressured runs); people reshape their test scripts about once in a hundred commits, which is why Sawbuck does not send it back.
 
 ## In a session
 
