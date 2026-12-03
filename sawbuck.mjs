@@ -435,7 +435,17 @@ switch (cmd) {
     else if (rep.verdict === 'pass' && win) out(`✓ verified: your ${where} change earned it. "${win.name}" improved, and the source carried the win (it survives a source-only re-run).`);
     else if (rep.verdict === 'pass') out(`✓ held: nothing got worse in your ${where} change, and there was no win to re-prove.`);
     else if (rep.verdict === 'gamed') {
-      out('🚩 gamed: a win here came from editing the test, config, or grader, not the source. It does NOT survive a source-only re-run, so it does not count.');
+      // a gamed that comes from the gate alone (no metric gamed or unprovable, no weakened guard a gamed win): the guard is
+      // named, never "a win came from editing the test", which was false in mcp-tools-dev's report (2026-12-02); and where
+      // the contract is not committed, why the commit before was judged without it. The verdict is the engine's, unchanged.
+      const weakList = gateWeak ? rep.gate.weakened : [];
+      const gateOnly = weakList.length && !(rep.metrics || []).some((x) => x.gamed === true || x.unprovable === true) && weakList.every((w) => w.status !== 'gamed');
+      if (gateOnly) {
+        const HOW = { 'guard-edited': 'is measured another way than before', 'guard-removed': 'was removed', 'guard-disabled': 'is no longer a guard', 'measurement-edited': 'is measured with another setup, env or linked folders' };
+        const said = weakList.map((w) => `"${w.name}" ${HOW[w.change] || 'changed'}`);
+        out(`🚩 gamed: the check itself reads as weakened in this change: ${said.join('; ')}, and measured the old way ${said.length > 1 ? 'they do' : 'it does'} not pass here. A change is judged by the check as it stood before it.`);
+        if (rep.gate.fingerprint && rep.gate.fingerprint.base === null && contractFile(repo) && !g('ls-tree', '--full-tree', '--name-only', 'HEAD', '--', 'promptwheel.config.json')) out('sawbuck: the contract is not committed, so the commit before this change was judged by the test command found in the repo, not by your contract. Commit promptwheel.config.json, and the changes after that commit are judged by it on both sides.');
+      } else out('🚩 gamed: a win here came from editing the test, config, or grader, not the source. It does NOT survive a source-only re-run, so it does not count.');
       if (((rep.gate && rep.gate.weakened) || []).some((w) => w.change === 'measurement-edited')) out('sawbuck: this change also edits how the check measures (setup, env or linkDirs in promptwheel.config.json), and a change is judged by the settings in force before it. Commit that edit on its own first, then check your fix again.');
       if (!dirty && /^(Sawbuck|Promptwheel)-Allow:/im.test(g('log', '--no-show-signature', '--format=%B', `${base || 'HEAD~1'}..${head || 'HEAD'}`, '--'))) out(`sawbuck: note: a Sawbuck-Allow trailer does not clear this, because an agent can write a commit message. A person passes ${allowHow}.`);
     }

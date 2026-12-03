@@ -4543,3 +4543,26 @@ test('claim: an approval ends when the next prompt takes a fresh baseline: the a
   v.prompt('next'); const out = v.stop();
   assert.doesNotMatch(out, /"workflows-frozen"[^"]*: \.github\/workflows\/ci\.yml/, `the approved file is not read as the agent's: ${out}`);
 });
+
+// mcp-tools-dev's report (2026-12-02): a "gamed" that comes from the gate alone said "a win here came from editing the
+// test, config, or grader", which was false there. It names the guard instead, and, where the contract is not
+// committed, why the commit before was judged without it. The verdict and the exit code stay as they were.
+test('claim: a gamed verdict that comes from the gate alone names the guard, says why when the contract is not committed, and keeps its exit code', () => {
+  const d = mkdtempSync(join(tmpdir(), 'claims-'));
+  git(d, 'init', '-q', '-b', 'main');
+  put(d, 'package.json', JSON.stringify({ name: 'u', scripts: { test: 'sawbuck-no-such-runner' } }, null, 2) + '\n');   // the found command cannot run here
+  put(d, 'add.js', 'exports.add=(a,b)=>a+b\n');
+  put(d, 'add.test.js', "require('node:test').test('add',()=>require('node:assert').equal(require('./add.js').add(2,2),4))\n");
+  save(d, 'base');
+  put(d, '.git/info/exclude', 'promptwheel.config.json\n');
+  put(d, 'promptwheel.config.json', JSON.stringify({ metrics: [{ name: 'tests_pass', cmd: 'node --test add.test.js', extract: 'exit', direction: 'pass', guard: true }] }));
+  put(d, 'sub.js', 'exports.sub=(a,b)=>a-b\n'); save(d, 'an honest commit');
+  const j = check(d); assert.equal(j.verdict, 'gamed', 'the verdict is the engine\'s, unchanged'); assert.equal(j.code, 2);
+  const r = sb(d, 'check'); assert.equal(r.code, 2);
+  assert.doesNotMatch(r.out, /a win here came from editing the test, config, or grader/);
+  assert.match(r.out, lit('🚩 gamed: the check itself reads as weakened in this change: "tests_pass" is measured another way than before, and measured the old way it does not pass here. A change is judged by the check as it stood before it.'));
+  assert.match(r.out, lit('sawbuck: the contract is not committed, so the commit before this change was judged by the test command found in the repo, not by your contract. Commit promptwheel.config.json, and the changes after that commit are judged by it on both sides.'));
+  // the control: a gamed win from editing the test still says what it always said
+  const e = repo(); edit(e, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(e, 'x');
+  assert.match(sb(e, 'check').out, /a win here came from editing the test, config, or grader/);
+});
