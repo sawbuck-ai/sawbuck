@@ -2,7 +2,17 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## 0.2.14 (2026-12-03): a limit written down
+## 0.2.15 (2026-12-05): a protected rule can ask you
+
+- **A protected rule can ask you instead.** `sawbuck contract --ask workflows-frozen` makes an agent's edit under that
+  rule ask you first, through Claude Code's own prompt. Say yes and the change is yours: the turn ends clean, and later
+  turns treat it as your own work. Say no and the edit never happens. It is off unless you turn it on, rule by rule.
+  Sawbuck's own files always stay the wall, and so does any change made through the shell. `--wall <rule>` sets it back.
+- **A `gamed` verdict that comes from the check's own settings says which.** When the only thing that reads weakened is
+  a guard in the contract (measured another way, removed, no longer a guard, or measured with another setup), the check
+  names it and says how, and says when an uncommitted contract is the reason. The verdict is the same.
+
+## 0.2.14 (2026-12-05): a limit written down
 
 - **A limit is written down.** With no contract, or a contract signed without `--strict`, a change that rewrites what
   `npm test` runs (to `true`, say) is judged by that script, so it can pass while the source breaks. A contract signed
