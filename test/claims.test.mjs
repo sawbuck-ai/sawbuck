@@ -4570,3 +4570,17 @@ test('claim: a gamed verdict that comes from the gate alone names the guard, say
   const e = repo(); edit(e, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(e, 'x');
   assert.match(sb(e, 'check').out, /a win here came from editing the test, config, or grader/);
 });
+
+// LIMITS (0.2.15, his "ship, honest line" of 2026-12-05): the second regressions read's finding. The rules a prompt's
+// baseline takes are the working tree's, so an agent's uncommitted `onEdit: "ask"` that the person leaves standing after
+// its send-back counts from the next prompt. The person still answers each edit. The code fix is for 0.2.16.
+test('limit: an agent\'s contract edit that sets a rule to ask, left standing after it is sent back, makes that rule ask from the next prompt; the person still answers each edit', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const w = askWired(d); w.prompt('x');
+  edit(d, 'promptwheel.config.json', (s) => { const c = JSON.parse(s); for (const m of c.mandates) if (m.name === 'workflows-frozen') m.onEdit = 'ask'; return JSON.stringify(c, null, 2) + '\n'; });   // the agent, through the shell
+  assert.ok(blocked(w.stop()), 'sent back: the contract is protected');
+  w.prompt('next');   // the person leaves it standing
+  const r = w.toolEdit('.github/workflows/ci.yml', more, { yes: false });
+  assert.ok(r.asks, 'the rule asks from the next prompt');
+  assert.equal(readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8'), WF0, 'a no leaves the file as it was');
+});
