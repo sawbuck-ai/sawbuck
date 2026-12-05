@@ -1450,8 +1450,11 @@ function configAtStart(repo, files, sha) {
 function rulesAtStart(repo, files, sha, rules) {
   const text = textAtStart(repo, files, sha, 'promptwheel.config.json');
   if (text === null) return rules;   // the contract is not protected: read as it is now, as before
-  let asks = new Set();
-  try { const c = JSON.parse(text); for (const m of (Array.isArray(c && c.mandates) ? c.mandates : [])) if (m && m.onEdit === 'ask') asks.add(String(m.name)); } catch { asks = new Set(); }
+  // per name, the last entry decides, as resolvedMandates keeps only the last of a name (the read of 60a50b5: a shadowed
+  // entry's ask turned the ask on for an agent's standing edit of the one in force)
+  const last = new Map();
+  try { const c = JSON.parse(text); for (const m of (Array.isArray(c && c.mandates) ? c.mandates : [])) if (m && m.name != null) last.set(String(m.name), m.onEdit === 'ask'); } catch { last.clear(); }
+  const asks = new Set([...last].filter(([, a]) => a).map(([n]) => n));
   return rules.map((m) => { if (m && m.onEdit === 'ask' && !asks.has(String(m.name))) { const { onEdit, ...rest } = m; return rest; } return m; });
 }
 // the person's own holds (~/.sawbuck/config.json) as this prompt finds them (Q75, 0.2.10): the hold reads these for the turn

@@ -92,7 +92,8 @@ export function setOnEdit(repo, name, mode, { dry = false } = {}) {
   let cfg; try { cfg = JSON.parse(raw); } catch { return { code: 1, line: 'sawbuck: promptwheel.config.json is not valid JSON, so nothing was changed.' }; }
   const list = Array.isArray(cfg && cfg.mandates) ? cfg.mandates : [];
   const names = list.filter((m) => m && m.name).map((m) => String(m.name));
-  const m = list.find((x) => x && String(x.name) === String(name || ''));
+  // the rule in force: of two with one name, the last (resolvedMandates keeps only the last)
+  const m = list.findLast((x) => x && String(x.name) === String(name || ''));
   if (!m) return { code: 1, line: `sawbuck: no rule named "${name || ''}" in promptwheel.config.json.${names.length ? ` Its rules: ${names.join(', ')}.` : ''}` };
   if (mode === 'ask' && GATE_SAMPLES.some((f) => covers(m, f))) return { code: 1, line: `sawbuck: "${m.name}" guards Sawbuck's own files, so it stays as it is: a change there is sent back at the end of the turn.` };
   const was = m.onEdit === 'ask' ? 'ask' : 'wall';

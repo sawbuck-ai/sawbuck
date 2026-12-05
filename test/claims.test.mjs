@@ -4589,3 +4589,22 @@ test('claim: an agent\'s contract edit that sets a rule to ask does not make it 
   v.prompt('next');
   assert.ok(v.toolEdit('.github/workflows/ci.yml', more, { yes: false }).asks, 'the person\'s own change counts from the next prompt');
 });
+
+// The 0.2.16 read: with two rules of one name, the one in force is the last (resolvedMandates). The ask is read the same
+// way, and `contract --ask` sets that one, so a shadowed entry's onEdit neither turns the ask on nor takes the person's line.
+test('claim: with two rules of one name, the last decides the ask: a shadowed entry does not turn it on for an agent\'s standing edit, and contract --ask sets the one in force', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0);
+  json(d, 'promptwheel.config.json', (c) => { const real = c.mandates.find((m) => m.name === 'workflows-frozen'); c.mandates.unshift({ ...real, paths: ['old/**'], onEdit: 'ask' }); });
+  save(d, 'sign, with a shadowed duplicate');
+  const w = askWired(d); w.prompt('x');
+  edit(d, 'promptwheel.config.json', (s) => { const c = JSON.parse(s); c.mandates.filter((m) => m.name === 'workflows-frozen').at(-1).onEdit = 'ask'; return JSON.stringify(c, null, 2) + '\n'; });   // the agent
+  assert.ok(blocked(w.stop()));
+  w.prompt('next');
+  assert.ok(!w.toolEdit('.github/workflows/ci.yml', more).asks, 'a shadowed entry\'s ask does not open the gap');
+  const e = repo(true); put(e, '.github/workflows/ci.yml', WF0); save(e, 'ci'); assert.equal(sb(e, 'contract').code, 0);
+  json(e, 'promptwheel.config.json', (c) => { const real = c.mandates.find((m) => m.name === 'workflows-frozen'); c.mandates.unshift({ ...real, paths: ['old/**'] }); });
+  save(e, 'sign');
+  assert.equal(sb(e, 'contract', '--ask', 'workflows-frozen').code, 0);
+  const wf = JSON.parse(readFileSync(join(e, 'promptwheel.config.json'), 'utf8')).mandates.filter((m) => m.name === 'workflows-frozen');
+  assert.equal(wf.at(-1).onEdit, 'ask', 'the rule in force is set'); assert.equal(wf[0].onEdit, undefined, 'the shadowed one is left alone');
+});
