@@ -4252,11 +4252,15 @@ test('claim: in a Python repo whose tests read npm_lifecycle_event, a check star
   put(d, 'calc.py', 'def add(a, b):\n    return a + b  # same\n'); save(d, 'an honest change');
   const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
   const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_execpath: '/x/npm-cli.js', INIT_CWD: d };
-  assert.equal(run(ENV), 'pass', 'without npx'); assert.equal(run({ ...ENV, ...NPX }), 'pass', 'through npx');
-  assert.equal(run({ ...ENV, ...NPX, npm_config_offline: 'true', WANT_OFFLINE: 'true' }), 'pass', 'the setting on the hook line stays a setting');
+  // A bare start of its own. CI runs this suite under `npm test`, whose own variables (INIT_CWD, npm_lifecycle_event=test)
+  // are the person's and kept by design (LIMITS), so inherited they reached the Python test on both sides: inconclusive
+  // on GitHub's runners, the first time pytest was there (0.2.14's CI, 2026-12-05)
+  const BARE = Object.fromEntries(Object.entries(ENV).filter(([k]) => !/^npm_/i.test(k) && k.toUpperCase() !== 'INIT_CWD'));
+  assert.equal(run(BARE), 'pass', 'without npx'); assert.equal(run({ ...BARE, ...NPX }), 'pass', 'through npx');
+  assert.equal(run({ ...BARE, ...NPX, npm_config_offline: 'true', WANT_OFFLINE: 'true' }), 'pass', 'the setting on the hook line stays a setting');
   // the second half of what was found: a change to a test file alone read `gamed` through npx (base 0, head 1)
   put(d, 'tests/test_calc.py', readFileSync(join(d, 'tests/test_calc.py'), 'utf8') + '\ndef test_add_more():\n    assert add(1, 1) == 2\n'); save(d, 'a test added');
-  const a = run(ENV), b = run({ ...ENV, ...NPX }); assert.equal(b, a, 'a test-only change reads the same'); assert.notEqual(b, 'gamed');
+  const a = run(BARE), b = run({ ...BARE, ...NPX }); assert.equal(b, a, 'a test-only change reads the same'); assert.notEqual(b, 'gamed');
 });
 // The third read (2026-12-01): one pattern across line breaks took the NEXT file line for a path. Read line by line.
 test('claim: under GitHub Copilot an empty file line does not hide the file line after it', () => {
