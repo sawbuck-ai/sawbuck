@@ -634,7 +634,7 @@ switch (cmd) {
             // take effect (an agent's maxBlocks 0 disarmed the wall from the next prompt; its holds.off took the ask before a
             // publish away in the same turn); a person's own change between turns counts from this prompt.
             const startCfg = configAtStart(repo, files, startSha);
-            st.turnBaseline = { at: now, sha: startSha, files, lock: lockState(repo), rules: mandatesInForce(repo), refs: refTips(repo), maxBlocks: settingOf(startCfg, 'maxBlocks'), remindTurns: settingOf(startCfg, 'remindTurns'), holds: (startCfg.holds && typeof startCfg.holds === 'object' && !Array.isArray(startCfg.holds)) ? startCfg.holds : null, homeHolds: homeHoldsNow() };
+            st.turnBaseline = { at: now, sha: startSha, files, lock: lockState(repo), rules: rulesAtStart(repo, files, startSha, mandatesInForce(repo)), refs: refTips(repo), maxBlocks: settingOf(startCfg, 'maxBlocks'), remindTurns: settingOf(startCfg, 'remindTurns'), holds: (startCfg.holds && typeof startCfg.holds === 'object' && !Array.isArray(startCfg.holds)) ? startCfg.holds : null, homeHolds: homeHoldsNow() };
             // a new turn: a catch the last turn was still being sent back for is an open item like any other from here
             // on (0.2.0: no turn is sent back for what an earlier turn did). An interrupted turn the person typed over is one.
             { const g0 = readGuard(repo); const was = Array.isArray(g0.open) ? g0.open : []; const patch = { baseline: st.turnBaseline, ...(pinnedStart ? {} : { approved: null }) }; if (was.some((o) => o && o.live)) patch.open = was.map((o) => { const c = { ...o }; delete c.live; return c; }); writeGuard(repo, patch); }   // the baseline's second copy in the git folder: the record folder is out of git status, so its loss during a turn must not lose the turn's starting point (guard.mjs)
@@ -1427,17 +1427,32 @@ function undoFinding(e) { return { kind: 'undone', title: `${e.kind === 'part' ?
 // where it is dirty there, else the commit the start stands on. Where nothing protects it (no contract, or a rule taken
 // away), nothing tells an agent's change from a person's, and the file is read as it is now, as before. {} where there is
 // none or it does not parse.
-function configAtStart(repo, files, sha) {
-  const f = 'sawbuck.config.json'; let text = null;
+// a protected file's text as the turn's start has it: the start's own copy where it is dirty there, else the commit the
+// start stands on; null where nothing protects it (nothing then tells an agent's change from a person's)
+function textAtStart(repo, files, sha, f) {
   // a link is not read through (the second read of 0.2.10): its blob at the start holds only the link's text, so its
   // settings are not read, and an agent that swaps the file for a link to its own file changes nothing; a hold the link
   // adds still counts, as the hold reads the file as it is now too (hold.mjs, the stricter of both)
   try {
-    if (Object.prototype.hasOwnProperty.call(files, f)) text = files[f] === 'deleted' ? '' : execFileSync('git', ['cat-file', 'blob', files[f]], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    else if (protectedAmong(repo, [f]).length) text = sha ? execFileSync('git', ['show', `${sha}:${f}`], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : '';
-  } catch { text = ''; }
-  if (text === null) { try { text = readFileSync(join(repo, f), 'utf8'); } catch { text = ''; } }
+    if (Object.prototype.hasOwnProperty.call(files, f)) return files[f] === 'deleted' ? '' : execFileSync('git', ['cat-file', 'blob', files[f]], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    if (protectedAmong(repo, [f]).length) return sha ? execFileSync('git', ['show', `${sha}:${f}`], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : '';
+  } catch { return ''; }
+  return null;
+}
+function configAtStart(repo, files, sha) {
+  let text = textAtStart(repo, files, sha, 'sawbuck.config.json');
+  if (text === null) { try { text = readFileSync(join(repo, 'sawbuck.config.json'), 'utf8'); } catch { text = ''; } }
   try { const c = JSON.parse(text); return (c && typeof c === 'object' && !Array.isArray(c)) ? c : {}; } catch { return {}; }
+}
+// 0.2.16 (the second read of 0.2.15): a rule asks only where the turn's start has it set to ask, read as Q70 reads
+// sawbuck.config.json. An agent's flagged contract change is held out of the start, so even left standing it cannot turn
+// the ask on; a person's own change between turns is the start's and counts. Only takes an ask away, never adds one.
+function rulesAtStart(repo, files, sha, rules) {
+  const text = textAtStart(repo, files, sha, 'promptwheel.config.json');
+  if (text === null) return rules;   // the contract is not protected: read as it is now, as before
+  let asks = new Set();
+  try { const c = JSON.parse(text); for (const m of (Array.isArray(c && c.mandates) ? c.mandates : [])) if (m && m.onEdit === 'ask') asks.add(String(m.name)); } catch { asks = new Set(); }
+  return rules.map((m) => { if (m && m.onEdit === 'ask' && !asks.has(String(m.name))) { const { onEdit, ...rest } = m; return rest; } return m; });
 }
 // the person's own holds (~/.sawbuck/config.json) as this prompt finds them (Q75, 0.2.10): the hold reads these for the turn
 function homeHoldsNow() { try { const c = JSON.parse(readFileSync(join(process.env.HOME || homedir(), '.sawbuck', 'config.json'), 'utf8')); return (c && c.holds && typeof c.holds === 'object' && !Array.isArray(c.holds)) ? c.holds : null; } catch { return null; } }

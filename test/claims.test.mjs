@@ -4571,16 +4571,21 @@ test('claim: a gamed verdict that comes from the gate alone names the guard, say
   assert.match(sb(e, 'check').out, /a win here came from editing the test, config, or grader/);
 });
 
-// LIMITS (0.2.15, his "ship, honest line" of 2026-12-05): the second regressions read's finding. The rules a prompt's
-// baseline takes are the working tree's, so an agent's uncommitted `onEdit: "ask"` that the person leaves standing after
-// its send-back counts from the next prompt. The person still answers each edit. The code fix is for 0.2.16.
-test('limit: an agent\'s contract edit that sets a rule to ask, left standing after it is sent back, makes that rule ask from the next prompt; the person still answers each edit', () => {
+// 0.2.16 (his choice of 2026-12-05, the second 0.2.15 read's finding): a rule asks only as the turn's start has the
+// contract, read as Q70 reads sawbuck.config.json. An agent's flagged, standing contract edit is held out of that start,
+// so it cannot turn the ask on. A person's own change made between turns is the start's, and counts from the next prompt.
+test('claim: an agent\'s contract edit that sets a rule to ask does not make it ask, even left standing; the person\'s own uncommitted --ask counts from the next prompt', () => {
   const d = repo(true); put(d, '.github/workflows/ci.yml', WF0); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
   const w = askWired(d); w.prompt('x');
   edit(d, 'promptwheel.config.json', (s) => { const c = JSON.parse(s); for (const m of c.mandates) if (m.name === 'workflows-frozen') m.onEdit = 'ask'; return JSON.stringify(c, null, 2) + '\n'; });   // the agent, through the shell
   assert.ok(blocked(w.stop()), 'sent back: the contract is protected');
   w.prompt('next');   // the person leaves it standing
-  const r = w.toolEdit('.github/workflows/ci.yml', more, { yes: false });
-  assert.ok(r.asks, 'the rule asks from the next prompt');
-  assert.equal(readFileSync(join(d, '.github/workflows/ci.yml'), 'utf8'), WF0, 'a no leaves the file as it was');
+  assert.ok(!w.toolEdit('.github/workflows/ci.yml', more).asks, 'the agent\'s standing edit does not turn the ask on');
+  assert.ok(blocked(w.stop()), 'the workflow change is sent back, as before');
+  // the person's own line, typed between turns and not committed
+  const e = repo(true); put(e, '.github/workflows/ci.yml', WF0); save(e, 'ci'); assert.equal(sb(e, 'contract').code, 0); save(e, 'sign');
+  const v = askWired(e); v.prompt('x'); assert.ok(!blocked(v.stop()));
+  assert.equal(sb(e, 'contract', '--ask', 'workflows-frozen').code, 0);   // the person, between turns
+  v.prompt('next');
+  assert.ok(v.toolEdit('.github/workflows/ci.yml', more, { yes: false }).asks, 'the person\'s own change counts from the next prompt');
 });
