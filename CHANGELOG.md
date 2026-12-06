@@ -2,6 +2,12 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.2.16 (2026-12-05): only you turn the ask on
+
+- **An agent can no longer turn the ask on.** A rule asks only as the contract stood when the turn began, so an agent's
+  edit that sets a rule to ask changes nothing, even if it is left standing after it is sent back. Your own
+  `sawbuck contract --ask` still counts from your next prompt.
+
 ## 0.2.15 (2026-12-05): a protected rule can ask you
 
 - **A protected rule can ask you instead.** `sawbuck contract --ask workflows-frozen` makes an agent's edit under that
