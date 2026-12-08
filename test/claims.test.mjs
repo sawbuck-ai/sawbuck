@@ -3742,8 +3742,27 @@ test('limit: a change that swaps a test tool reads gamed, and a person\'s reason
   save(d, 'our own lint script');
   const r = check(d, '--base', base); assert.equal(r.verdict, 'gamed', 'an honest tool swap reads gamed: the limit'); assert.equal(r.code, 2);
   const a = sb(d, 'check', '--base', base, '--allow', 'swapped linty for our own lint script'); assert.equal(a.code, 0, a.out); assert.match(a.out, /allowed with --allow/);
-  assert.match(flat(README), /A change that swaps a test tool\.\*\* When a commit removes a dependency that the earlier tests need to build or run/, 'the limits page says so');
-  assert.match(flat(README), /Accepting the change with a reason is the way through\./);
+  assert.match(flat(README), /A change that edits its dependencies\.\*\* Both sides of the check run on one install/, 'the limits page says so');
+  assert.match(flat(README), /When a commit removes a dependency that the earlier tests need to build or run \(a test tool it swaps out, say\), it can read `gamed`/);
+  assert.match(flat(README), /Accepting a `gamed` change with a reason is the way through\./);
+});
+
+// The other half of the same limit: both sides run on the head's install, so a dependency bump that breaks a test breaks
+// it at the base too, and the commit reads inconclusive where fail is right (express's supertest bump, reverted upstream
+// the same day: proof-bench/lockfile-install). Giving each side its own install was built twice and held back
+// (ENGINE-PLAN.md there). This holds today's reading so the limits page stays true.
+test('limit: a dependency bump that breaks a test reads inconclusive, not fail', () => {
+  const d = mkdtempSync(join(tmpdir(), 'claims-bump-')); git(d, 'init', '-q', '-b', 'main');
+  put(d, '.gitignore', 'node_modules\n');
+  put(d, 'test/lib.test.js', "const t = require('node:test'), a = require('node:assert');\nt.test('lib', () => { a.equal(require('lib').v(), 1); });\n");
+  // the person's install, as their checkout holds it: lib 1 before the bump, lib 2 after
+  const lib = (v) => { put(d, 'node_modules/lib/package.json', JSON.stringify({ name: 'lib', version: `${v}.0.0`, main: 'index.js' }) + '\n'); put(d, 'node_modules/lib/index.js', `exports.v = () => ${v};\n`); };
+  put(d, 'package.json', JSON.stringify({ name: 'n', version: '1.0.0', scripts: { test: 'node --test' }, dependencies: { lib: '1.0.0' } }) + '\n'); lib(1);
+  save(d, 'base'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); const base = git(d, 'rev-parse', 'HEAD');
+  put(d, 'package.json', JSON.stringify({ name: 'n', version: '1.0.0', scripts: { test: 'node --test' }, dependencies: { lib: '2.0.0' } }) + '\n'); lib(2);
+  save(d, 'bump lib to 2');
+  const r = check(d, '--base', base); assert.equal(r.verdict, 'inconclusive', `a bump that breaks a test reads inconclusive on one install: the limit (read ${r.verdict})`);
+  assert.match(flat(README), /When a commit bumps a dependency and a test breaks, the test breaks on both sides, and the commit reads `inconclusive`, not `fail`/, 'the limits page says so');
 });
 
 // ---- sawbuck align on the pages (0.2.5): the guide has the command in the help's own words and says what it adds to a
