@@ -84,7 +84,7 @@ test('align --since reads from the commit named, and no further back', () => {
 test('align reads from where this Claude Code session began, by the first time in its transcript and nothing else', () => {
   const d = project({ dates: true }); sign(d, '2026-01-01T12:30:00Z');
   // the session began at 11:30, after "add g" and before "make the tests pass". Its first line holds a time and this folder.
-  const dir = join(TMP_HOME, '.claude', 'projects', d.replace(/\//g, '-')); mkdirSync(dir, { recursive: true });
+  const dir = join(TMP_HOME, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-')); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'session.jsonl'), JSON.stringify({ type: 'user', timestamp: '2026-01-01T11:30:00.000Z', cwd: d, sessionId: 's', message: { role: 'user', content: 'words that are never read' } }) + '\n');
   const r = sb(['align', '--json'], d, { TZ: 'UTC' });
   assert.equal(r.status, 0, r.stderr);

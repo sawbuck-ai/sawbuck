@@ -27,7 +27,12 @@ export function memoryWorker({ home = homedir() } = {}) {
 }
 
 // Claude Code keeps a project's notes under ~/.claude/projects/<path with / as ->/memory/, MEMORY.md as the index it loads
-export const projectMemoryDir = (repo, home = homedir()) => join(home, '.claude', 'projects', resolve(repo).replace(/\//g, '-'), 'memory');
+// Claude Code's folder for a repo under ~/.claude/projects: the repo's whole path with every character that is not a
+// letter or a digit made a dash (~/.cache/runwatch is -home-ripcut--cache-runwatch). Until 0.2.18 only slashes were, so a
+// repo whose path holds a dot or an underscore, and every repo on Windows (C:\\...), was looked for in a folder that
+// is not there.
+export const claudeProjectName = (repo) => resolve(repo).replace(/[^A-Za-z0-9]/g, '-');
+export const projectMemoryDir = (repo, home = homedir()) => join(home, '.claude', 'projects', claudeProjectName(repo), 'memory');
 
 const sinks = {
   async 'claude-mem'(repo, f, { home, timeoutMs }) {

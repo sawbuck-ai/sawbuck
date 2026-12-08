@@ -1183,7 +1183,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
     assert.equal(none.code, 0); assert.match(none.stderr, /claude-mem: no claude-mem/); assert.match(none.stderr, /auto-memory: Claude Code has no project directory/); assert.match(none.stderr, /markdown: no share\.markdown/); assert.equal(got.length, 0); assert.ok(!existsSync(join(d, '.sawbuck', 'shared.jsonl')));
     // claude-mem present (its port file names the worker), Claude Code has a project directory here, a Markdown folder is configured
     mkdirSync(join(home, '.claude-mem'), { recursive: true }); writeFileSync(join(home, '.claude-mem', '.worker.port'), String(srv.address().port));
-    const proj = join(home, '.claude', 'projects', d.replace(/\//g, '-')); mkdirSync(proj, { recursive: true });
+    const proj = join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-')); mkdirSync(proj, { recursive: true });
     writeFileSync(join(d, 'sawbuck.config.json'), JSON.stringify({ share: { markdown: 'notes/sawbuck' } }));
     const first = await run(home, ['--title', 'Reply in at most 3 lines.', 'keep your reply to three lines | three lines max']);
     assert.match(first.stdout, /shared "Reply in at most 3 lines\." with claude-mem \(http:\/\/127\.0\.0\.1:/, first.stderr);

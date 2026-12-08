@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
+import { renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1646,11 +1646,22 @@ test('limit: under Codex a plain line from the Stop hook is wrapped as JSON, sin
   const o = run('Stop').trim(); if (o) assert.doesNotThrow(() => JSON.parse(o), `not JSON: ${o}`);
 });
 test('claim: rules --notes flags a memory note that names only files the repo no longer has', () => {
-  const d = signed(true); const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/\//g, '-'), 'memory'); mkdirSync(md, { recursive: true });
+  const d = signed(true); const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory'); mkdirSync(md, { recursive: true });
   writeFileSync(join(md, 'a.md'), '---\nname: a\ndescription: add lives in src/add.js\nmetadata:\n  type: project\n---\n\nThe adder is src/add.js.\n');
   writeFileSync(join(md, 'b.md'), '---\nname: b\ndescription: the cache is in src/cache.js\nmetadata:\n  type: project\n---\n\nCaching lives in src/cache.js and src/lru.js.\n');
   const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }).stdout;
   assert.match(o, /stale\? it names src\/cache\.js, src\/lru\.js/); assert.ok(!/stale\? it names src\/add\.js/.test(o)); assert.match(o, /1 note name only files this repo no longer has/);
+});
+// Claude Code names a repo's folder by its whole path with every character that is not a letter or a digit made a dash
+// (~/.cache/runwatch is -home-ripcut--cache-runwatch). Until 0.2.18 only slashes were, so a path with a dot or an
+// underscore (and every path on Windows) was looked for in a folder that is not there, and its notes went unread.
+test('claim: rules --notes reads the memory of a repo whose path holds a dot and an underscore', () => {
+  const s = signed(true); const d = join(dirname(s), 'my_repo.v2'); renameSync(s, d);
+  const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory'); mkdirSync(md, { recursive: true });
+  writeFileSync(join(md, 'b.md'), '---\nname: b\ndescription: the cache is in src/cache.js\nmetadata:\n  type: project\n---\n\nCaching lives in src/cache.js and src/lru.js.\n');
+  const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }).stdout;
+  rmSync(home, { recursive: true, force: true });
+  assert.match(o, /stale\? it names src\/cache\.js, src\/lru\.js/, `the note was not read: ${o}`);
 });
 test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow-up message, an outward command asks, detach removes it', () => {
   const d = signed(false); const r = sb(d, 'attach', '--cursor'); assert.equal(r.code, 0, r.out);
@@ -1954,7 +1965,7 @@ test('limit: nothing before the reflog is recovered, and work never committed is
 // Nothing turns it on for a person: neither plugin's setup passes it (his word of 2026-11-17: storing is never a
 // default; an adapter a person switches on). A reason given with --allow is kept either way: the person hands it to
 // the command on purpose.
-const notesDir = (d, home = HOME) => join(home, '.claude', 'projects', d.replace(/\//g, '-'), 'memory');
+const notesDir = (d, home = HOME) => join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory');
 const hookLines = (d, f = '.claude/settings.local.json') => Object.values(JSON.parse(readFileSync(join(d, f), 'utf8')).hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
 const stateOf = (d) => JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
 const SAID = 'Undo that. A stale cache logged people out after a password reset last time.';
@@ -2060,7 +2071,7 @@ test('claim: detach --purge removes the notes sawbuck handed on, from Claude Cod
   const r = sb(d, 'detach', '--purge'); assert.equal(r.code, 0, r.out);
   assert.deepEqual(readdirSync(nd).sort(), ['MEMORY.md', 'mine.md'], 'only the notes sawbuck wrote are gone'); assert.equal(readFileSync(join(nd, 'MEMORY.md'), 'utf8').trim(), '- [mine](mine.md) — my own', 'and only its lines in the index');
   assert.deepEqual(readdirSync(join(d, 'notes-out')), ['mine.md']);
-  assert.deepEqual(anywhere(join(HOME, '.claude', 'projects', d.replace(/\//g, '-')), 'logged people out'), [], 'the words are nowhere in that folder'); assert.match(r.out, /purged .*memory/);
+  assert.deepEqual(anywhere(join(HOME, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-')), 'logged people out'), [], 'the words are nowhere in that folder'); assert.match(r.out, /purged .*memory/);
   // with nothing of anyone else's there, the index goes too
   const e = repo(false); const x = wiredWords(e); wordsScene(e, x); assert.equal(sb(e, 'detach', '--purge').code, 0); assert.deepEqual(readdirSync(notesDir(e)), []);
 });
