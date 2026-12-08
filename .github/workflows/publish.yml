@@ -1,0 +1,37 @@
+name: publish
+# A version tag (v1.2.3) publishes that version of sawbuck to npm. No token is stored anywhere: npm trusts this workflow
+# (trusted publishing), set up once at npmjs.com for this repository and this file's name. The tag is pushed by the
+# release lane. The shape of the engine's own publish workflow (promptwheel-ai/promptwheel), with sawbuck's install and
+# CI's Python step added. Lands at the move into the lane, when the wave stops publishing sawbuck: before that, the
+# wave's own tag would start a second publish of a version already on npm.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]   # a version tag only: the action's moving tags (v0, v1) must never start a publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write  # what npm checks instead of a token
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"   # npm 12 wants Node 22.22.2 or later, or 24.15 or later
+          registry-url: "https://registry.npmjs.org"
+      # pytest on PATH, as in ci.yml: the claim for a Python repo skips without it
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check pytest==8.3.4
+      - name: The tag is the version in package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      # scripts off, as in ci.yml: nothing a dependency ships runs in the job that publishes
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      # Published directly: the owner chose (2026-12-07) to release lane tools without a second approval at npmjs.com.
+      # The release lane's checks gate the tag, and npm takes only this workflow's identity. npm pinned: an unpinned
+      # install in the job that publishes is code nobody read, run with the publishing identity.
+      - name: Publish on npm
+        run: npm install -g npm@12.2.3 && npm publish --provenance --access public
