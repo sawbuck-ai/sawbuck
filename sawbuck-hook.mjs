@@ -390,7 +390,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   const pulledFromShared = (f) => {
     if (!shared || !forkPoint || !(turnBegan > 0) || dirty.includes(f) || Object.prototype.hasOwnProperty.call(baseline, f)) return false;
     if (blobOf(startSha, f) !== blobOf(forkPoint, f) || blobOf('HEAD', f) !== blobOf(shared, f)) return false;
-    const wrote = Number(git('log', '-1', '--format=%ct', shared, '--', f));
+    const wrote = Number(git('log', '-1', '--no-show-signature', '--format=%ct', shared, '--', f));   // no gpg: a person's log.showSignature starts it once a commit
     return wrote > 0 && wrote < turnBegan;
   };
   const approvedHere = [...new Set([...dirty.filter((f) => !untouched(f) && approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && committedApproved(f))])];
