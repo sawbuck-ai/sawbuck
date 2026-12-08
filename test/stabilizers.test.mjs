@@ -18,6 +18,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+// Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
+// Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
+const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
 const require = createRequire(import.meta.url);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,7 +28,7 @@ const CLI = join(HERE, '..', 'sawbuck.mjs');
 const PW = require.resolve('promptwheel/bin/promptwheel.mjs');   // the check engine (sibling)
 const GLUE_FILES = ['sawbuck.mjs', 'reflect.mjs', 'sawbuck-hook.mjs', 'rank.mjs', 'debt.mjs', 'memory.mjs', 'status.mjs', 'bins.mjs', 'contract.mjs'].map((f) => join(HERE, '..', f));
 
-const sawbuck = (args, cwd, env) => execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, ...env } });
+const sawbuck = (args, cwd, env) => execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), ...env } });
 
 function tmpGit() {
   const d = mkdtempSync(join(tmpdir(), 'sawbuck-stab-'));

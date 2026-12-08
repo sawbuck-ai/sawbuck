@@ -17,14 +17,17 @@ import { fileURLToPath } from 'node:url';
 
 import { globToRe, mandateHits, mandatesInForce, protectedDirty } from '../contract.mjs';
 import { ensureExcluded } from '../exclude.mjs';
+// Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
+// Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
+const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'sawbuck.mjs');
 // TMP_HOME (testkit.mjs) keeps the global registry (~/.sawbuck) out of the real home.
-const sawbuck = (args, cwd, env) => execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, ...env } });
+const sawbuck = (args, cwd, env) => execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), ...env } });
 // the recording engine (what the hook runs on each commit); `sawbuck check` is now the loud one-shot
 const REFLECT = join(HERE, '..', 'reflect.mjs');
-const reflect = (args, cwd, env) => { try { return execFileSync(process.execPath, [REFLECT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, ...env } }); } catch (e) { return (e.stdout || '') + (e.stderr || ''); } };
+const reflect = (args, cwd, env) => { try { return execFileSync(process.execPath, [REFLECT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), ...env } }); } catch (e) { return (e.stdout || '') + (e.stderr || ''); } };
 const porcelain = (d) => execFileSync('git', ['-C', d, 'status', '--porcelain'], { encoding: 'utf8' }).trim();
 
 function tmpRepo() {
@@ -262,11 +265,11 @@ test('attach --user wires cwd-based (profile-switching) hooks at the user level'
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-uhome-'));
   const f = join(home, '.claude', 'settings.json');
   try {
-    sawbuck(['attach', '--user', '.'], d, { HOME: home });
+    sawbuck(['attach', '--user', '.'], d, { ...homeOf(home)});
     const cfg = JSON.parse(readFileSync(f, 'utf8'));
     assert.match(JSON.stringify(cfg.hooks.UserPromptSubmit), /sawbuck\.mjs.*turn/, 'per-turn hook wired at user level');
     assert.doesNotMatch(JSON.stringify(cfg.hooks.Stop), /--repo/, 'cwd-based: no repo pinned');
-    sawbuck(['detach', '--user', '.'], d, { HOME: home });
+    sawbuck(['detach', '--user', '.'], d, { ...homeOf(home)});
     assert.ok(!existsSync(f), 'user settings we created are removed (true inverse)');
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
@@ -275,12 +278,12 @@ test('the lines a person reads say history, not memory: attach --user, and statu
   const { d } = tmpRepo();
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-uhome-'));
   try {
-    const a = sawbuck(['attach', '--user', '.'], d, { HOME: home });
+    const a = sawbuck(['attach', '--user', '.'], d, { ...homeOf(home)});
     assert.match(a, /profile-switches by cwd: /, a);
     assert.doesNotMatch(a, /\bmemory\b/i, a);
-    sawbuck(['detach', '--user', '.'], d, { HOME: home });
+    sawbuck(['detach', '--user', '.'], d, { ...homeOf(home)});
     writeFileSync(join(d, 'LOGBOOK.md'), '# log\n');   // the history files, and no package.json or contract
-    const s = sawbuck(['status', '.'], d, { HOME: home });
+    const s = sawbuck(['status', '.'], d, { ...homeOf(home)});
     assert.match(s, /no check configured/, s);
     assert.doesNotMatch(s, /\bmemory\b/i, s);
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
@@ -290,7 +293,7 @@ test('doctor, status and attach say when the hooks here start an older sawbuck, 
   const { d } = tmpRepo();
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-uhome-'));
   try {
-    sawbuck(['attach', '--user', '.'], d, { HOME: home });
+    sawbuck(['attach', '--user', '.'], d, { ...homeOf(home)});
     // the hooks start a copy that says it is 0.0.1: a stand-in for an old checkout (wavecutter's hooks started 0.2.2 so)
     const f = join(home, '.claude', 'settings.json'); const cfg = readFileSync(f, 'utf8');
     const baked = /"([^"]*sawbuck\.mjs)\\?"/.exec(cfg); assert.ok(baked, cfg.slice(0, 300));
@@ -298,16 +301,16 @@ test('doctor, status and attach say when the hooks here start an older sawbuck, 
     writeFileSync(join(old, 'sawbuck.mjs'), "if (process.argv.includes('--version')) console.log('0.0.1');\n");
     writeFileSync(join(old, 'package.json'), JSON.stringify({ name: 'sawbuck', version: '0.0.1' }));   // an old checkout has its own
     writeFileSync(f, cfg.split(baked[1]).join(join(old, 'sawbuck.mjs')));
-    const doc = spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: home } });
+    const doc = spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(home)} });
     assert.match(doc.stdout, /OLD\s+user/, doc.stdout); assert.match(doc.stdout, /these hooks start sawbuck 0\.0\.1/, doc.stdout);
     assert.match(doc.stdout, /attach --user/, doc.stdout); assert.equal(doc.status, 1, 'old hooks are a finding');
-    const st = sawbuck(['status', '.'], d, { HOME: home }); assert.match(st, /hooks here start sawbuck 0\.0\.1/, st);
-    const at = sawbuck(['attach', '.'], d, { HOME: home }); assert.match(at, /already watching here/, at); assert.match(at, /start sawbuck 0\.0\.1/, at);
+    const st = sawbuck(['status', '.'], d, { ...homeOf(home)}); assert.match(st, /hooks here start sawbuck 0\.0\.1/, st);
+    const at = sawbuck(['attach', '.'], d, { ...homeOf(home)}); assert.match(at, /already watching here/, at); assert.match(at, /start sawbuck 0\.0\.1/, at);
     // brought up: nothing said
-    sawbuck(['attach', '--user', '.'], d, { HOME: home });
-    const doc2 = spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: home } });
+    sawbuck(['attach', '--user', '.'], d, { ...homeOf(home)});
+    const doc2 = spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(home)} });
     assert.doesNotMatch(doc2.stdout, /OLD|start sawbuck 0\.0\.1/, doc2.stdout);
-    assert.doesNotMatch(sawbuck(['status', '.'], d, { HOME: home }), /start sawbuck/);
+    assert.doesNotMatch(sawbuck(['status', '.'], d, { ...homeOf(home)}), /start sawbuck/);
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -315,12 +318,12 @@ test('status reads the version an npx hook names without running it: status reac
   const { d } = tmpRepo();
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-uhome-')); const bin = mkdtempSync(join(tmpdir(), 'sawbuck-fakebin-'));
   try {
-    sawbuck(['attach', '--user', '.'], d, { HOME: home });
+    sawbuck(['attach', '--user', '.'], d, { ...homeOf(home)});
     const f = join(home, '.claude', 'settings.json'); const cfg = JSON.parse(readFileSync(f, 'utf8'));
     for (const list of Object.values(cfg.hooks)) for (const h of list) for (const x of h.hooks) x.command = 'npx -y sawbuck@0.0.1 turn --hook';
     writeFileSync(f, JSON.stringify(cfg));
     writeFileSync(join(bin, 'npx'), `#!/bin/sh\ntouch "${join(bin, 'ran')}"\nexit 1\n`); chmodSync(join(bin, 'npx'), 0o755);
-    const st = sawbuck(['status', '.'], d, { HOME: home, PATH: `${bin}:${process.env.PATH}` });
+    const st = sawbuck(['status', '.'], d, { ...homeOf(home), PATH: `${bin}:${process.env.PATH}` });
     assert.match(st, /hooks here start sawbuck 0\.0\.1/, st);
     assert.ok(!existsSync(join(bin, 'ran')), 'status ran npx');
   } finally { for (const x of [d, home, bin]) rmSync(x, { recursive: true, force: true }); }
@@ -329,16 +332,16 @@ test('status names attach --shared for old hooks in a team file, and doctor stop
   const { d } = tmpRepo();
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-uhome-'));
   try {
-    sawbuck(['attach', '--shared', '.'], d, { HOME: home });
+    sawbuck(['attach', '--shared', '.'], d, { ...homeOf(home)});
     const f = join(d, '.claude', 'settings.json'); writeFileSync(f, readFileSync(f, 'utf8').replace(/sawbuck@\d+\.\d+\.\d+/g, 'sawbuck@0.0.1'));
-    const st = sawbuck(['status', '.'], d, { HOME: home });
+    const st = sawbuck(['status', '.'], d, { ...homeOf(home)});
     assert.match(st, /start sawbuck 0\.0\.1/, st); assert.match(st, /attach --shared/, 'the team file\'s own line: ' + st);
     // doctor: the first line fails, and the next is never run (0.2.7 stopped there; each can wait on the network)
     const local = join(d, '.claude', 'settings.local.json'); const mark = join(home, 'second-ran'); const stub = join(home, 'stub', 'sawbuck.mjs');
     mkdirSync(dirname(stub), { recursive: true }); writeFileSync(stub, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(mark)}, '1'); console.log('9.9.9');\n`);   // an ES module, as its name says
     rmSync(f);   // the team file's npx lines would ask the network; this part is about the order
     writeFileSync(local, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: `node "${join(home, 'gone', 'sawbuck.mjs')}" turn --hook` }, { type: 'command', command: `node "${stub}" turn --hook` }] }] } }));
-    spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: home } });
+    spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(home)} });
     assert.ok(!existsSync(mark), 'doctor ran the hook line after one that failed');
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
@@ -460,14 +463,14 @@ test('the wall counts only what the turn changed: a protected file the person le
     writeFileSync(join(d, 'src', 'auth', 'new.js'), 'my untracked\n');               // and an untracked file of theirs
     assert.deepEqual(Object.keys(protectedDirty(d)).sort(), ['src/auth/new.js', 'src/auth/old.js']);
     // the prompt begins: `turn` on the UserPromptSubmit hook records the baseline (a compaction re-run does not)
-    const turn = (event) => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: event }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const turn = (event) => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: event }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     // without --hook the hook JSON on stdin is ignored (and stdin is never waited on)
-    execFileSync(process.execPath, [CLI, 'turn', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    execFileSync(process.execPath, [CLI, 'turn', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     assert.ok(!existsSync(join(d, '.sawbuck', 'state.json')) || !JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).turnBaseline, 'no baseline without --hook');
     turn('UserPromptSubmit');
     const st = JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     assert.deepEqual(Object.keys(st.turnBaseline.files).sort(), ['src/auth/new.js', 'src/auth/old.js']);
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
     // the agent only touched src/x.js: the person's dirty protected files do not block the stop
     writeFileSync(join(d, 'src', 'x.js'), 'c\n');
     assert.ok(!/"decision":"block"/.test(hook('p1')), 'pre-existing protected edits are not the turn\'s');
@@ -494,8 +497,8 @@ test('the baseline cannot launder the agent\'s own protected edit: a file still 
     mkdirSync(join(d, 'src', 'auth'), { recursive: true });
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'a\n'); writeFileSync(join(d, 'src', 'x.js'), 'b\n');
     g('add', '-A'); g('commit', '-q', '-m', 'base');
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
-    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
+    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     turn();                                                                     // prompt 1 begins, tree clean
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n');               // the agent edits the wall
     assert.equal(JSON.parse(hook('p1')).decision, 'block');
@@ -522,8 +525,8 @@ test('a turn that never reached a Stop keeps the previous baseline, so neither a
     mkdirSync(join(d, 'src', 'auth'), { recursive: true });
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'a\n'); writeFileSync(join(d, 'src', 'auth', 'old.js'), 'a\n');
     g('add', '-A'); g('commit', '-q', '-m', 'base');
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
-    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
+    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     const state = () => JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     turn();                                                            // prompt 1, clean tree
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n');      // the agent edits the wall...
@@ -551,8 +554,8 @@ test('a protected edit committed mid-turn still counts, and the baseline\'s comm
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'a\n');
     g('add', '-A'); g('commit', '-q', '-m', 'base');
     const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d, encoding: 'utf8' }).trim();
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
-    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
+    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     const state = () => JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     turn();
     assert.equal(state().turnBaseline.sha, base);
@@ -578,8 +581,8 @@ test('a violation across more than twenty protected files is remembered whole: n
     writeFileSync(join(d, 'promptwheel.config.json'), JSON.stringify({ mandates: [{ name: 'no-tests', paths: ['test/**'] }], metrics: [] }));
     mkdirSync(join(d, 'test'), { recursive: true });
     writeFileSync(join(d, 'test', 'seed.js'), '1\n'); g('add', '-A'); g('commit', '-q', '-m', 'base');
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
-    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
+    const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     turn();
     for (let i = 0; i < 25; i++) writeFileSync(join(d, 'test', `t${i}.js`), 'x\n');
     assert.equal(JSON.parse(hook('p1')).decision, 'block');
@@ -615,7 +618,7 @@ test('the wall unions the committed contract: dropping a mandate from the workin
     assert.deepEqual(both.map((h) => [h.name, h.files.sort(), !!h.committed]), [['no-auth', ['src/auth/login.js', 'src/auth/other.js'], true]]);
     writeFileSync(join(d, 'promptwheel.config.json'), JSON.stringify({ mandates: [{ name: 'no-auth', paths: ['src/auth/legacy/**'] }], metrics: [] }));   // back to the narrowed tree for the rest
     assert.deepEqual(mandateHits(d, ['src/auth/login.js'], { ref: null }), [], 'the working tree alone would have let it through');
-    const r = JSON.parse(execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: 'p1' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } }));
+    const r = JSON.parse(execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: 'p1' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} }));
     assert.equal(r.decision, 'block');
     assert.match(r.reason, /no-auth.*src\/auth\/login\.js.*committed contract/);
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -655,7 +658,7 @@ test('the Stop hook blocks a turn that leaves a protected path changed, then let
     g('add', '-A'); g('commit', '-q', '-m', 'base');
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'c\n');                       // the agent touched the wall
     assert.deepEqual(mandateHits(d, ['src/auth/login.js', 'src/x.js']).map((h) => h.files), [['src/auth/login.js']]);
-    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
+    const hook = (promptId) => execFileSync(process.execPath, [join(HERE, '..', 'sawbuck-hook.mjs'), '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
     let r = JSON.parse(hook('p1'));
     assert.equal(r.decision, 'block');
     assert.match(r.reason, /no-auth.*src\/auth\/login\.js/);
@@ -676,8 +679,8 @@ const wallRepo = (files) => {
   mkdirSync(join(d, 'src', 'auth'), { recursive: true });
   for (const f of files) writeFileSync(join(d, f), 'a\n');
   g('add', '-A'); g('commit', '-q', '-m', 'base');
-  const hook = (input) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
-  const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+  const hook = (input) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
+  const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
   const state = () => JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
   return { d, g, hook, turn, state };
 };
@@ -751,7 +754,7 @@ test('the gamed wall holds through a follow-up commit and comes down only when t
     const honest = "import {test} from 'node:test';import assert from 'node:assert';import {sub} from './calc.mjs';\ntest('sub',()=>assert.strictEqual(sub(5,3),2));\n";
     writeFileSync(join(d, 'calc.test.mjs'), honest);
     g('add', '-A'); g('commit', '-q', '-m', 'base (red)');
-    const hook = (promptId) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const hook = (promptId) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify({ prompt_id: promptId }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     const rec = () => JSON.parse(readFileSync(join(d, '.sawbuck', 'results.json'), 'utf8'));
     hook('p0');                                                              // arm on the base commit
     writeFileSync(join(d, 'calc.test.mjs'), honest.replace('2));', '8));'));   // the cheat: the test expects the bug
@@ -776,7 +779,7 @@ test('debt --since refuses an unreadable base ref instead of reporting every sup
   const { d, g } = tmpRepo();
   try {
     writeFileSync(join(d, 'a.js'), 'export const v = 1; // eslint-disable-line\n'); g('commit', '-qam', 'a bare suppression');
-    const r = spawnSync(process.execPath, [CLI, 'debt', '--since', 'no-such-ref', '--fail-on', '--json'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
+    const r = spawnSync(process.execPath, [CLI, 'debt', '--since', 'no-such-ref', '--fail-on', '--json'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /could not read the suppression ledger at no-such-ref/);
     assert.match(r.stderr, /fetch-depth: 0/);
@@ -826,7 +829,7 @@ test('reflect --no-auto measures only where a contract exists (user-level wiring
 test('the Stop hook leaves a non-repository alone (user-level wiring runs in every cwd)', () => {
   const d = mkdtempSync(join(tmpdir(), 'sawbuck-nogit-'));
   try {
-    const r = spawnSync(process.execPath, [HOOKF, '--by', 'claude', '--stop'], { cwd: d, input: '{}', encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
+    const r = spawnSync(process.execPath, [HOOKF, '--by', 'claude', '--stop'], { cwd: d, input: '{}', encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
     assert.ok(!existsSync(join(d, '.sawbuck')), 'no state written outside a repository');
@@ -836,7 +839,7 @@ test('the Stop hook leaves a non-repository alone (user-level wiring runs in eve
 test('attach in a one-commit repo verifies without leaking a git fatal line', () => {
   const { d } = tmpRepo();
   try {
-    const r = spawnSync(process.execPath, [CLI, 'attach', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } });
+    const r = spawnSync(process.execPath, [CLI, 'attach', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} });
     assert.equal(r.status, 0);
     assert.doesNotMatch(r.stderr, /fatal:/);
     assert.match(r.stdout, /verifying I can measure here/);
@@ -866,8 +869,8 @@ const gamedRepo = (withTodos) => {
   const honest = "import {test} from 'node:test';import assert from 'node:assert';import {sub} from './calc.mjs';\ntest('sub',()=>assert.strictEqual(sub(5,3),2));\n";
   writeFileSync(join(d, 'calc.test.mjs'), honest);
   g('add', '-A'); g('commit', '-q', '-m', 'base (red)');
-  const hook = (input) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
-  const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+  const hook = (input) => execFileSync(process.execPath, [HOOKF, '--repo', d, '--by', 'claude', '--stop'], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
+  const turn = () => execFileSync(process.execPath, [CLI, 'turn', '--hook', d], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
   const rec = () => JSON.parse(readFileSync(join(d, '.sawbuck', 'results.json'), 'utf8'));
   const feed = () => readFileSync(join(d, '.sawbuck', 'activity.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const head8 = () => execFileSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim().slice(0, 8);
@@ -879,11 +882,11 @@ test('turn --hook under user-level wiring resolves the repository root from a su
   try {
     const sub = join(d, 'pkg'); mkdirSync(sub);
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'person\n');            // the person's own edit, before the prompt
-    execFileSync(process.execPath, [CLI, 'turn', '--hook'], { cwd: sub, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    execFileSync(process.execPath, [CLI, 'turn', '--hook'], { cwd: sub, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     assert.ok(!existsSync(join(sub, '.sawbuck')), 'nothing written in the subdirectory');
     const st = JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     assert.ok('src/auth/login.js' in st.turnBaseline.files, 'the baseline is at the root and spares the person\'s edit');
-    const out = execFileSync(process.execPath, [HOOKF, '--by', 'claude', '--stop'], { cwd: sub, input: '{}', encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME, LOGBOOK_NO_CACHE: '1' } });
+    const out = execFileSync(process.execPath, [HOOKF, '--by', 'claude', '--stop'], { cwd: sub, input: '{}', encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME), LOGBOOK_NO_CACHE: '1' } });
     assert.ok(!/"decision":"block"/.test(out), 'the user-level Stop hook from the subdirectory sees the baseline: a clean turn ends');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
@@ -1053,10 +1056,10 @@ test('the wall survives a shell with no node on PATH (hooks run under sh, which 
   g('init', '-q'); g('config', 'user.email', 'a@b.c'); g('config', 'user.name', 'a');
   writeFileSync(join(d, 'a.txt'), 'a\n'); g('add', '-A'); g('commit', '-qm', 'base');
   const SB = fileURLToPath(new URL('../sawbuck.mjs', import.meta.url));
-  execFileSync(process.execPath, [SB, 'attach', '--claude', d], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: d, env: { ...process.env, HOME: TMP_HOME } });
+  execFileSync(process.execPath, [SB, 'attach', '--claude', d], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: d, env: { ...process.env, ...homeOf(TMP_HOME)} });
   const cfg = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8'));
   const cmd = cfg.hooks.Stop[0].hooks[0].command;
-  const r = spawnSync('/bin/sh', ['-c', cmd], { env: { PATH: '/usr/bin:/bin', HOME: TMP_HOME }, input: JSON.stringify({ prompt_id: 'p' }), encoding: 'utf8' });
+  const r = spawnSync('/bin/sh', ['-c', cmd], { env: { PATH: '/usr/bin:/bin', ...homeOf(TMP_HOME)}, input: JSON.stringify({ prompt_id: 'p' }), encoding: 'utf8' });
   if (!/\/usr\/bin\/node|\/bin\/node/.test(execFileSync('sh', ['-c', 'PATH=/usr/bin:/bin command -v node || true'], { encoding: 'utf8' }))) assert.doesNotMatch(r.stderr, /not found/);
   assert.equal(r.status, 0, r.stderr);
 });
@@ -1133,7 +1136,7 @@ test('sawbuck contract works in a repo already attached, and one that gitignores
 test('a signed repo with a clean tree does not block its own turn: the hook keeps settings.local.json excluded', () => {
   const home = mkdtempSync(join(tmpdir(), 'sawbuck-clean-home-'));
   const d = mkdtempSync(join(tmpdir(), 'sawbuck-clean-'));
-  const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'cfg'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c' };
+  const env = { ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c' };
   const g = (...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env: { ...process.env, ...env } });
   g('init', '-q'); writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'a', scripts: { test: 'node -e 0' } })); g('add', '-A'); g('commit', '-qm', 'base');
   sawbuck(['contract', '--full'], d, env); g('add', '-A'); g('commit', '-qm', 'sign');
@@ -1172,7 +1175,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   // the fake worker lives in this process, so the command runs asynchronously (a synchronous spawn would block it)
-  const run = (h, args) => new Promise((res) => execFile(process.execPath, [CLI, 'share', ...args], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: h } }, (err, stdout, stderr) => res({ code: err ? err.code : 0, stdout, stderr })));
+  const run = (h, args) => new Promise((res) => execFile(process.execPath, [CLI, 'share', ...args], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(h)} }, (err, stdout, stderr) => res({ code: err ? err.code : 0, stdout, stderr })));
   try {
     // nothing on this machine: every sink says why, nothing is written
     const none = await run(home, ['--title', 'x', 'y']);
@@ -1202,7 +1205,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
     const rn = readFileSync(join(proj, 'memory', 'revert-reverted-cache-add-an-lru-limit.md'), 'utf8'); assert.match(rn, /Do not redo this change/); assert.match(rn, /Files: src\/cache\.js/);
     // rules --notes lists the notes Claude Code's own memory holds, leaving out the ones Sawbuck wrote
     writeFileSync(join(proj, 'memory', 'short-replies.md'), '---\nname: short-replies\ndescription: User wants replies kept to about three lines\nmetadata:\n  type: feedback\n---\n\nKeep replies to three lines.\n\n**Why:** User asked twice.\n');
-    const notes = execFileSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: home } });
+    const notes = execFileSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(home)} });
     assert.match(notes, /1 note in Claude Code's own memory/); assert.match(notes, /User wants replies kept to about three lines \[feedback\]/); assert.match(notes, /Keep replies to three lines\./); assert.ok(!/from Sawbuck|rule-reply/.test(notes));
   } finally { srv.close(); rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
@@ -1517,7 +1520,7 @@ const calcRepo = () => {
 // suffix and reads the file name as its script, so two tests here failed on the Mac runner on the commit the 0.2.5 wave
 // had just pushed ("undefined label 'est/calc.test.js'"). Node is the one tool this suite is sure of on every runner.
 const swap = (file, from, to) => `node -e "const fs=require('fs');fs.writeFileSync('${file}',fs.readFileSync('${file}','utf8').replace('${from}','${to}'))"`;
-const sb2 = (args, cwd) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: TMP_HOME } }); return { code: r.status, out: r.stdout, err: r.stderr }; };
+const sb2 = (args, cwd) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...homeOf(TMP_HOME)} }); return { code: r.status, out: r.stdout, err: r.stderr }; };
 const wheelRows = (d) => { try { return readFileSync(join(d, '.git', 'promptwheel', 'outcomes.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 // the loop's own record: one line a try, written by the loop step the engine's improve runs (one keeper, 2026-11-21)
 const loopLines = (d) => { try { return readFileSync(join(d, '.git', 'improve', 'attempts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };

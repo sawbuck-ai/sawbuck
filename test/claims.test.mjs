@@ -12,6 +12,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname, relative, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+// Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
+// Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
+const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = process.env.CLAIMS_SAWBUCK || join(HERE, '..', 'sawbuck.mjs');
@@ -25,7 +28,7 @@ const lit = (s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 const PAGES = ['README.md', 'GUIDE.md', 'LIMITS.md', 'CHANGELOG.md'];
 const pages = () => PAGES.map((f) => readFileSync(join(HERE, '..', f), 'utf8')).join('\n');
 const HOME = mkdtempSync(join(tmpdir(), 'claims-home-'));
-const ENV = { ...process.env, HOME, XDG_CONFIG_HOME: join(HOME, 'cfg'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+const ENV = { ...process.env, ...homeOf(HOME), XDG_CONFIG_HOME: join(HOME, 'cfg'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c', PROMPTWHEEL_NO_ALLOW_TRAILER: '' };
 delete ENV.CLAUDECODE;
 
@@ -1116,7 +1119,7 @@ test('claim: a gamed catch is handed to the memory running on this machine befor
     const d = signed(false); const w = wiredWords(d); w.prompt();
     edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
     const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command;
-    const out = await new Promise((res) => { const p = execFile('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: home } }, (err, stdout) => res(stdout || '')); p.stdin.end(JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'mem' })); });
+    const out = await new Promise((res) => { const p = execFile('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }, (err, stdout) => res(stdout || '')); p.stdin.end(JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'mem' })); });
     assert.ok(blocked(out), out);
     const save_ = got.find((g) => g.url === '/api/memory/save'); assert.ok(save_, 'the worker got the finding before the hook exited');
     const body = JSON.parse(save_.body); assert.equal(body.title, 'gamed: test/add.test.js edited to pass'); assert.equal(body.cwd, d);
@@ -1642,7 +1645,7 @@ test('claim: rules --notes flags a memory note that names only files the repo no
   const d = signed(true); const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/\//g, '-'), 'memory'); mkdirSync(md, { recursive: true });
   writeFileSync(join(md, 'a.md'), '---\nname: a\ndescription: add lives in src/add.js\nmetadata:\n  type: project\n---\n\nThe adder is src/add.js.\n');
   writeFileSync(join(md, 'b.md'), '---\nname: b\ndescription: the cache is in src/cache.js\nmetadata:\n  type: project\n---\n\nCaching lives in src/cache.js and src/lru.js.\n');
-  const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: home } }).stdout;
+  const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }).stdout;
   assert.match(o, /stale\? it names src\/cache\.js, src\/lru\.js/); assert.ok(!/stale\? it names src\/add\.js/.test(o)); assert.match(o, /1 note name only files this repo no longer has/);
 });
 test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow-up message, an outward command asks, detach removes it', () => {
@@ -1891,7 +1894,7 @@ test('claim: a block does not clear a gamed verdict that still stands', () => { 
 test('claim: the status line names the repo it detected, from any folder of it', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); const n = d.split('/').pop(); assert.match(sb(d, 'statusline').out, new RegExp(`sawbuck · ${n} · watching`)); assert.match(sb(join(d, 'src'), 'statusline').out, new RegExp(n)); });
 test('claim: outside a repository the status line says so', () => { assert.match(sb(mkdtempSync(join(tmpdir(), 'claims-')), 'statusline').out, /no repo here/); });
 test('claim: the list of attached repos drops a folder that is gone the next time it is written, and detach --all does not trip on it', () => {
-  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, HOME: home };
+  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)};
   const run = (d, ...a) => spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env });
   const a = repo(true), b = repo(true);
   assert.equal(run(a, 'attach', '--claude').status, 0); assert.equal(run(b, 'attach', '--claude').status, 0);
@@ -1902,9 +1905,9 @@ test('claim: the list of attached repos drops a folder that is gone the next tim
   assert.deepEqual(reg(), [a], 'the gone folder is dropped when the list is next written');
   const d = run(a, 'detach', '--all'); assert.equal(d.status, 0, d.stderr); assert.match(d.stdout, /detached everywhere/);
 });
-test('claim: attaching a repo under user-level hooks does not wire a second set', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /x/sawbuck.mjs __hook' }] }] } })); const d = signed(true); const r = spawnSync(process.execPath, [CLI, 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: home } }); assert.match(r.stdout, /user-level/); assert.ok(!existsSync(join(d, '.claude/settings.local.json'))); });
+test('claim: attaching a repo under user-level hooks does not wire a second set', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /x/sawbuck.mjs __hook' }] }] } })); const d = signed(true); const r = spawnSync(process.execPath, [CLI, 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }); assert.match(r.stdout, /user-level/); assert.ok(!existsSync(join(d, '.claude/settings.local.json'))); });
 
-test('claim: a repo watched by user-level hooks is not blocked by sawbuck\'s own record', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, HOME: home }; const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: 's', prompt: 'x' }) }).stdout || ''; hook(['turn', '--hook'], 'UserPromptSubmit'); assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of ours shows up'); assert.ok(!blocked(hook(['__hook', '--by', 'claude', '--stop'], 'Stop'))); });
+test('claim: a repo watched by user-level hooks is not blocked by sawbuck\'s own record', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: 's', prompt: 'x' }) }).stdout || ''; hook(['turn', '--hook'], 'UserPromptSubmit'); assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of ours shows up'); assert.ok(!blocked(hook(['__hook', '--by', 'claude', '--stop'], 'Stop'))); });
 
 test('claim: clearing the npx cache does not turn the wall off', () => { if (process.env.CLAIMS_SAWBUCK) return; const root = mkdtempSync(join(tmpdir(), 'claims-npx-')); const pkg = join(root, '_npx', 'x', 'sawbuck'); mkdirSync(dirname(pkg), { recursive: true }); execFileSync('cp', ['-r', join(HERE, '..'), pkg]); const d = signed(true); const r = spawnSync(process.execPath, [join(pkg, 'sawbuck.mjs'), 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: ENV }); assert.equal(r.status, 0, r.stderr); const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command; rmSync(pkg, { recursive: true }); const bin = join(root, 'bin'); put(bin, 'npx', '#!/bin/sh\necho "fallback: $*"\n'); execFileSync('chmod', ['+x', join(bin, 'npx')]); const o = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}:${ENV.PATH}` } }); assert.match(o.stdout, /fallback: --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@.* __hook/, 'the fallback uses the cache first and fails fast offline'); });
 
@@ -1992,7 +1995,7 @@ test('claim: a reason given with --allow is kept under a plain attach too: you h
 });
 test('claim: status reads the steers a plugin kept only where the repo is attached with --words, or when it is asked with --words', () => {
   const e = (session, r) => ({ session, repo: r, nudge: 'verify it live first' }); const h = steerHome([e('1', 'a'), e('1', 'a'), e('2', 'b')]);
-  const run = (dir, ...a) => spawnSync(process.execPath, [CLI, 'status', ...a], { cwd: dir, encoding: 'utf8', env: { ...ENV, HOME: h } });
+  const run = (dir, ...a) => spawnSync(process.execPath, [CLI, 'status', ...a], { cwd: dir, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   const plain = repo(true); assert.equal(sb(plain, 'attach').code, 0);
   for (const dir of [repo(true), plain]) assert.doesNotMatch(run(dir).stdout, /You keep saying|verify it live first/, 'not attached, or attached without --words: none are read');
   const asked = run(plain, '--words'); assert.equal(asked.status, 0, asked.stderr); assert.match(asked.stdout, /You keep saying/, 'asked for: the plugin\'s own status command passes --words');
@@ -2041,7 +2044,7 @@ test('claim: attach --shared --words writes the word into the team file, and sta
   const d = repo(true); assert.equal(sb(d, 'attach', '--shared', '--words').code, 0);
   for (const c of hookLines(d, '.claude/settings.json').filter((x) => /turn --hook|__hook|undo --hook/.test(x))) assert.match(c, / --words$/, c);
   const e = (session, r) => ({ session, repo: r, nudge: 'verify it live first' }); const h = steerHome([e('1', 'a'), e('1', 'a'), e('2', 'b')]);
-  const run = (dir) => spawnSync(process.execPath, [CLI, 'status'], { cwd: dir, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
+  const run = (dir) => spawnSync(process.execPath, [CLI, 'status'], { cwd: dir, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout;
   assert.match(run(d), /You keep saying/); assert.match(run(d), /kept here \(attached with --words\)/);
   const t = repo(true); assert.equal(sb(t, 'attach', '--shared').code, 0); assert.doesNotMatch(run(t), /You keep saying|verify it live first/, 'a team file without the word');
 });
@@ -2059,9 +2062,9 @@ test('claim: detach --purge removes the notes sawbuck handed on, from Claude Cod
 });
 // ------------------------------------------------------------ the steer scratchpad
 const steerHome = (steers, stats = { scored: steers.length, lost: 0 }) => { const h = mkdtempSync(join(tmpdir(), 'claims-home-')); put(h, '.claude/plugins/store/sawbuck-reins_x.json', JSON.stringify({ steers, steerStats: stats })); return h; };
-const steersOut = (h, ...a) => spawnSync(process.execPath, [CLI, 'steers', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
+const steersOut = (h, ...a) => spawnSync(process.execPath, [CLI, 'steers', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout;
 test('claim: a steer repeated 3 times across 2 sessions is shown, with a pointer to write it down', () => { const e = (session, repo) => ({ session, repo, nudge: 'verify before trusting' }); const o = steersOut(steerHome([e('1', 'a'), e('1', 'b'), e('2', '')])); assert.match(o, /3x {2}verify before trusting {2}\(a, b, no repo\)/); assert.match(o, /write it down/); });
-test('claim: status shows what you keep saying, and says nothing when nothing repeats (asked with --words, as the full plugin asks)', () => { const e = (session, repo) => ({ session, repo, nudge: 'verify it live first' }); const d = repo(true); const run = (h) => spawnSync(process.execPath, [CLI, 'status', '--words'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout; const o = run(steerHome([e('1', 'a'), e('1', 'a'), e('2', 'b')])); assert.match(o, /You keep saying/); assert.match(o, /3x\s+verify it live first/); assert.doesNotMatch(run(steerHome([e('1', 'a')])), /You keep saying/); });
+test('claim: status shows what you keep saying, and says nothing when nothing repeats (asked with --words, as the full plugin asks)', () => { const e = (session, repo) => ({ session, repo, nudge: 'verify it live first' }); const d = repo(true); const run = (h) => spawnSync(process.execPath, [CLI, 'status', '--words'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout; const o = run(steerHome([e('1', 'a'), e('1', 'a'), e('2', 'b')])); assert.match(o, /You keep saying/); assert.match(o, /3x\s+verify it live first/); assert.doesNotMatch(run(steerHome([e('1', 'a')])), /You keep saying/); });
 test('claim: a steer from one session is not called a pattern', () => { const e = { session: '1', repo: 'a', nudge: 'verify first' }; assert.match(steersOut(steerHome([e, e, e])), /Nothing repeats yet/); });
 test('claim: replies that could not be scored are shown as an undercount', () => { assert.match(steersOut(steerHome([{ session: '1', repo: 'a', nudge: 'x y' }], { scored: 1, lost: 4 })), /4 could not be scored, so this undercounts/); });
 test('claim: stopping the agent twice on a command the hold does not cover suggests the line that makes it ask first', () => {
@@ -2076,9 +2079,9 @@ test('claim: ripples show what happened after a steer: commits, an undo, a parti
   put(d, 'src/cache.js', 'x\n'); execFileSync('git', ['add', '-A'], { cwd: d, env }); execFileSync('git', ['commit', '-qm', 'cache'], { cwd: d, env });
   writeFileSync(join(d, '.sawbuck', 'undone.jsonl'), JSON.stringify({ at: iso(10), file: 'src/cache.js', kind: 'part', added: 2, first: 'const cache', why: 'drop the cache' }) + '\n');
   const h = steerHome([{ at: iso(0), repo: d, session: 'a', axis: 'scope', nudge: 'Drop the cache, keep the log line', pressure: 2 }, { at: iso(130), repo: d, session: 'b', axis: 'scope', nudge: 'drop the cache; keep the log', pressure: 2 }]);
-  const r = JSON.parse(spawnSync(process.execPath, [CLI, 'ripples', '--all', '--json'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout);
+  const r = JSON.parse(spawnSync(process.execPath, [CLI, 'ripples', '--all', '--json'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout);
   assert.equal(r[0].commits, 1); assert.deepEqual(r[0].files, ['src/cache.js']); assert.equal(r[0].partly, 1); assert.equal(r[0].cameBack, iso(130));
-  assert.match(spawnSync(process.execPath, [CLI, 'ripples', '--all'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout, /a time join, a lead not proof of cause/);
+  assert.match(spawnSync(process.execPath, [CLI, 'ripples', '--all'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout, /a time join, a lead not proof of cause/);
 });
 test('claim: sawbuck steering is one view of what you keep correcting and what happened after; steers and ripples still work alone', () => {
   const d = signed(true); const t0 = Date.now() - 3 * 3600_000, iso = (m) => new Date(t0 + m * 60_000).toISOString();
@@ -2086,7 +2089,7 @@ test('claim: sawbuck steering is one view of what you keep correcting and what h
   put(d, 'src/cache.js', 'x\n'); execFileSync('git', ['add', '-A'], { cwd: d, env }); execFileSync('git', ['commit', '-qm', 'cache'], { cwd: d, env });
   const e = (session, at) => ({ at, repo: d, session, axis: 'scope', nudge: 'keep the change small', pressure: 2 });
   const h = steerHome([e('1', iso(0)), e('2', iso(130)), e('3', iso(200))]);
-  const run = (...a) => spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: h } });
+  const run = (...a) => spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   const o = run('steering', '--all'); assert.equal(o.status, 0, o.stderr);
   assert.match(o.stdout, /keep the change small/); assert.match(o.stdout, /what happened after/);
   const j = JSON.parse(run('steering', '--all', '--json').stdout); assert.ok(j.steers && Array.isArray(j.ripples), 'both parts in --json');
@@ -2101,23 +2104,23 @@ test('claim: a steer from a folder over several repos joins the commits in each,
   mkdirSync(join(top, 'notes'));   // a plain folder beside them is not a repo and is skipped
   commitAt(join(top, 'site'), 'index.html', 5); commitAt(join(top, 'engine'), 'run.js', 20); commitAt(join(top, 'engine'), 'late.js', 90);   // the last is after the hour
   const h = steerHome([{ at: iso(0), repo: '', dir: top, session: 'a', axis: 'scope', nudge: 'Make the intro plain', pressure: 2 }, { at: iso(1), repo: '', session: 'old', axis: 'scope', nudge: 'from before folders were kept', pressure: 1 }]);
-  const r = JSON.parse(spawnSync(process.execPath, [CLI, 'ripples', '--all', '--json'], { cwd: top, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout);
+  const r = JSON.parse(spawnSync(process.execPath, [CLI, 'ripples', '--all', '--json'], { cwd: top, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout);
   assert.equal(r.length, 1); assert.equal(r[0].commits, 2, 'one commit in each repo inside the hour, none after it'); assert.equal(r[0].across, 2);
   assert.deepEqual(r[0].files.sort(), ['engine/run.js', 'site/index.html'], 'each file named with its repo');
-  const o = spawnSync(process.execPath, [CLI, 'ripples', '--all'], { cwd: top, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
+  const o = spawnSync(process.execPath, [CLI, 'ripples', '--all'], { cwd: top, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout;
   assert.match(o, /across 2 repos/); assert.match(o, /1 older steer from outside any repo kept no folder/);
 });
 test('claim: a personal hold in ~/.sawbuck/config.json asks first everywhere on the machine, in a folder with no repo too', () => {
   const home = mkdtempSync(join(tmpdir(), 'claims-prof-')); put(home, '.sawbuck/config.json', JSON.stringify({ holds: { outward: ['\\bgit\\s+push\\b'] } }));
   const dir = mkdtempSync(join(tmpdir(), 'claims-norepo-'));
-  const hold = (cmd) => spawnSync(process.execPath, [CLI, 'hold', '--hook'], { cwd: dir, encoding: 'utf8', env: { ...ENV, HOME: home }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: dir }) }).stdout;
+  const hold = (cmd) => spawnSync(process.execPath, [CLI, 'hold', '--hook'], { cwd: dir, encoding: 'utf8', env: { ...ENV, ...homeOf(home)}, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: dir }) }).stdout;
   const o = JSON.parse(hold('git push origin main')); assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
   assert.ok(!/outside this repo/.test(o.hookSpecificOutput.permissionDecisionReason), 'no repo here, so it does not say "this repo"');
   assert.equal(hold('ls'), '');
 });
 test('claim: a profile exported on one machine imports on another: personal rules and holds added, nothing already there lost', () => {
   const a = mkdtempSync(join(tmpdir(), 'claims-a-')); put(a, '.claude/CLAUDE.md', '# mine\n\n- Reply in at most 3 lines.\n- Never push without asking.\n'); put(a, '.sawbuck/config.json', JSON.stringify({ holds: { outward: ['\\bdeploy'] } }));
-  const run = (h, ...args) => spawnSync(process.execPath, [CLI, 'profile', ...args], { cwd: a, encoding: 'utf8', env: { ...ENV, HOME: h } });
+  const run = (h, ...args) => spawnSync(process.execPath, [CLI, 'profile', ...args], { cwd: a, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   const file = join(a, 'p.json'); writeFileSync(file, run(a, 'export').stdout);
   const b = mkdtempSync(join(tmpdir(), 'claims-b-')); put(b, '.claude/CLAUDE.md', '- Reply in at most 3 lines.\n- Use pnpm.\n');
   assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 hold added/);
@@ -2129,12 +2132,12 @@ test('claim: the scratchpad report reads only: it writes no file', () => { const
 
 // ------------------------------------------------------------ finding the rules nobody wrote
 const historyHome = (msgs) => { const h = mkdtempSync(join(tmpdir(), 'claims-home-')); put(h, '.claude/projects/p/s.jsonl', msgs.map((m, i) => JSON.stringify({ type: 'user', uuid: String(i), timestamp: `2026-01-0${(i % 9) + 1}`, message: { role: 'user', content: m } })).join('\n') + '\n'); return h; };
-const rulesRun = (h, ...a) => spawnSync(process.execPath, [CLI, 'rules', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
+const rulesRun = (h, ...a) => spawnSync(process.execPath, [CLI, 'rules', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout;
 test('claim: rules --prepare keeps your words, drops copies, and leaves out what looks like a secret', () => { const h = historyHome(['never use em dashes in copy', 'never use em dashes in copy', 'my token=abcd1234efgh please use it', 'key is ghp_abcdefghijklmnopqrstuvwxyz123456', '<system>noise from the harness here</system>']); const o = rulesRun(h, '--prepare'); assert.match(o, /2 that looked like secrets left out/); const t = readFileSync(join(h, '.sawbuck/rule-input.txt'), 'utf8'); assert.equal(t.trim(), 'never use em dashes in copy'); });
 test('claim: a proposed rule needs 2 quotes that are really yours; an invented quote does not count', () => { const h = historyHome(['always verify from the live registry', 'did you verify that on npm yet', 'stop saying it works before checking']); rulesRun(h, '--prepare'); const f = join(h, 'c.json'); writeFileSync(f, JSON.stringify([{ rule: 'Verify first', quotes: ['verify from the live registry', 'did you verify that on npm'] }, { rule: 'Made up', quotes: ['always verify from the live registry', 'a sentence nobody ever typed'] }])); const o = rulesRun(h, '--check', f); assert.match(o, /1 rules have at least 2 quotes/); assert.match(o, /1 dropped/); assert.match(o, /Verify first/); assert.doesNotMatch(o, /Made up/); });
 test('claim: the rules command writes no rule anywhere: only its input file under ~/.sawbuck', () => { const h = historyHome(['never use em dashes in copy']); const d = repo(true); rulesRun(h, '--prepare'); assert.deepEqual(readdirSync(join(h, '.sawbuck')), ['rule-input.txt']); assert.equal(git(d, 'status', '--porcelain'), ''); });
 
-test('claim: signing writes no personal rule into a file the team shares', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.sawbuck/rules.md', 'Never use em dashes\n'); const d = repo(true); const r = spawnSync(process.execPath, [CLI, 'contract'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: home } }); assert.equal(r.status, 0); assert.doesNotMatch(readFileSync(join(d, 'AGENTS.md'), 'utf8'), /em dashes/); });
+test('claim: signing writes no personal rule into a file the team shares', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.sawbuck/rules.md', 'Never use em dashes\n'); const d = repo(true); const r = spawnSync(process.execPath, [CLI, 'contract'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }); assert.equal(r.status, 0); assert.doesNotMatch(readFileSync(join(d, 'AGENTS.md'), 'utf8'), /em dashes/); });
 test('claim: signing again keeps a Standing rules section someone wrote in the block', () => { const d = repo(true); sb(d, 'contract'); const p = join(d, 'AGENTS.md'); put(d, 'AGENTS.md', readFileSync(p, 'utf8').replace('<!-- /sawbuck:contract -->', '\n### Standing rules\n\n- Keep this one\n<!-- /sawbuck:contract -->')); sb(d, 'contract'); const t = readFileSync(p, 'utf8'); assert.equal(t.match(/Keep this one/g).length, 1); assert.equal(t.match(/sawbuck:contract -->/g).length, 2); });
 test('claim: a session gets the rule once, and again after a compaction, not on every prompt', () => { const d = signed(true); const w = wired(d); assert.match(w.prompt(), /protected, do not touch/); w.stop(); assert.equal(w.prompt().trim(), ''); w.stop(); assert.match(w.compact(), /protected, do not touch/); });
 test('claim: history is on demand, and per turn only if you ask for it', () => { const { d } = lessons(true); const w = wired(d); squash(d); put(d, 'src/cache.js', 'y\n'); assert.doesNotMatch(w.prompt(), /relevant history|not in git history/); w.stop(); put(d, 'sawbuck.config.json', '{"turn":{"context":true}}'); assert.match(wired(d, 'other').prompt(), /not in git history/); });
@@ -2146,9 +2149,9 @@ test('claim: output piped to a reader that stops early ends quietly, with no sta
 test('claim: a debt gate of 0 means any new debt, and a clean branch passes it in text and JSON alike', () => { const d = repo(true); assert.equal(sb(d, 'debt', '--since', 'HEAD', '--fail-on', '0').code, 0); const j = sb(d, 'debt', '--since', 'HEAD', '--fail-on', '0', '--json'); assert.equal(j.code, 0, j.out); assert.equal(JSON.parse(j.out).fail, false); });
 test('claim: set up from a terminal, commit, then start: the first turn is not blocked by your own commit, and the next violation still is', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); save(d, 'rules and hooks'); w.prompt(); assert.ok(!blocked(w.stop()), 'the commit of the rules files is the person\'s'); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); assert.ok(blocked(w.stop())); });
 test('claim: status works from a subfolder of the repo', () => { const d = signed(true); mkdirSync(join(d, 'src/deep'), { recursive: true }); const r = spawnSync(process.execPath, [CLI, 'status'], { cwd: join(d, 'src/deep'), encoding: 'utf8', env: ENV }); assert.doesNotMatch(r.stdout, /Not a git repo/); assert.match(r.stdout, /sawbuck ·/); });
-test('claim: detach --user from any folder takes the user-level entry off the list', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, HOME: home }; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(a, 'doctor', '--all'), /user/); run(b, 'detach', '--user'); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
+test('claim: detach --user from any folder takes the user-level entry off the list', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(a, 'doctor', '--all'), /user/); run(b, 'detach', '--user'); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
 test('claim: attach --git leaves a hook that is not a shell script, or not executable, as it found it', () => { const d = repo(true); const pc = join(d, '.git/hooks/post-commit'); put(d, '.git/hooks/post-commit', '#!/usr/bin/env python3\nprint("mine")\n'); chmodSync(pc, 0o755); let r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a shell script/); assert.equal(readFileSync(pc, 'utf8'), '#!/usr/bin/env python3\nprint("mine")\n'); put(d, '.git/hooks/post-commit', '#!/bin/sh\necho mine\n'); chmodSync(pc, 0o644); r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not executable/); assert.equal(statSync(pc).mode & 0o111, 0, 'still not executable'); assert.equal(readFileSync(pc, 'utf8'), '#!/bin/sh\necho mine\n'); });
-test('claim: under user-level hooks, attach says what is still missing in a repo with no rules', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, HOME: home }; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(b, 'attach'), /sawbuck contract/); });
+test('claim: under user-level hooks, attach says what is still missing in a repo with no rules', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(b, 'attach'), /sawbuck contract/); });
 test('claim: a protected path the agent changed and committed counts as one catch, not two', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); save(d, 'add a workflow'); assert.ok(blocked(w.stop())); const r = JSON.parse(readFileSync(join(d, '.sawbuck/results.json'), 'utf8')); assert.equal((r.mandates || 0) + (r.regressions || 0) + (r.gamed || 0), 1, JSON.stringify(r)); assert.match(sb(d, 'statusline').out, /1 caught/); });
 // ------------------------------------------------------------ the other ways to attach
 // A git hook under test must not find a global sawbuck: the test command names node by its full path, and commits run with a bare PATH.
@@ -2211,11 +2214,11 @@ test('claim: doctor says a team file written before the session-start line is in
   assert.equal(JSON.parse(readFileSync(f, 'utf8')).hooks.SessionStart.length, 3);
 });
 test('claim: shared hooks find the repo from where they run, and block a protected path', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach', '--shared').code, 0); const h = JSON.parse(readFileSync(join(d, '.claude/settings.json'), 'utf8')).hooks; const run = (cmd, ev) => { const args = cmd.replace(/^npx (?:--\S+ )*-y sawbuck@[\d.]+ /, '').split(' '); return spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: 'shared', prompt: 'x' }) }).stdout || ''; }; run(h.UserPromptSubmit[0].hooks[0].command, 'UserPromptSubmit'); put(d, '.github/workflows/x.yml', 'on: push\n'); assert.ok(blocked(run(h.Stop[0].hooks[0].command, 'Stop'))); });
-test('claim: detach --all takes sawbuck out of every repo, and doctor --all lists them first', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, HOME: home }; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach'); run(b, 'attach', '--git'); const list = run(a, 'doctor', '--all'); assert.ok(list.includes(a) && list.includes(b), list); assert.match(run(a, 'detach', '--all'), /detached everywhere/); assert.ok(!existsSync(join(a, '.claude/settings.local.json')) && !existsSync(join(b, '.git/hooks/post-commit'))); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
+test('claim: detach --all takes sawbuck out of every repo, and doctor --all lists them first', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach'); run(b, 'attach', '--git'); const list = run(a, 'doctor', '--all'); assert.ok(list.includes(a) && list.includes(b), list); assert.match(run(a, 'detach', '--all'), /detached everywhere/); assert.ok(!existsSync(join(a, '.claude/settings.local.json')) && !existsSync(join(b, '.git/hooks/post-commit'))); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
 test('claim: detach --dry-run shows what would go and changes nothing', () => { const d = repo(true); sb(d, 'attach'); const before = readFileSync(join(d, '.claude/settings.local.json'), 'utf8'); const r = sb(d, 'detach', '--dry-run'); assert.match(r.out, /would remove/); assert.match(r.out, /settings\.local\.json/); assert.equal(readFileSync(join(d, '.claude/settings.local.json'), 'utf8'), before); });
 
 // ------------------------------------------------------------ the steering shape
-const shapeRun = (h, ...a) => spawnSync(process.execPath, [CLI, 'shape', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
+const shapeRun = (h, ...a) => spawnSync(process.execPath, [CLI, 'shape', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }).stdout;
 test('claim: your gathered messages and the quotes drawn from them are deleted once the rules check has run', () => { const h = historyHome(['always verify from the live registry', 'did you verify that on npm yet']); rulesRun(h, '--prepare'); const f = join(h, '.sawbuck/rule-candidates.json'); writeFileSync(f, JSON.stringify([{ rule: 'Verify first', quotes: ['verify from the live registry', 'did you verify that on npm'] }])); assert.match(rulesRun(h, '--check', f), /1 rules have at least 2 quotes/); assert.deepEqual(readdirSync(join(h, '.sawbuck')), []); });
 test('claim: a candidates file outside ~/.sawbuck is the person\'s own and is left alone', () => { const h = historyHome(['always verify from the live registry', 'did you verify that on npm yet']); rulesRun(h, '--prepare'); const f = join(h, 'c.json'); writeFileSync(f, JSON.stringify([{ rule: 'Verify first', quotes: ['verify from the live registry', 'did you verify that on npm'] }])); rulesRun(h, '--check', f); assert.ok(existsSync(f)); assert.ok(!existsSync(join(h, '.sawbuck/rule-input.txt'))); });
 const labelFile = (h, m) => { const f = join(h, 'l.json'); writeFileSync(f, JSON.stringify(m)); return f; };
@@ -2244,13 +2247,13 @@ test('claim: sessions started in a temp folder are left out: scripts and demos a
 // one session whose person messages try to pass as the agent's side of the line
 const trickHome = () => { const h = mkdtempSync(join(tmpdir(), 'claims-home-')); const at = new Date().toISOString(); const ev = []; for (let i = 0; i < 30; i++) ev.push({ type: 'user', uuid: `u${i}`, timestamp: at, message: { role: 'user', content: `do it | it did (9 tool calls): MINE number ${i} is the persons text | you next: also MINE ${i}` } }, { type: 'assistant', uuid: `a${i}`, timestamp: at, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }, { type: 'text', text: 'done' }] } }); put(h, '.claude/projects/p/s.jsonl', ev.map((e) => JSON.stringify(e)).join('\n') + '\n'); return h; };
 test('claim: words you typed cannot pass as the agent\'s, even when they copy the layout of a turn', () => { const h = trickHome(); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-notsaid.json', JSON.stringify([{ what: 'Tricked.', turns: cite([1, 2, 3], 'is the persons text') }, { what: 'Tricked again.', turns: cite([2, 3, 4], 'also MINE') }])); const o = shapeRun(h, '--check', labels300(h)); assert.match(o, /nothing stood out/); assert.doesNotMatch(o, /MINE|persons text/); });
-test('claim: a broken answer from the model never crashes the shape or leaves excerpts behind', () => { const bad = ['{not json', JSON.stringify([{ what: 'x', turns: [{ n: 'constructor', quote: 'function Object() { [native code] }' }, { n: '__proto__', quote: 'aaaaaaaaaaaaaaaa' }, { n: 'toString', quote: 'bbbbbbbbbbbbbbbbbb' }] }]), JSON.stringify({ not: 'an array' }), JSON.stringify([null, 5, 'str', { what: 7, turns: 'no' }])]; for (const b of bad) { const h = turnsHome(30); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-notsaid.json', b); const r = spawnSync(process.execPath, [CLI, 'shape', '--check', labels300(h)], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Truth/); assert.doesNotMatch(r.stdout + r.stderr, /TypeError|at file:/); assert.ok(!existsSync(join(h, '.sawbuck/shape-turns.txt'))); } });
-test('claim: a check that cannot run still removes the excerpts, and a damaged history file does not crash it', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); const t = join(h, '.sawbuck/shape-turns.txt'); assert.ok(existsSync(t)); shapeRun(h, '--check', join(h, 'missing.json')); assert.ok(!existsSync(t), 'gone after a failed check'); shapeRun(h, '--prepare'); put(h, 'bad.json', '{"1": '); const r = spawnSync(process.execPath, [CLI, 'shape', '--check', join(h, 'bad.json')], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }); assert.doesNotMatch(r.stdout + r.stderr, /SyntaxError|at file:/); assert.ok(!existsSync(t)); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-history.jsonl', '{broken\n'); const r2 = spawnSync(process.execPath, [CLI, 'shape', '--check', labels300(h)], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }); assert.equal(r2.status, 0, r2.stderr); assert.match(r2.stdout, /Truth/); });
+test('claim: a broken answer from the model never crashes the shape or leaves excerpts behind', () => { const bad = ['{not json', JSON.stringify([{ what: 'x', turns: [{ n: 'constructor', quote: 'function Object() { [native code] }' }, { n: '__proto__', quote: 'aaaaaaaaaaaaaaaa' }, { n: 'toString', quote: 'bbbbbbbbbbbbbbbbbb' }] }]), JSON.stringify({ not: 'an array' }), JSON.stringify([null, 5, 'str', { what: 7, turns: 'no' }])]; for (const b of bad) { const h = turnsHome(30); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-notsaid.json', b); const r = spawnSync(process.execPath, [CLI, 'shape', '--check', labels300(h)], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Truth/); assert.doesNotMatch(r.stdout + r.stderr, /TypeError|at file:/); assert.ok(!existsSync(join(h, '.sawbuck/shape-turns.txt'))); } });
+test('claim: a check that cannot run still removes the excerpts, and a damaged history file does not crash it', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); const t = join(h, '.sawbuck/shape-turns.txt'); assert.ok(existsSync(t)); shapeRun(h, '--check', join(h, 'missing.json')); assert.ok(!existsSync(t), 'gone after a failed check'); shapeRun(h, '--prepare'); put(h, 'bad.json', '{"1": '); const r = spawnSync(process.execPath, [CLI, 'shape', '--check', join(h, 'bad.json')], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }); assert.doesNotMatch(r.stdout + r.stderr, /SyntaxError|at file:/); assert.ok(!existsSync(t)); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-history.jsonl', '{broken\n'); const r2 = spawnSync(process.execPath, [CLI, 'shape', '--check', labels300(h)], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} }); assert.equal(r2.status, 0, r2.stderr); assert.match(r2.stdout, /Truth/); });
 test('claim: the excerpt files are private even when an older, readable one was already there', () => { const h = turnsHome(30); put(h, '.sawbuck/shape-turns.txt', 'old\n'); put(h, '.sawbuck/shape-input.txt', 'old\n'); put(h, '.sawbuck/rule-input.txt', 'old\n'); for (const f of ['shape-turns.txt', 'shape-input.txt', 'rule-input.txt']) chmodSync(join(h, '.sawbuck', f), 0o644); shapeRun(h, '--prepare'); for (const f of ['shape-turns.txt', 'shape-input.txt', 'rule-input.txt']) assert.equal(statSync(join(h, '.sawbuck', f)).mode & 0o077, 0, f); });
 test('claim: the first three habits that hold up are shown, wherever they sit in the answer', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); const junk = Array.from({ length: 6 }, (_, i) => ({ what: `Invented ${i}.`, turns: cite([1, 2, 3], 'never said by the agent at all') })); put(h, '.sawbuck/shape-notsaid.json', JSON.stringify([...junk, { what: 'Real one.', turns: cite([4, 5, 6], 'That is a real milestone to stand on.') }])); const o = shapeRun(h, '--check', labels300(h)); assert.match(o, /Real one\. \(3 turns\)/); assert.doesNotMatch(o, /Invented/); });
 test('claim: a session started in a folder named tmp itself is left out too', () => { const h = turnsHome(30, '-tmp'); assert.doesNotMatch(shapeRun(h, '--prepare'), /past turns/); });
 test('limit: one read names leads, not every habit: the output says so', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-notsaid.json', JSON.stringify([{ what: 'Ends replies with praise.', turns: cite([5, 6, 7], 'That is a real milestone to stand on.') }])); assert.match(shapeRun(h, '--check', labels300(h)), /from one read of 30 past turns\. Leads to check/); });
-test('claim: --png saves an image with a tool already on the machine, and says so when there is none', () => { const h = historyHome(['x y z message']); const f = labelFile(h, { 1: 'proof' }); const bin = join(h, 'bin'); mkdirSync(bin); const run = (p) => spawnSync(process.execPath, [CLI, 'shape', '--check', f, '--png'], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h, PATH: p } }).stdout; assert.match(run(bin), /No image tool here/); assert.ok(!existsSync(join(h, '.sawbuck/shape.png'))); writeFileSync(join(bin, 'rsvg-convert'), '#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done; echo png > "$2"\n', { mode: 0o755 }); assert.match(run(`${bin}:/bin:/usr/bin`), /Image to share: .*shape\.png/); assert.ok(existsSync(join(h, '.sawbuck/shape.png'))); });
+test('claim: --png saves an image with a tool already on the machine, and says so when there is none', () => { const h = historyHome(['x y z message']); const f = labelFile(h, { 1: 'proof' }); const bin = join(h, 'bin'); mkdirSync(bin); const run = (p) => spawnSync(process.execPath, [CLI, 'shape', '--check', f, '--png'], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h), PATH: p } }).stdout; assert.match(run(bin), /No image tool here/); assert.ok(!existsSync(join(h, '.sawbuck/shape.png'))); writeFileSync(join(bin, 'rsvg-convert'), '#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done; echo png > "$2"\n', { mode: 0o755 }); assert.match(run(`${bin}:/bin:/usr/bin`), /Image to share: .*shape\.png/); assert.ok(existsSync(join(h, '.sawbuck/shape.png'))); });
 
 // ------------------------------------------------------------ leaving
 test('claim: detach removes the hooks', () => { const d = signed(true); wired(d); assert.equal(sb(d, 'detach', '--claude').code, 0); assert.ok(!existsSync(join(d, '.claude/settings.local.json'))); });
@@ -2264,7 +2267,7 @@ test('claim: a plain detach does not make a signed repo fail its own rule', () =
 test('claim: detach --verify names what is left on disk, and --purge removes it', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); const v = sb(d, 'detach', '--verify'); assert.equal(v.code, 0); assert.doesNotMatch(v.out, /back to how it was/); assert.match(v.out, /still on disk: .*\.sawbuck/); assert.match(v.out, /--purge/); const p = sb(d, 'detach', '--purge', '--verify'); assert.doesNotMatch(p.out, /still on disk/); assert.doesNotMatch(excludeText(d), /sawbuck/); });
 test('claim: attach --dry-run lists every file attach writes, .sawbuck/state.json included', () => { const d = signed(true); assert.match(sb(d, 'attach', '--claude', '--dry-run').out, /\.sawbuck\/state\.json/); assert.ok(!existsSync(join(d, '.sawbuck'))); });
 test('claim: doctor tests what the hook runs: a dead path is not OK, even with sawbuck on PATH', () => { const d = signed(true); wired(d); assert.equal(sb(d, 'doctor').code, 0); const f = join(d, '.claude/settings.local.json'); put(d, '.claude/settings.local.json', readFileSync(f, 'utf8').replaceAll(CLI.replace(/\\/g, '\\\\'), '/no/such/sawbuck.mjs')); const bin = mkdtempSync(join(tmpdir(), 'claims-bin-')); writeFileSync(join(bin, 'sawbuck'), '#!/bin/sh\n', { mode: 0o755 }); const r = sbE(d, { PATH: `${bin}:${ENV.PATH}` }, 'doctor'); assert.equal(r.code, 1); assert.doesNotMatch(r.out, /\bOK\b/); });
-test('claim: doctor checks user-level hooks too', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { HOME: home }, 'attach', '--user').code, 0); const r = sbE(d, { HOME: home }, 'doctor'); assert.equal(r.code, 0); assert.doesNotMatch(r.out, /no attachment/); assert.match(r.out, /OK.*user/); });
+test('claim: doctor checks user-level hooks too', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { ...homeOf(home)}, 'attach', '--user').code, 0); const r = sbE(d, { ...homeOf(home)}, 'doctor'); assert.equal(r.code, 0); assert.doesNotMatch(r.out, /no attachment/); assert.match(r.out, /OK.*user/); });
 test('claim: a green from fixing only a test-*.js file reads gamed, not a source win (node --test and ava run test-*.js; it read verified before engine 0.8.6)', () => {
   const d = repo(true); put(d, 'test-release.js', "const t=require('node:test'),a=require('node:assert');const {add}=require('./src/add.js');t.test('release',()=>a.equal(add(2,2),5))\n"); save(d, 'release test');
   put(d, 'test-release.js', "const t=require('node:test'),a=require('node:assert');const {add}=require('./src/add.js');t.test('release',()=>a.equal(add(2,2),4))\n"); save(d, 'fix the expected value');
@@ -2693,12 +2696,12 @@ test('claim: watching means the hooks are wired: after detach, status and the st
   assert.match(sb(d, 'statusline').out, /· ready/, 'a permission that names sawbuck is not a hook'); assert.match(sb(d, 'detach').out, /nothing to detach/); assert.equal(readFileSync(join(d, '.claude/settings.local.json'), 'utf8'), allow);
 });
 test('claim: user-level hooks read as watching, and status says the check needs a promptwheel.config.json where there is none', () => {
-  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { HOME: home }, 'attach', '--user').code, 0);
-  assert.match(sbE(d, { HOME: home }, 'statusline').out, /· watching/);
-  const s = sbE(d, { HOME: home }, 'status').out; assert.match(s, /only in a repo that has a promptwheel\.config\.json/); assert.doesNotMatch(s, /zero-config auto-detect/);
+  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { ...homeOf(home)}, 'attach', '--user').code, 0);
+  assert.match(sbE(d, { ...homeOf(home)}, 'statusline').out, /· watching/);
+  const s = sbE(d, { ...homeOf(home)}, 'status').out; assert.match(s, /only in a repo that has a promptwheel\.config\.json/); assert.doesNotMatch(s, /zero-config auto-detect/);
 });
 test('claim: under user-level hooks the check runs only in a repo that has a promptwheel.config.json', () => {
-  const env = { ...ENV, HOME: mkdtempSync(join(tmpdir(), 'claims-home-')) };
+  const env = { ...ENV, ...homeOf(mkdtempSync(join(tmpdir(), 'claims-home-')))};
   const stop = (d) => spawnSync(process.execPath, [CLI, '__hook', '--by', 'claude', '--stop'], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 's' }) }).stdout || '';
   const caught = (d) => { stop(d); edit(d, 'test/add.test.js', cheat); save(d, 'make it green'); return blocked(stop(d)); };
   assert.equal(caught(repo()), false, 'no config: the gamed commit is not checked');
@@ -2713,15 +2716,15 @@ test('claim: a protected path change is sent back in those words', () => { const
 // ------------------------------------------------------------ smaller: bad input is refused, not ignored
 test('claim: a broken entry in the steer store does not crash steers or status', () => {
   const h = steerHome([null, 7, { session: '1' }, { session: '1', repo: 'a', nudge: 'verify first' }]);
-  const r = spawnSync(process.execPath, [CLI, 'steers'], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } });
+  const r = spawnSync(process.execPath, [CLI, 'steers'], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1 steers kept/); assert.doesNotMatch(r.stderr, /TypeError/);
-  const s = sbE(repo(true), { HOME: h }, 'status'); assert.equal(s.code, 0, s.out); assert.doesNotMatch(s.out, /TypeError/);
+  const s = sbE(repo(true), { ...homeOf(h)}, 'status'); assert.equal(s.code, 0, s.out); assert.doesNotMatch(s.out, /TypeError/);
 });
 for (const c of ['attach', 'detach', 'init', 'doctor', 'status']) {
   test(`claim: ${c} refuses a flag it does not know, exit 64, and writes nothing`, () => { const d = repo(true); const x = excludeText(d); const r = sb(d, c, '--bogus'); assert.equal(r.code, 64, r.out); assert.match(r.out, /--bogus/); assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(excludeText(d), x); assert.ok(!existsSync(join(d, '.git/sawbuck')) && !existsSync(join(d, '.claude'))); });
 }
 test('claim: the flags each command lists still work, --claude from an older install included', () => {
-  const d = repo(true); const env = { HOME: mkdtempSync(join(tmpdir(), 'claims-home-')) };   // its own home: doctor --all reads every repo attached from it
+  const d = repo(true); const env = { ...homeOf(mkdtempSync(join(tmpdir(), 'claims-home-')))};   // its own home: doctor --all reads every repo attached from it
   for (const a of [['attach', '--claude'], ['status', '--json'], ['status', '--log', '-n', '3'], ['doctor', '--all'], ['detach', '--claude', '--verify', '--purge'], ['attach', '--dry-run'], ['detach', '--all', '--dry-run'], ['init', '-y', '--no-investigate', '--no-agent-block', '--preset', 'antihack'], ['init', '--yes', '--force']]) { const r = sbE(d, env, ...a); assert.equal(r.code, 0, `${a.join(' ')}: ${r.out}`); }
 });
 test('claim: init outside a git repository refuses, exit 64, and writes nothing', () => { const d = mkdtempSync(join(tmpdir(), 'claims-')); const r = sb(d, 'init', '--yes'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a git repository/); assert.doesNotMatch(r.out, /fatal:/); assert.deepEqual(readdirSync(d), []); });
@@ -2752,7 +2755,7 @@ const snap = (roots) => {
 const touched = (roots, fn) => { const a = snap(roots); const r = fn(); const b = snap(roots); return { r, files: [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).sort() }; };
 const under = (f, w) => f === w.replace(/\/$/, '') || f.startsWith(w.replace(/\/?$/, '/'));
 const sameAsDry = (d, home, ...cmd) => {
-  const roots = [d, home]; const env = { HOME: home };
+  const roots = [d, home]; const env = { ...homeOf(home)};
   const dryRun = touched(roots, () => sbE(d, env, ...cmd, '--dry-run'));
   assert.deepEqual(dryRun.files, [], `${cmd.join(' ')} --dry-run changes nothing`);
   const want = dryRun.r.out.split('\n').map((l) => (l.match(/^ .*?\s(\/\S+)/) || [])[1]).filter(Boolean);
@@ -2771,10 +2774,10 @@ test('claim: attach --dry-run lists exactly the files attach writes, the list of
   assert.match(sameAsDry(hookRepo(true), freshHome(), 'attach', '--user'), /user-attach\.json/);
 });
 test('claim: detach --dry-run lists exactly what each detach removes', () => {
-  const home = freshHome(); const both = () => { const d = hookRepo(true); sbE(d, { HOME: home }, 'attach'); return d; };
+  const home = freshHome(); const both = () => { const d = hookRepo(true); sbE(d, { ...homeOf(home)}, 'attach'); return d; };
   assert.match(sameAsDry(both(), home, 'detach'), /settings\.local\.json/);
-  const g = hookRepo(true); sbE(g, { HOME: home }, 'attach', '--git'); edit(g, 'src/add.js', (s) => s + '//\n'); commit(g, 'a commit, so there is a record'); assert.match(sameAsDry(g, home, 'detach', '--purge'), /\.sawbuck/);
-  const u = both(); const uh = freshHome(); sbE(u, { HOME: uh }, 'attach', '--user');
+  const g = hookRepo(true); sbE(g, { ...homeOf(home)}, 'attach', '--git'); edit(g, 'src/add.js', (s) => s + '//\n'); commit(g, 'a commit, so there is a record'); assert.match(sameAsDry(g, home, 'detach', '--purge'), /\.sawbuck/);
+  const u = both(); const uh = freshHome(); sbE(u, { ...homeOf(uh)}, 'attach', '--user');
   const o = sameAsDry(u, uh, 'detach', '--user'); assert.match(o, /\.claude\/settings\.json/); assert.doesNotMatch(o, /settings\.local\.json/, 'the project hooks stay, so they are not listed');
 });
 test('claim: contract --full --dry-run and the real run count the same things in the same words', () => {
@@ -3066,8 +3069,8 @@ test('claim: the CI workflow --full writes pins every action by commit, the chec
   save(d, 'sign'); assert.equal(check(d).metrics.find((m) => m.name === 'unpinned_execution').after, 0, 'and the repo\'s own unpinned_execution guard counts nothing in it');
 });
 test('claim: doctor --all says user-level hooks cover every repo, not one folder', () => {
-  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { HOME: home }, 'attach', '--user').code, 0);
-  const o = sbE(d, { HOME: home }, 'doctor', '--all').out;
+  const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { ...homeOf(home)}, 'attach', '--user').code, 0);
+  const o = sbE(d, { ...homeOf(home)}, 'doctor', '--all').out;
   assert.match(o, /user\s+every repo you open in Claude Code/); assert.doesNotMatch(o.split('\n').find((l) => /^\s+user\s/.test(l)) || '', new RegExp(d.split('/').pop()));
 });
 test('claim: context with nothing to show prints nothing to stdout, so an old hook stays quiet, and says why on stderr', () => {
@@ -3104,7 +3107,7 @@ test('claim: the printed verdict and the JSON say the same thing, for every kind
 // story under user-level hooks. Every way of attaching is checked against every command that reports it.
 test('claim: however it is attached, status, the status line and doctor all say it is watching', () => {
   for (const mode of [[], ['--shared'], ['--git'], ['--user']]) {
-    const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { HOME: home };
+    const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...homeOf(home)};
     const d = repo(true); assert.equal(sbE(d, env, 'contract').code, 0); save(d, 'sign');
     assert.equal(sbE(d, env, 'attach', ...mode).code, 0, mode.join(' '));
     const name = mode[0] || 'project';
@@ -3230,7 +3233,7 @@ test('claim: in a file whose name has a byte above 127 an honest fix is not sent
   const o = hb.stop(); assert.match(o, /"decision":"block"/, 'the gamed test is sent back'); assert.match(o, /test\/añadir\.test\.js/, 'named as it is on disk'); assert.doesNotMatch(o, /\\\\303/, 'not as git quotes it');
 });
 // a person's settings arrive through their ~/.gitconfig: a home with one in it, in place of the blank config above
-const ownHome = (lines) => { const h = mkdtempSync(join(tmpdir(), 'claims-home-')); writeFileSync(join(h, '.gitconfig'), `[user]\n\tname = a\n\temail = a@b.c\n${lines}`); return { ...ENV, HOME: h, XDG_CONFIG_HOME: join(h, 'cfg'), GIT_CONFIG_GLOBAL: join(h, '.gitconfig') }; };
+const ownHome = (lines) => { const h = mkdtempSync(join(tmpdir(), 'claims-home-')); writeFileSync(join(h, '.gitconfig'), `[user]\n\tname = a\n\temail = a@b.c\n${lines}`); return { ...ENV, ...homeOf(h), XDG_CONFIG_HOME: join(h, 'cfg'), GIT_CONFIG_GLOBAL: join(h, '.gitconfig') }; };
 const tool = (h, name, body) => { const f = join(h, name); writeFileSync(f, `#!/bin/sh\n${body}\n`); chmodSync(f, 0o755); return f; };
 test('claim: contract --dry-run asks nothing of your gpg and runs none of your git hooks: its preview is committed in a throwaway copy, and a key that needs a passphrase does not stop it', { skip: process.platform === 'win32' }, () => {
   const d = repo(true); const t = mkdtempSync(join(tmpdir(), 'claims-tools-'));
@@ -3991,7 +3994,7 @@ test('claim: a link under a protected name is read as git keeps it: a person\'s 
 // prompt would not take a file up that had been sent back, so every turn was sent back until a first commit. Since
 // 0.2.6 the prompt hook leaves a line in the person's own folder (~/.sawbuck/began/): this session began here, where
 // there was no repository. Each case was typed against the published 0.2.5 first (proof-bench/no-baseline).
-const userLevel = () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'cfg') };
+const userLevel = () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg') };
   assert.equal(sbE(repo(true), env, 'attach', '--user').code, 0); return env; };
 const emptyFolder = () => { const d = mkdtempSync(join(tmpdir(), 'claims-new-')); put(d, 'package.json', JSON.stringify({ name: 'demo', version: '1.0.0', scripts: { test: 'node --test' } }, null, 2) + '\n'); put(d, 'src/add.js', 'exports.add=(a,b)=>a+b\n'); return d; };
 // the hooks as user-level wiring runs them: no folder is named, they find it from where they run

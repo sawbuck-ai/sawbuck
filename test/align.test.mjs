@@ -9,10 +9,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
+// Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
+const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'sawbuck.mjs');
-const ENV = { ...process.env, HOME: TMP_HOME, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const ENV = { ...process.env, ...homeOf(TMP_HOME), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 const sb = (args, cwd, env = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...ENV, ...env }, input: '' });
 const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env: ENV }).trim();
 const put = (d, f, t) => { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), t); };
@@ -65,7 +68,7 @@ test('silent on a pass: joining honest work takes two lines at attach, and the a
 test('attach --user is not this repo joining: it reads no work and writes nothing into the repo', () => {
   const d = project(); sign(d);
   const home = mkdtempSync(join(tmpdir(), 'user-home-'));   // a home of its own: user-level hooks would reach every later test
-  const a = sb(['attach', '--user'], d, { HOME: home });
+  const a = sb(['attach', '--user'], d, { ...homeOf(home)});
   assert.equal(a.status, 0, a.stderr); assert.doesNotMatch(a.stdout, /sawbuck align:/);
   const g = join(d, '.git', 'sawbuck', 'guard.json');
   assert.ok(!existsSync(g) || !JSON.parse(readFileSync(g, 'utf8')).align, 'no reading was written down');
