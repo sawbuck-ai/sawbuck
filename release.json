@@ -1,0 +1,66 @@
+{
+  "name": "sawbuck",
+  "session": "sawbuck-public",
+  "remote": "origin",
+  "branch": "master",
+  "version": "node -p \"require('./package.json').version\"",
+  "tag": "v{version}",
+  "ships": "npm pack --dry-run 2>&1 | tail -60",
+  "way_back": [
+    "npm deprecate sawbuck@{version} \"released by mistake\" (a version on npm stays; this only warns)"
+  ],
+  "moving_tag": "v1",
+  "notes": "CHANGELOG.md",
+  "github_release": {
+    "repo": "sawbuck-ai/sawbuck"
+  },
+  "again": "gh run rerun \"$(gh run list -R sawbuck-ai/sawbuck --workflow publish.yml --branch v{version} --limit 1 --json databaseId -q '.[0].databaseId')\" --failed -R sawbuck-ai/sawbuck",
+  "preflight": [
+    {
+      "what": "the tests",
+      "run": "npm test",
+      "heavy": true
+    },
+    {
+      "what": "CI passed for this commit on every system it fails on (ci.yml)",
+      "run": "test \"$(gh run list -R sawbuck-ai/sawbuck --workflow ci.yml --commit \"$(git rev-parse HEAD)\" --json conclusion -q 'map(.conclusion) | (length > 0 and all(. == \"success\"))')\" = true",
+      "real_only": true
+    },
+    {
+      "what": "npm serves the exact engine and logbook versions sawbuck pins (a pin to an unpublished version installs nothing)",
+      "run": "node -e \"const d=require('./package.json').dependencies; for (const [n,v] of Object.entries(d)) console.log(n+'@'+v)\" | while read -r p; do test \"$(npm view \"$p\" version 2>/dev/null)\" = \"${p##*@}\" || { echo \"npm does not serve $p\"; exit 1; }; done"
+    },
+    {
+      "what": "the pack check, as prepare runs it: the packed sawbuck, engine and logbook install together, then the live checks, every claim and the suite in the runner's layout on them (trommel/scripts/pack-check.sh; reads the three checkouts under ~/IdeaProjects)",
+      "run": "bash ~/IdeaProjects/trommel/scripts/pack-check.sh",
+      "heavy": true
+    }
+  ],
+  "after": [
+    {
+      "what": "the publish workflow for v{version} ended in success",
+      "stops": true,
+      "run": "c=$(gh run list -R sawbuck-ai/sawbuck --workflow publish.yml --branch v{version} --limit 1 --json conclusion -q '.[0].conclusion // \"\"'); [ \"$c\" = success ] && exit 0; [ -z \"$c\" ] && exit 75; echo \"the publish run ended: $c\"; exit 1"
+    },
+    {
+      "what": "npm serves {version}",
+      "run": "test \"$(npm view sawbuck@{version} version)\" = {version}"
+    },
+    {
+      "what": "a cold install runs it: npx from an empty cache prints {version} (npm's install metadata can lag the publish: retried)",
+      "run": "c=$(mktemp -d); v=$(cd \"$c\" && npm_config_cache=\"$c/cache\" timeout -k 5 180 npx -y sawbuck@{version} --version </dev/null 2>/dev/null | head -1); rm -rf \"$c\"; [ \"$v\" = {version} ] && exit 0; echo \"npx printed: $v\"; exit 75"
+    },
+    {
+      "what": "the live check on the published {version}: the real hooks through npx, as a stranger gets them (block, hand-off, hold, erased revert)",
+      "run": "bash ~/IdeaProjects/trommel/scripts/live-check.sh {version}"
+    }
+  ],
+  "after_minutes": 30,
+  "sawbuck": "{version}",
+  "_notes": [
+    "This path releases the npm package sawbuck (package.json's version, tag v{version}) and moves the action's tag v1 once the after-checks pass. v0 stays where it is: the last release whose root action was the debt gate (his \"v1\" of 2026-12-01). The Claude Code plugin (the sawbuck-reins marketplace, which pins sawbuck) is not released by it: its pin moves in a change of its own, after npm serves the version.",
+    "The publish workflow (.github/workflows/publish.yml) and this file come in a change of their own, reviewed by the owner: the workflows-frozen mandate.",
+    "At the move, sawbuck-public:sawbuck leaves the wave's PKGS the same day, or the wave's tag starts a second publish."
+  ],
+  "sawbuck_heavy": true
+}
