@@ -2,6 +2,16 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.2.17 (2026-12-08): the first release through the lane
+
+- **What a check cannot see when a change edits its dependencies is on the limits page.** Both sides run on one
+  install, the head's: a test tool the change swaps out can read `gamed`, and a dependency bump that breaks a test reads
+  `inconclusive`, not `fail`. Measured on 84 real commits in seven npm repos.
+- **The engine is 0.8.23.** A linked folder or a workspace moving its version is no longer read as a changed dependency
+  pin.
+- **Sawbuck now releases from GitHub through the release lane,** with npm's trusted publishing: no token on any machine,
+  and each version carries provenance.
+
 ## 0.2.16 (2026-12-05): only you turn the ask on
 
 - **An agent can no longer turn the ask on.** A rule asks only as the contract stood when the turn began, so an agent's
