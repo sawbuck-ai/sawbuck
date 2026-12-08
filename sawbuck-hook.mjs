@@ -378,17 +378,24 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   // person's change merged on the shared branch, brought in by a pull or a merge (ctxtree's wall sent the agent back for
   // three such files, and said so at every end of turn after). No allow record is read: an agent can write one with
   // check --allow. Not the working tree: a pull commits what it brings.
-  const shared = (() => { const u = git('rev-parse', '--abbrev-ref', '@{u}'); return u && u.includes('/') ? u : ''; })();
+  // The branch tracked must be a remote one (refs/remotes/): a local branch with a slash in its name is not the shared
+  // branch. And the local side must never have changed the file: the turn's start holds what the point where it parted
+  // from the remote holds, so an agent resetting to the remote over a person's unpushed commit is not a pull. A file the
+  // person had dirty when the prompt began is not spared here either (their edit is read as before).
+  const shared = (() => { const full = git('rev-parse', '--symbolic-full-name', '@{u}'); return full.startsWith('refs/remotes/') ? full : ''; })();
   const turnBegan = base && base.at ? Math.floor(Date.parse(base.at) / 1000) : 0;
+  const startSha = base && typeof base.sha === 'string' ? base.sha : '';
+  const forkPoint = shared && startSha ? git('merge-base', startSha, shared) : '';
+  const blobOf = (ref, f) => git('rev-parse', '--verify', '-q', `${ref}:${f}`) || 'deleted';
   const pulledFromShared = (f) => {
-    if (!shared || !(turnBegan > 0) || dirty.includes(f)) return false;
-    if ((git('rev-parse', '--verify', '-q', `HEAD:${f}`) || 'deleted') !== (git('rev-parse', '--verify', '-q', `${shared}:${f}`) || 'deleted')) return false;
+    if (!shared || !forkPoint || !(turnBegan > 0) || dirty.includes(f) || Object.prototype.hasOwnProperty.call(baseline, f)) return false;
+    if (blobOf(startSha, f) !== blobOf(forkPoint, f) || blobOf('HEAD', f) !== blobOf(shared, f)) return false;
     const wrote = Number(git('log', '-1', '--format=%ct', shared, '--', f));
     return wrote > 0 && wrote < turnBegan;
   };
   const approvedHere = [...new Set([...dirty.filter((f) => !untouched(f) && approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && committedApproved(f))])];
-  const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f) && !pulledFromShared(f))])];
-  const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter((f) => committedAsTheyWere(f) || pulledFromShared(f))])];
+  const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f))])];
+  const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter(committedAsTheyWere)])];
   // an approval is spent once the file is neither changed in the working tree nor committed in this turn: put back, or
   // committed and taken in by the next prompt's baseline. Spent at the first end after a commit, it left the approved
   // file to be sent back at a later end of the same turn (the 0.2.15 regressions read)
@@ -401,7 +408,13 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   // it is still the baseline: then the rules as they are now judge the turn, as with no baseline at all.
   const forAnother = !!(base && base.by === 'no-repository' && base.forPrompt && hookInput.prompt_id && String(hookInput.prompt_id) !== base.forPrompt);
   const began = base && Array.isArray(base.rules) && !forAnother ? base.rules : null;
-  const hits = changed.length ? mandateHits(repo, changed, began ? { list: began } : {}) : [];
+  // the spare for a protected file a pull brought (above): protected files only, each worked out once, and never while
+  // the turn's start is pinned to a change the wall still stands on (an agent's flagged commit, pushed, sits on the
+  // remote with a time before the next prompt: it stays the agent's)
+  const pinned = !!(st.lastViolation && st.lastViolation.sha && startSha && startSha === st.lastViolation.sha);
+  const pulledSpared = pinned || !shared ? [] : protectedAmong(repo, changed.filter((f) => committedSince.includes(f) && !dirty.includes(f)), began).filter(pulledFromShared);
+  const judged = pulledSpared.length ? changed.filter((f) => !pulledSpared.includes(f)) : changed;
+  const hits = judged.length ? mandateHits(repo, judged, began ? { list: began } : {}) : [];
   st.lastStopAt = now;   // the next prompt may take a fresh baseline only because this stop happened
   st.lastStopHead = head || null;   // and where HEAD stood: a commit between turns is the person's, not the agent's
   if (hits.length) {
@@ -410,7 +423,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // cannot adopt any of it. Only the turn's own changes: a person's file the baseline spared stays
     // spared, or the next clean turn would be blocked over work that was never the agent's.
     const files = {};
-    for (const f of protectedAmong(repo, changed, began)) files[f] = hashOf(repo, f);   // by the rules the hits were judged by
+    for (const f of protectedAmong(repo, judged, began)) files[f] = hashOf(repo, f);   // by the rules the hits were judged by
     // a flagged file the person had dirty before the prompt: keep the hash of THEIR content (the
     // baseline stored it in the object database), so the block can name the exact restore and the
     // next baseline can recognise the restored file as theirs

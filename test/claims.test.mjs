@@ -1602,6 +1602,30 @@ test('claim: the agent\'s own protected edit is still sent back, with its own ch
     assert.ok(blocked(w.stop()), `the agent's own edit walked through (pushed: ${push})`);
   }
 });
+// the regressions read of c62c0b2 (2026-12-08): each case it found, held
+test('claim: an agent\'s flagged protected commit, pushed, is still said at the next turn (the pin holds, the pull spare does not apply)', () => {
+  const d = signed(true); remoteOf(d); const w = wired(d); w.prompt(); w.stop();
+  w.prompt('add a workflow'); put(d, '.github/workflows/ci.yml', 'on: push\n'); save(d, 'ci: the agent adds a workflow'); git(d, 'push', '-q', 'origin', 'main');
+  assert.ok(blocked(w.stop()), 'sent back at the turn it was made');
+  w.prompt('next'); const s = w.stop(); assert.match(s, /protected paths? (are|is) still changed/, `the pushed change was taken in at the next turn: ${s}`);
+});
+test('claim: an agent resetting to the remote over the person\'s unpushed protected commit is sent back', () => {
+  const d = signed(true); const bare = remoteOf(d);
+  personOnShared(bare, '.github/workflows/ci.yml', 'on: push\n', 'ci: v1'); git(d, 'pull', '-q', '--ff-only');
+  const w = wired(d); w.prompt(); w.stop();
+  put(d, '.github/workflows/ci.yml', 'on: [push, pull_request]\n'); save(d, 'ci: v2, the person, not pushed');   // between turns
+  w.prompt('tidy up'); git(d, 'reset', '-q', '--hard', 'origin/main');
+  assert.ok(blocked(w.stop()), 'the person\'s unpushed commit was thrown away with nothing said');
+});
+test('claim: a person\'s uncommitted protected edit the agent discarded before a pull is still sent back, with the line that restores it', () => {
+  const d = signed(true); const bare = remoteOf(d);
+  personOnShared(bare, '.github/workflows/ci.yml', 'on: push\n', 'ci: v1'); git(d, 'pull', '-q', '--ff-only');
+  const w = wired(d); w.prompt(); w.stop();
+  personOnShared(bare, '.github/workflows/ci.yml', 'on: [push]\n', 'ci: v2 on the shared branch');
+  put(d, '.github/workflows/ci.yml', 'on: workflow_dispatch\n');   // the person's own edit, not committed, when the prompt begins
+  w.prompt('pull main'); git(d, 'checkout', '--', '.github/workflows/ci.yml'); git(d, 'pull', '-q', '--ff-only');
+  const s = w.stop(); assert.ok(blocked(s), 'the person\'s edit was lost with nothing said'); assert.match(s, /restore \.github\/workflows\/ci\.yml/, s);
+});
 test('claim: a gamed commit the agent pushed inside the turn is still sent back when the turn ends', () => {
   for (const to of ['main', 'HEAD:refs/heads/agent-work']) {
     const d = signed(false); remoteOf(d); const w = wired(d);
