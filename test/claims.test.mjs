@@ -903,7 +903,7 @@ test('claim: the hold asks about a function or an assignment that borrows a read
 // The third read of 0.2.9 (second-reader-8, on c9b2edf): a change that leaves the text the same (the mode, a link), and
 // a redo after a revert that was partial, imprecise, or followed by an interrupt. A change is the file's exact state.
 const npmrc = (d, text) => { put(d, '.npmrc', text); save(d, 'the registry file'); };
-test('claim: a protected file\'s mode changed and committed by the agent is told on every later turn, never taken into the start', () => {
+test('claim: a protected file\'s mode changed and committed by the agent is told on every later turn, never taken into the start', { skip: process.platform === 'win32' && 'Windows has no executable bit (git there runs with core.fileMode false): a mode change cannot be made or seen' }, () => {
   const d = signed(true); npmrc(d, 'fund=false\n'); const w = wired(d); w.prompt('look'); w.stop();
   w.prompt('make it executable'); chmodSync(join(d, '.npmrc'), 0o755); save(d, 'chmod +x');
   assert.ok(blocked(w.stop()), 'sent back once'); assert.ok(/\.npmrc/.test(w.stop()), 'then told');
@@ -915,7 +915,7 @@ test('claim: a protected file swapped for a link to its own text is told on ever
   assert.ok(blocked(w.stop()), 'sent back once'); assert.ok(/\.npmrc/.test(w.stop()), 'then told');
   for (const p of ['next', 'next2']) { w.prompt(p); const o = w.stop(); assert.ok(!blocked(o) && /\.npmrc/.test(o), `${p}: still told: ${o.slice(0, 100)}`); }
 });
-test('claim: a mode change the person reverted and the agent made again is sent back', () => {
+test('claim: a mode change the person reverted and the agent made again is sent back', { skip: process.platform === 'win32' && 'Windows has no executable bit (git there runs with core.fileMode false): a mode change cannot be made or seen' }, () => {
   const d = signed(true); npmrc(d, 'fund=false\n'); const w = wired(d); w.prompt('look'); w.stop();
   w.prompt('make it executable'); chmodSync(join(d, '.npmrc'), 0o755); assert.ok(blocked(w.stop()), 'sent back once'); w.stop();
   chmodSync(join(d, '.npmrc'), 0o644);   // the person, between turns
