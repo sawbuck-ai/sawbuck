@@ -15,12 +15,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
 // Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
 const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
+// A bare PATH, so no global sawbuck is found: the system's own folders on Linux and on a Mac. On Windows git and node live
+// in no such folder, so the PATH it has stays (GitHub's Windows runner has no global sawbuck), and folders join with ';'.
+const BARE_PATH = process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin';
+const pathWith = (dir) => `${dir}${delimiter}${BARE_PATH}`;
 const require = createRequire(import.meta.url);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -164,7 +168,7 @@ test('stabilizer: doctor reports a healthy attachment, and flags a stale one', (
     const pc = join(d, '.git', 'hooks', 'post-commit');
     writeFileSync(pc, `#!/bin/sh\n# >>> sawbuck >>>\nif command -v sawbuck >/dev/null 2>&1; then sawbuck __hook --repo ${JSON.stringify(d)}; else node "/no/such/sawbuck.mjs" __hook --repo ${JSON.stringify(d)}; fi || true\n# <<< sawbuck <<<\n`);
     // a block of that shape (written before 0.1.72) asks PATH first, so it is stale only where PATH has none
-    const bare = { encoding: 'utf8', cwd: d, env: { ...process.env, PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] };
+    const bare = { encoding: 'utf8', cwd: d, env: { ...process.env, PATH: BARE_PATH }, stdio: ['ignore', 'pipe', 'pipe'] };
     assert.throws(() => execFileSync(process.execPath, [CLI, 'doctor', '.'], bare), 'a stale attachment makes doctor exit nonzero');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

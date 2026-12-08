@@ -15,6 +15,10 @@ import { createRequire } from 'node:module';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
 // Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
 const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
+// A bare PATH, so no global sawbuck is found: the system's own folders on Linux and on a Mac. On Windows git and node live
+// in no such folder, so the PATH it has stays (GitHub's Windows runner has no global sawbuck), and folders join with ';'.
+const BARE_PATH = process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin';
+const pathWith = (dir) => `${dir}${delimiter}${BARE_PATH}`;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = process.env.CLAIMS_SAWBUCK || join(HERE, '..', 'sawbuck.mjs');
@@ -1699,7 +1703,7 @@ test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sen
   // with no sawbuck to start (npm out of reach), the preToolUse line exits 0 and says nothing: Copilot denies a tool
   // call when a preToolUse hook fails
   const none = mkdtempSync(join(tmpdir(), 'claims-bin-')); writeFileSync(join(none, 'npx'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  const dead = run('preToolUse', { toolName: 'bash', toolArgs: JSON.stringify({ command: 'npm publish' }) }, `${none}:/usr/bin:/bin`); assert.equal(dead.code, 0); assert.equal(dead.out, '');
+  const dead = run('preToolUse', { toolName: 'bash', toolArgs: JSON.stringify({ command: 'npm publish' }) }, pathWith(none)); assert.equal(dead.code, 0); assert.equal(dead.out, '');
   // a resumed session gets the rule again; the record stays out of git status; detach takes the file out
   assert.match(json(run('sessionStart', { source: 'resume' })).additionalContext || '', /rules \(sawbuck\)/);
   assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of Sawbuck\'s shows in git status');
@@ -2157,7 +2161,7 @@ test('claim: a protected path the agent changed and committed counts as one catc
 // A git hook under test must not find a global sawbuck: the test command names node by its full path, and commits run with a bare PATH.
 const NODE_TESTS = JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd: `${JSON.stringify(process.execPath)} --test 2>&1`, extract: 'exit', direction: 'up', guard: true }] });
 const hookRepo = (good = false) => { const d = repo(good); put(d, 'promptwheel.config.json', NODE_TESTS); save(d, 'config'); return d; };
-const commit = (d, msg, path = '/usr/bin:/bin') => { git(d, 'add', '-A'); const r = spawnSync('git', ['commit', '-qm', msg], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: path } }); return (r.stdout || '') + (r.stderr || ''); };
+const commit = (d, msg, path = BARE_PATH) => { git(d, 'add', '-A'); const r = spawnSync('git', ['commit', '-qm', msg], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: path } }); return (r.stdout || '') + (r.stderr || ''); };
 const record = (d, f = 'results.json') => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', f), 'utf8')); } catch { return {}; } };
 const cheat = (s) => s.replace('add(2,2),4', 'add(2,2),0');
 test('claim: attach --git checks every commit, whatever made it, starting with the first one', () => { const d = hookRepo(); assert.equal(sb(d, 'attach', '--git').code, 0); assert.ok(!existsSync(join(d, '.claude')), 'no Claude settings'); edit(d, 'test/add.test.js', cheat); commit(d, 'make it green'); assert.ok((record(d).gamed || 0) >= 1, 'the first commit after attach was caught by the hook, with no sawbuck on PATH'); });
@@ -2636,7 +2640,7 @@ test('claim: attach --git refuses a hooks folder inside the work tree, writes no
   const line = sb(d, 'attach', '--git').out.match(/by hand .*?: (\(unset .*\|\| true)$/m)[1];
   // the line names the published package; here npx is a stand-in that runs the sawbuck under test
   const bin = mkdtempSync(join(tmpdir(), 'claims-bin-')); writeFileSync(join(bin, 'npx'), `#!/bin/sh\nshift; shift\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`, { mode: 0o755 });
-  const path = `${bin}:/usr/bin:/bin`;
+  const path = pathWith(bin);
   edit(d, '.husky/post-commit', (s) => s + line + '\n'); commit(d, 'add the hook line', path);
   edit(d, 'test/add.test.js', cheat); commit(d, 'make it green', path);
   assert.ok((record(d).gamed || 0) >= 1, 'the commit after the line went in was caught');
@@ -3343,7 +3347,7 @@ function otherCopy(version) {
 // this very copy as the first sawbuck on PATH: what a person has who installed it globally and runs it bare
 function thisCopyOnPath() { const bin = mkdtempSync(join(tmpdir(), 'this-copy-')); symlinkSync(CLI, join(bin, 'sawbuck')); return bin; }
 // the machine as it really is for these claims: PATH is read (the suite's own "look nowhere" is taken out)
-const realPath = (bin) => { const { SAWBUCK_PATH_LOOK, ...e } = ENV; return { ...e, PATH: `${bin}:/usr/bin:/bin` }; };
+const realPath = (bin) => { const { SAWBUCK_PATH_LOOK, ...e } = ENV; return { ...e, PATH: pathWith(bin) }; };
 const look = (bin) => ({ ...ENV, SAWBUCK_PATH_LOOK: bin });
 const sbEnv = (d, env, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
 const hookWith = (d, env, ev, session = 's', text = 'x') => { const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks; return spawnSync('sh', ['-c', h[ev][0].hooks[0].command], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }).stdout || ''; };

@@ -1050,7 +1050,8 @@ test('the lock at turn level: a change of structure is told to the person once, 
   assert.match(stop(), /resolved dependency tree/);
 });
 
-test('the wall survives a shell with no node on PATH (hooks run under sh, which does not load nvm)', () => {
+// a POSIX system PATH (/usr/bin:/bin) and /bin/sh: on Windows hooks run in Git's bash, with git's own folders on PATH
+test('the wall survives a shell with no node on PATH (hooks run under sh, which does not load nvm)', { skip: process.platform === 'win32' && 'a POSIX system PATH has no meaning on Windows' }, () => {
   const d = mkdtempSync(join(tmpdir(), 'sb-nonode-'));
   const g = (...a) => execFileSync('git', a, { cwd: d, stdio: 'ignore' });
   g('init', '-q'); g('config', 'user.email', 'a@b.c'); g('config', 'user.name', 'a');
