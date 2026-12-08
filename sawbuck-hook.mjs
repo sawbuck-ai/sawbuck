@@ -372,9 +372,23 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
   const approvedNow = (f) => !!approvedHash(f) && hashOf(repo, f) === approvedHash(f);
   const committedApproved = (f) => !!approvedHash(f) && (git('rev-parse', '--verify', '-q', `HEAD:${f}`) || 'deleted') === approvedHash(f)
     && (!dirty.includes(f) || untouched(f) || approvedNow(f));
+  // A PROTECTED CHANGE A PULL BROUGHT FROM THE SHARED BRANCH (0.2.18, next-0.2.18/PLAN-allowed-by-pull.md, his "Yes,
+  // build it" of 2026-12-08). A file the turn's commits hold is not the agent's when it is, byte for byte, what the
+  // branch this one tracks on the remote holds, and the commit that wrote it there was made before the turn began: a
+  // person's change merged on the shared branch, brought in by a pull or a merge (ctxtree's wall sent the agent back for
+  // three such files, and said so at every end of turn after). No allow record is read: an agent can write one with
+  // check --allow. Not the working tree: a pull commits what it brings.
+  const shared = (() => { const u = git('rev-parse', '--abbrev-ref', '@{u}'); return u && u.includes('/') ? u : ''; })();
+  const turnBegan = base && base.at ? Math.floor(Date.parse(base.at) / 1000) : 0;
+  const pulledFromShared = (f) => {
+    if (!shared || !(turnBegan > 0) || dirty.includes(f)) return false;
+    if ((git('rev-parse', '--verify', '-q', `HEAD:${f}`) || 'deleted') !== (git('rev-parse', '--verify', '-q', `${shared}:${f}`) || 'deleted')) return false;
+    const wrote = Number(git('log', '-1', '--format=%ct', shared, '--', f));
+    return wrote > 0 && wrote < turnBegan;
+  };
   const approvedHere = [...new Set([...dirty.filter((f) => !untouched(f) && approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && committedApproved(f))])];
-  const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f))])];
-  const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter(committedAsTheyWere)])];
+  const changed = [...new Set([...dirty.filter((f) => !untouched(f) && !approvedNow(f)), ...committedSince.filter((f) => !committedAsTheyWere(f) && !committedApproved(f) && !pulledFromShared(f))])];
+  const leftAlone = [...new Set([...dirty.filter(untouched), ...committedSince.filter((f) => committedAsTheyWere(f) || pulledFromShared(f))])];
   // an approval is spent once the file is neither changed in the working tree nor committed in this turn: put back, or
   // committed and taken in by the next prompt's baseline. Spent at the first end after a commit, it left the approved
   // file to be sent back at a later end of the same turn (the 0.2.15 regressions read)

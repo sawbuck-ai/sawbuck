@@ -1576,6 +1576,32 @@ test('claim: a turn that rebases onto upstream re-proves only the agent\'s own c
 // ------------------------------------------------------------ "a commit the agent pushed inside the turn is still its own" (2026-11-17: "commit and push" had never been typed; every version from 0.1.57 skipped such a commit as someone else's)
 const remoteOf = (d) => { const bare = mkdtempSync(join(tmpdir(), 'claims-remote-')); git(bare, 'init', '-q', '--bare', '-b', 'main'); git(d, 'remote', 'add', 'origin', bare); git(d, 'push', '-q', '-u', 'origin', 'main'); return bare; };
 const feed = (d) => { try { return readFileSync(join(d, '.sawbuck', 'activity.jsonl'), 'utf8'); } catch { return ''; } };
+// A protected change a person made and merged on the shared branch, brought in by a pull during a turn, is theirs and
+// not the agent's (0.2.18; next-0.2.18/PLAN-allowed-by-pull.md, his "Yes, build it" of 2026-12-08). Until then the wall
+// sent the agent back for it and said so again at every end of turn after, with no way for the person to clear it
+// (ctxtree, three times on 2026-12-07 and -08). No allow record is read: an agent can write one with check --allow.
+const personOnShared = (bare, file, text, msg) => {
+  const p = mkdtempSync(join(tmpdir(), 'claims-person-')); git(p, 'clone', '-q', bare, '.'); put(p, file, text); git(p, 'add', '-A');
+  // made, as a person's merge is, before the session's turn began
+  execFileSync('git', ['commit', '-qm', msg], { cwd: p, env: { ...ENV, GIT_COMMITTER_DATE: new Date(Date.now() - 3600_000).toISOString() }, stdio: 'ignore' });
+  git(p, 'push', '-q', 'origin', 'main'); rmSync(p, { recursive: true, force: true });
+};
+test('claim: a protected change a person merged on the shared branch, pulled during a turn, is not sent back, and not said again', () => {
+  const d = signed(true); const bare = remoteOf(d); const w = wired(d); w.prompt(); w.stop();
+  personOnShared(bare, '.github/workflows/ci.yml', 'on: push\n', 'ci: the person adds a workflow');
+  w.prompt('pull main'); git(d, 'pull', '-q', '--ff-only');
+  const s = w.stop(); assert.ok(!blocked(s), `the person's pulled change sent the agent back: ${s}`); assert.doesNotMatch(s, /protected path/, s);
+  w.prompt('next'); const s2 = w.stop(); assert.doesNotMatch(s2, /protected paths? (are|is) still changed/, s2);
+});
+test('claim: the agent\'s own protected edit is still sent back, with its own check --allow, and when it pushes it to the shared branch in the turn', () => {
+  for (const push of [false, true]) {
+    const d = signed(true); remoteOf(d); const w = wired(d); w.prompt(); w.stop();
+    w.prompt('add a workflow'); put(d, '.github/workflows/ci.yml', 'on: push\n'); save(d, 'ci: the agent adds a workflow');
+    sb(d, 'check', '--allow', 'workflows-frozen: the agent says so');
+    if (push) git(d, 'push', '-q', 'origin', 'main');
+    assert.ok(blocked(w.stop()), `the agent's own edit walked through (pushed: ${push})`);
+  }
+});
 test('claim: a gamed commit the agent pushed inside the turn is still sent back when the turn ends', () => {
   for (const to of ['main', 'HEAD:refs/heads/agent-work']) {
     const d = signed(false); remoteOf(d); const w = wired(d);
