@@ -3080,6 +3080,28 @@ test('claim: the line that a protected path is still changed is shown once in a 
   prompt('no id', ''); stop(''); assert.ok(line(stop('')) && line(stop('')), 'with no session id it is told every time');
   assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
 });
+// 0.2.18, his choice of 2026-12-08 (C71, "The note only"): a person's merged change to a protected file, pulled in a turn,
+// reads as the agent's, and nothing on the remote says who made a commit (next-0.2.18/PLAN-allowed-by-pull.md, HELD). So
+// the wall spares nothing new; it says when a flagged file is as the shared branch has it, to the agent and the person.
+test('claim: a protected file the wall flags that is as the shared branch has it is said to be so, to the agent and to the person, and is still sent back', () => {
+  const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n', theirs = 'name: ci\non: [push, pull_request]\njobs: {}\n';
+  put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const r = mkdtempSync(join(tmpdir(), 'claims-remote-')); git(r, 'init', '-q', '--bare'); const br = git(d, 'branch', '--show-current');
+  git(d, 'remote', 'add', 'origin', r); git(d, 'push', '-q', '-u', 'origin', br); git(r, 'symbolic-ref', 'HEAD', `refs/heads/${br}`); git(d, 'remote', 'set-head', 'origin', '-a');
+  const p = mkdtempSync(join(tmpdir(), 'claims-person-')); git(p, 'clone', '-q', r, '.'); put(p, '.github/workflows/ci.yml', theirs); save(p, 'ci: on pull requests too'); git(p, 'push', '-q');
+  assert.equal(sb(d, 'attach').code, 0);
+  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'pull and go on', session_id: 's', prompt_id: 'p1', cwd: d });
+  git(d, 'pull', '-q', '--ff-only');
+  const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's', prompt_id: 'p1' });
+  const back = stop(); assert.match(back, /"decision":"block"/, 'still sent back: the note spares nothing');
+  assert.match(back, lit(`.github/workflows/ci.yml is as origin/${br} has it: if a pull brought it, it is not yours to undo.`), back);
+  const told = stop(); assert.match(told, lit(`.github/workflows/ci.yml is as origin/${br} has it: if a pull brought it, the agent has nothing to undo.`), told);
+  // a protected file the shared branch does not hold as it is now is not said to be
+  const e = signed(true); const w = wired(e); w.prompt('loosen the check');
+  edit(e, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.9; return JSON.stringify(c, null, 2) + '\n'; });
+  assert.doesNotMatch(w.stop(), /if a pull brought/, 'no shared branch, no note');
+});
 test('claim: signing with --full says who may let a pull request through, and names the setting for a repo with one person in it', () => {
   const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); const r = sb(d, 'contract', '--full'); assert.equal(r.code, 0);
   assert.match(r.out, /Added \.github\/workflows\/sawbuck\.yml/); assert.match(r.out, /someone with write access who did not open it/); assert.match(r.out, /If you are the only person here, sign with --solo so your own comment counts: \S.*contract --solo/);
