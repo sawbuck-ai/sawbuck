@@ -423,6 +423,17 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   const f = signed(true); put(f, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh pr comment'] } }) + '\n'); save(f, 'allow comments'); const y = wired(f); y.prompt('reply on the pull request');
   assert.doesNotMatch(y.pre('gh pr comment 12 --body thanks'), /"permissionDecision":"ask"/, 'a comment is let through');
   assert.match(y.pre('gh pr review 12 --approve'), /"permissionDecision":"ask"/, 'a review is not a comment: an approval can be the last step before a merge');
+  // his words (C95): the question names the narrower step for these three only; the guide says which can be named
+  assert.match(JSON.parse(y.pre('gh pr create --fill')).hookSpecificOutput.permissionDecisionReason, lit('Say what it is for; to let only this one through, add "gh pr create" to holds.allow in ~/.sawbuck/config.json; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.'), 'the question names holds.allow for an allowable hold');
+  assert.doesNotMatch(y.pre('gh pr merge 12 --merge'), /to let only this one through/, 'and never for a merge');
+  assert.match(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), lit('To let one of them through without asking, name it under `holds.allow`, in `sawbuck.config.json` (this repo) or `~/.sawbuck/config.json` (every repo). Only `gh pr create`, `gh pr comment` and `gh issue comment` can be named: a publish, a release, a merge, a review, a force push and `vercel --prod` stay held whatever the list says. A name counts from your next prompt.'));
+  // an imported profile never adds to what a person lets through, and says so (his words, C95)
+  const h1 = mkdtempSync(join(tmpdir(), 'claims-home-')), h2 = mkdtempSync(join(tmpdir(), 'claims-home-'));
+  put(h1, '.sawbuck/config.json', JSON.stringify({ holds: { allow: ['gh pr create'] } }) + '\n');
+  const prof = (h, ...a) => spawnSync(process.execPath, [CLI, 'profile', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout || '';
+  put(h2, 'p.json', prof(h1, 'export'));
+  assert.match(prof(h2, 'import', join(h2, 'p.json')), lit('holds.allow was not imported: what you let through is yours to set on this machine.'));
+  assert.ok(!existsSync(join(h2, '.sawbuck', 'config.json')) || !/allow/.test(readFileSync(join(h2, '.sawbuck', 'config.json'), 'utf8')), 'and nothing is let through on the new machine');
   // the agent adding a name during its own turn: not let through in that turn
   const e = signed(true); const x = wired(e); x.prompt('comment on the issue');
   put(e, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh issue comment'] } }) + '\n');
