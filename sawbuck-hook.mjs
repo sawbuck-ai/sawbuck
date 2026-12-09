@@ -287,15 +287,17 @@ const promptId = hookInput.prompt_id || st.lastPromptAt || 'none';
 // Send the turn back, at most enforce.maxBlocks times per prompt, then let it end with a warning: it can never
 // loop, because the harness's own block cap resets on every tool call.
 // the agent's last words this turn: Claude Code passes them, or they are read from the end of the transcript
-// when this session began, by its transcript's first time (C103); '' when there is none to read
-const transcriptBegan = (() => {
+// when this session began, by its transcript's first time (C103); '' when there is none to read. Read only where a flagged
+// change asks it, once (the second read of C103: a turn with nothing flagged reads no transcript)
+let beganMemo;
+const transcriptBegan = () => beganMemo !== undefined ? beganMemo : (beganMemo = (() => {
   try {
     const p = hookInput.transcript_path; if (!p) return '';
     const fd = openSync(p, 'r'); const b = Buffer.alloc(65536); const n = readSync(fd, b, 0, b.length, 0); closeSync(fd);
     for (const line of b.subarray(0, n).toString('utf8').split('\n')) { let e; try { e = JSON.parse(line); } catch { continue; } if (e && typeof e.timestamp === 'string' && !Number.isNaN(Date.parse(e.timestamp))) return e.timestamp; }
   } catch { /* no transcript: no session is spared */ }
   return '';
-})();
+})());
 const lastAgentText = () => {
   if (typeof hookInput.last_assistant_message === 'string') return hookInput.last_assistant_message;
   try {
@@ -507,7 +509,8 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       // list or first prompted in another folder). With no transcript to read, no session is spared. Cursor and GitHub
       // Copilot are never spared: they show the person no line, so the send-back is the only notice there.
       const kept = (G.sessionsBegan && typeof G.sessionsBegan === 'object' && !Array.isArray(G.sessionsBegan)) ? G.sessionsBegan[sessionOf] : '';
-      const beganAt = transcriptBegan ? ((typeof kept === 'string' && Date.parse(kept) < Date.parse(transcriptBegan)) ? kept : transcriptBegan) : '';
+      const tb = cursor ? '' : transcriptBegan();
+      const beganAt = tb ? ((typeof kept === 'string' && Date.parse(kept) < Date.parse(tb)) ? kept : tb) : '';
       const beganAfter = !cursor && !!sessionOf && !!beganAt && !!toldNow[f].at && Date.parse(beganAt) > Date.parse(toldNow[f].at);
       if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same) && !beganAfter) fresh = true;
     }

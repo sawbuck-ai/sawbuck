@@ -896,13 +896,15 @@ const wallSent = (d, w) => { w.prompt('look'); assert.ok(wallQuiet(w.stop()), 'a
 const ranClean = (l) => !!l && l.status === 0 && !/\b(?:Error|TypeError|ReferenceError)\b|^\s+at .+:\d+:\d+/m.test(l.stderr || '');
 const heldBy = (d, stop, file, last) => { const read = () => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')); } catch { return {}; } }; const was = read().lastStopAt; const o = stop(); const st = read(); return { o, held: st.lastStopAt !== was && !!(st.wallTold && st.wallTold[file]) && (!last || ranClean(last())) }; };
 const wallHeld = (d, w, file = 'promptwheel.config.json') => { const { o, held } = heldBy(d, () => w.stop(), file, w.last); return !blocked(o) && !/still changed/.test(o) && held; };
-test('claim: a protected change is sent back once, then the person is told once in the session while it stands and every later end of a turn holds it; a new session is sent back once of its own', () => {
+test('claim: a protected change is sent back once, then the person is told once in the session while it stands and every later end of a turn holds it; a session begun after it is told once, not sent back (C103)', () => {
   const d = signed(true); const w = wired(d, 's1'); wallSent(d, w);
   { const o = w.stop(); assert.ok(wallLine(o), `the same turn, stop 2: a line, not a send-back: ${o.slice(0, 160)}`); }
   for (let i = 3; i <= 5; i++) assert.ok(wallHeld(d, w), `the same turn, stop ${i}: quiet, the flag held (told once in a session, C79)`);
   w.prompt('next'); assert.ok(wallHeld(d, w), 'the next prompt, nothing edited: quiet, the flag held');
-  // (a session with no transcript to read: C103 spares only a session whose transcript began after the flag)
-  const v = wired(d, 's2'); v.prompt('a new session'); assert.ok(blocked(v.stop()), 'a new session is sent back once of its own: the agent that made a change always hears it'); assert.ok(wallLine(v.stop()), 'then a line');
+  // C103: a session whose transcript began after the flag cannot have made the change; it is told once and not sent back.
+  // With no transcript to read, a new session is sent back once of its own, as before.
+  const v = wired(d, 's2', ENV, { transcript: true }); v.prompt('a new session'); { const o = v.stop(); assert.ok(!blocked(o) && wallLine(o), `a session begun after the flag is told once, not sent back: ${o.slice(0, 120)}`); }
+  const u = wired(d, 's3'); u.prompt('no transcript'); assert.ok(blocked(u.stop()), 'with no transcript to read: sent back once of its own'); assert.ok(wallLine(u.stop()), 'then a line');
 });
 // his words of 2026-11-25 08:50: two sessions share one record, and the one send-back must not land only on the session that
 // did not make the change while the one that did gets only lines. It is counted in each session.
@@ -3256,8 +3258,10 @@ test('claim: the line that a protected path is still changed is shown once in a 
   // the change changes: a new state is a new change, sent back once and told once
   prompt('and on tags'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request, create]\njobs: {}\n'); save(d, 'ci: on tags');
   assert.ok(back(stop()), 'the new state is sent back'); assert.ok(line(stop()), 'and told once more'); assert.ok(!line(stop()), 'once');
-  // a new session is told once, after its own send-back
-  prompt('hello', 's2'); assert.ok(back(stop('s2')), 'the new session is sent back once'); assert.ok(line(stop('s2')), 'and told'); assert.ok(!line(stop('s2')), 'once');
+  // a new session, begun after the change was flagged, is told once and not sent back (C103: its transcript says when it began)
+  const tx2 = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl'); prompt('hello', 's2'); writeFileSync(tx2, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  const stop2 = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 'p' + n, transcript_path: tx2 });
+  { const o = stop2(); assert.ok(!back(o) && line(o), `the new session is told, not sent back: ${o.slice(0, 120)}`); } assert.ok(!line(stop2()), 'once');
   // no session id: as before, every time
   prompt('no id', ''); stop(''); assert.ok(line(stop('')) && line(stop('')), 'with no session id it is told every time');
   assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
