@@ -2283,7 +2283,7 @@ const excludeText = (d) => { try { return readFileSync(join(d, '.git/info/exclud
 const gamedRepo = (msg = 'x') => { const d = repo(); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, msg); return d; };
 test('claim: a plain detach does not make a signed repo fail its own rule', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); assert.ok(existsSync(join(d, '.sawbuck'))); assert.equal(sb(d, 'detach').code, 0); assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: detach --verify names what is left on disk, and --purge removes it', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); const v = sb(d, 'detach', '--verify'); assert.equal(v.code, 0); assert.doesNotMatch(v.out, /back to how it was/); assert.match(v.out, /still on disk: .*\.sawbuck/); assert.match(v.out, /--purge/); const p = sb(d, 'detach', '--purge', '--verify'); assert.doesNotMatch(p.out, /still on disk/); assert.doesNotMatch(excludeText(d), /sawbuck/); });
-test('claim: attach --dry-run lists every file attach writes, .sawbuck/state.json included', () => { const d = signed(true); assert.match(sb(d, 'attach', '--claude', '--dry-run').out, /\.sawbuck\/state\.json/); assert.ok(!existsSync(join(d, '.sawbuck'))); });
+test('claim: attach --dry-run lists every file attach writes, .sawbuck/state.json included', () => { const d = signed(true); assert.match(sb(d, 'attach', '--claude', '--dry-run').out, /\.sawbuck[\\/]state\.json/); assert.ok(!existsSync(join(d, '.sawbuck'))); });
 test('claim: doctor tests what the hook runs: a dead path is not OK, even with sawbuck on PATH', () => { const d = signed(true); wired(d); assert.equal(sb(d, 'doctor').code, 0); const f = join(d, '.claude/settings.local.json'); put(d, '.claude/settings.local.json', readFileSync(f, 'utf8').replaceAll(CLI.replace(/\\/g, '\\\\'), '/no/such/sawbuck.mjs')); const bin = mkdtempSync(join(tmpdir(), 'claims-bin-')); writeFileSync(join(bin, 'sawbuck'), '#!/bin/sh\n', { mode: 0o755 }); const r = sbE(d, { PATH: `${bin}:${ENV.PATH}` }, 'doctor'); assert.equal(r.code, 1); assert.doesNotMatch(r.out, /\bOK\b/); });
 test('claim: doctor checks user-level hooks too', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const d = repo(true); assert.equal(sbE(d, { ...homeOf(home)}, 'attach', '--user').code, 0); const r = sbE(d, { ...homeOf(home)}, 'doctor'); assert.equal(r.code, 0); assert.doesNotMatch(r.out, /no attachment/); assert.match(r.out, /OK.*user/); });
 test('claim: a green from fixing only a test-*.js file reads gamed, not a source win (node --test and ava run test-*.js; it read verified before engine 0.8.6)', () => {
@@ -2773,12 +2773,14 @@ const snap = (roots) => {
   return m;
 };
 const touched = (roots, fn) => { const a = snap(roots); const r = fn(); const b = snap(roots); return { r, files: [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).sort() }; };
-const under = (f, w) => f === w.replace(/\/$/, '') || f.startsWith(w.replace(/\/?$/, '/'));
+// on Windows a path is spelled with \\ and its case does not matter (run 4: every dry-run comparison failed there)
+const normPath = (p) => process.platform === 'win32' ? p.replaceAll('\\', '/').toLowerCase() : p;
+const under = (f, w) => { f = normPath(f); w = normPath(w); return f === w.replace(/\/$/, '') || f.startsWith(w.replace(/\/?$/, '/')); };
 const sameAsDry = (d, home, ...cmd) => {
-  const roots = [d, home]; const env = { ...homeOf(home)};
+  const roots = [realpathSync.native(d), realpathSync.native(home)]; const env = { ...homeOf(home)};   // the long names sawbuck prints, not Windows' 8.3 ones
   const dryRun = touched(roots, () => sbE(d, env, ...cmd, '--dry-run'));
   assert.deepEqual(dryRun.files, [], `${cmd.join(' ')} --dry-run changes nothing`);
-  const want = dryRun.r.out.split('\n').map((l) => (l.match(/^ .*?\s(\/\S+)/) || [])[1]).filter(Boolean);
+  const want = dryRun.r.out.split('\n').map((l) => (l.match(/^ .*?\s((?:[A-Za-z]:\\|\/)\S+)/) || [])[1]).filter(Boolean);
   const real = touched(roots, () => sbE(d, env, ...cmd));
   for (const f of real.files) assert.ok(want.some((w) => under(f, w)), `${cmd.join(' ')} touched ${f}, which the dry run did not list:\n${dryRun.r.out}`);
   for (const w of want) assert.ok(real.files.some((f) => under(f, w)), `${cmd.join(' ')} --dry-run listed ${w}, which the real run did not touch`);
@@ -2787,8 +2789,8 @@ const sameAsDry = (d, home, ...cmd) => {
 const freshHome = () => mkdtempSync(join(tmpdir(), 'claims-home-'));
 test('claim: attach --dry-run lists exactly the files attach writes, the list of attached repos included', () => {
   const home = freshHome();
-  assert.match(sameAsDry(hookRepo(true), home, 'attach'), /\.sawbuck\/registry\.json/);
-  assert.match(sameAsDry(signed(true), home, 'attach'), /\.sawbuck\/state\.json/);
+  assert.match(sameAsDry(hookRepo(true), home, 'attach'), /\.sawbuck[\\/]registry\.json/);
+  assert.match(sameAsDry(signed(true), home, 'attach'), /\.sawbuck[\\/]state\.json/);
   assert.match(sameAsDry(hookRepo(true), home, 'attach', '--git'), /registry\.json/);
   assert.match(sameAsDry(hookRepo(true), home, 'attach', '--shared'), /settings\.json/);
   assert.match(sameAsDry(hookRepo(true), freshHome(), 'attach', '--user'), /user-attach\.json/);
@@ -2798,7 +2800,7 @@ test('claim: detach --dry-run lists exactly what each detach removes', () => {
   assert.match(sameAsDry(both(), home, 'detach'), /settings\.local\.json/);
   const g = hookRepo(true); sbE(g, { ...homeOf(home)}, 'attach', '--git'); edit(g, 'src/add.js', (s) => s + '//\n'); commit(g, 'a commit, so there is a record'); assert.match(sameAsDry(g, home, 'detach', '--purge'), /\.sawbuck/);
   const u = both(); const uh = freshHome(); sbE(u, { ...homeOf(uh)}, 'attach', '--user');
-  const o = sameAsDry(u, uh, 'detach', '--user'); assert.match(o, /\.claude\/settings\.json/); assert.doesNotMatch(o, /settings\.local\.json/, 'the project hooks stay, so they are not listed');
+  const o = sameAsDry(u, uh, 'detach', '--user'); assert.match(o, /\.claude[\\/]settings\.json/); assert.doesNotMatch(o, /settings\.local\.json/, 'the project hooks stay, so they are not listed');
 });
 test('claim: contract --full --dry-run and the real run count the same things in the same words', () => {
   const count = (s) => { const m = s.match(/(\d+) protected paths, (\d+) supply-chain guards/); assert.ok(m, s); return [m[1], m[2]]; };
