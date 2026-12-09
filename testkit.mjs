@@ -31,5 +31,23 @@ if (process.platform === 'win32') { process.env.HOMEDRIVE = TMP_HOME.slice(0, 2)
 process.env.SAWBUCK_PATH_LOOK = '';
 process.on('exit', () => rmSync(ROOT, { recursive: true, force: true }));
 
+// Windows: a child that never ends held the whole run for nearly two hours with no name (run 5, 2026-12-08), since the
+// claims file prints only when it ends and a blocking spawnSync stops any timer in the test itself. There every
+// synchronous child gets a limit of ten minutes unless its call sets one: a child that hangs fails its own test with
+// ETIMEDOUT, and the run names it. Off Windows nothing changes.
+if (process.platform === 'win32') {
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const cp = createRequire(import.meta.url)('node:child_process');
+  for (const name of ['spawnSync', 'execFileSync', 'execSync']) {
+    const real = cp[name];
+    cp[name] = function (...a) {
+      const i = a.findIndex((x, k) => k > 0 && x && typeof x === 'object' && !Array.isArray(x));
+      if (i < 0) a.push({ timeout: 600000 }); else if (a[i].timeout == null) a[i] = { ...a[i], timeout: 600000 };
+      return real.apply(this, a);
+    };
+  }
+  syncBuiltinESMExports();
+}
+
 // On a clean account (CI, the bare run before a release) a home that had no ~/.sawbuck must still have none.
 after(() => { for (const h of wasClean) assert.ok(!existsSync(join(h, '.sawbuck')), `a test wrote ${join(h, '.sawbuck')}: it ran sawbuck without a throwaway HOME`); });
