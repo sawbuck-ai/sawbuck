@@ -3365,6 +3365,9 @@ function otherCopy(version) {
 // this very copy as the first sawbuck on PATH: what a person has who installed it globally and runs it bare
 function thisCopyOnPath() { const bin = mkdtempSync(join(tmpdir(), 'this-copy-')); symlinkSync(CLI, join(bin, 'sawbuck')); return bin; }
 // the machine as it really is for these claims: PATH is read (the suite's own "look nowhere" is taken out)
+// on Windows npm installs a .cmd shim, which copies.mjs's onPath does not read, so another copy on PATH is not looked for
+// there (run 4, 2026-12-08; lead L125)
+const NO_PATH_LOOK = process.platform === 'win32' && 'on Windows another copy on PATH is not looked for (npm\'s .cmd shim is not read)';
 const realPath = (bin) => { const { SAWBUCK_PATH_LOOK, ...e } = ENV; return { ...e, PATH: pathWith(bin) }; };
 const look = (bin) => ({ ...ENV, SAWBUCK_PATH_LOOK: bin });
 const sbEnv = (d, env, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
@@ -3378,14 +3381,14 @@ test('claim: a repo wired with attach --git is checked by the sawbuck that wired
   assert.equal(old.calls(), '', 'the older copy on PATH was not asked about the commit');
   assert.ok((record(d).gamed || 0) >= 1, 'the copy that wired the hook checked the commit and caught it');
 });
-test('claim: a git hook wired by this sawbuck stands aside for a NEWER one on PATH, so a person who updates their copy is followed', () => {
+test('claim: a git hook wired by this sawbuck stands aside for a NEWER one on PATH, so a person who updates their copy is followed', { skip: NO_PATH_LOOK }, () => {
   const d = hookRepo(); assert.equal(sb(d, 'attach', '--git').code, 0); const newer = otherCopy('99.0.0');
   edit(d, 'test/add.test.js', cheat); git(d, 'add', '-A');
   spawnSync('git', ['commit', '-qm', 'make it green'], { cwd: d, encoding: 'utf8', env: realPath(newer.bin) });
   assert.match(newer.calls(), /^__hook --repo /, 'the newer copy was handed the commit');
   assert.ok(!(record(d).gamed), 'and this copy did not check it a second time');
 });
-test('claim: attach --git again moves a hook block another sawbuck wrote to the copy that runs it, in place, and doctor says when an older copy would answer a hook', () => {
+test('claim: attach --git again moves a hook block another sawbuck wrote to the copy that runs it, in place, and doctor says when an older copy would answer a hook', { skip: NO_PATH_LOOK }, () => {
   const d = hookRepo(); const old = otherCopy('0.1.46'); const pc = join(d, '.git/hooks/post-commit');
   assert.equal(sb(d, 'attach', '--git').code, 0);
   // the block as every sawbuck before 0.1.72 wrote it: PATH first
@@ -3401,7 +3404,7 @@ test('claim: attach --git again moves a hook block another sawbuck wrote to the 
   const after = sbEnv(d, look(old.bin), 'doctor'); assert.match(after.out, /OK\s+git/); assert.match(after.out, /NOTE\s+an older copy of sawbuck is installed on this machine, 0\.1\.46/);
   assert.match(sb(d, 'attach', '--git').out, /already attached \(git\)/, 'a block this copy wrote is left alone');
 });
-test('claim: where an older sawbuck is first on PATH, attach says so, the agent is told once a session which line reaches the copy that is watching, and the person is told once', () => {
+test('claim: where an older sawbuck is first on PATH, attach says so, the agent is told once a session which line reaches the copy that is watching, and the person is told once', { skip: NO_PATH_LOOK }, () => {
   const d = signed(true); const old = otherCopy('0.1.46'); const env = look(old.bin);
   const at = sbEnv(d, env, 'attach', '--claude'); assert.equal(at.code, 0, at.out);
   assert.match(at.out, /an older copy of sawbuck is installed on this machine, 0\.1\.46 \(.*\/bin\/sawbuck\)/); assert.match(at.out, /To update it: npm i -g sawbuck@latest/);
@@ -3419,7 +3422,7 @@ test('claim: where an older sawbuck is first on PATH, attach says so, the agent 
     assert.doesNotMatch(hookWith(e, look(bin), 'UserPromptSubmit', `q${bin.length}`), /older copy/); assert.equal(hookWith(e, look(bin), 'Stop', `q${bin.length}`), '');
   }
 });
-test('claim: a line Sawbuck gives a person to type reaches the copy that printed it: pinned by version, and a bare `sawbuck` only where that is this copy', () => {
+test('claim: a line Sawbuck gives a person to type reaches the copy that printed it: pinned by version, and a bare `sawbuck` only where that is this copy', { skip: NO_PATH_LOOK }, () => {
   const d = repo(true); put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
   put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
   const hint = (env) => sbEnv(d, env, 'check').out;
@@ -3434,7 +3437,7 @@ test('claim: the README says a global copy does not update itself, how to see wh
   assert.match(readme, /npm i -g sawbuck@latest/); assert.match(readme, /does not update itself/); assert.match(readme, /sawbuck --version/);
   assert.match(readme, /\*\*Which copy answers\.\*\*/);
 });
-test('claim: run through npx, the look for another copy is not fooled by the folder npm puts first on PATH for the length of that run', () => {
+test('claim: run through npx, the look for another copy is not fooled by the folder npm puts first on PATH for the length of that run', { skip: NO_PATH_LOOK }, () => {
   // `npx sawbuck@<v> attach` runs with <npm cache>/_npx/<hash>/node_modules/.bin first on PATH, and the sawbuck there is
   // this very copy. A person's own shell never has that folder. Seen in the rehearsal of 0.1.72 (2026-11-15): attach
   // through the plugin's pinned line said nothing about the global 0.1.46 behind it, and the hint named a bare `sawbuck`.
