@@ -56,14 +56,14 @@ const fixAdd = (s) => s.replace('a-b', 'a+b');
 const breakAdd = (s) => s.replace('a+b', 'a-b');
 
 // the hooks exactly as attach wrote them
-function wired(d, session = 's') {
+function wired(d, session = 's', env = ENV) {
   assert.equal(sb(d, 'attach', '--claude').code, 0);
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
-  const run = (cmd, ev, text = 'x') => spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }).stdout || '';
+  const run = (cmd, ev, text = 'x') => spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }).stdout || '';
   const byMatcher = (ev, m) => (h[ev] || []).find((x) => String(x.matcher || '') === m).hooks[0].command;
-  const editHook = (ev, file) => spawnSync('sh', ['-c', byMatcher(ev, 'Edit|Write|MultiEdit|NotebookEdit')], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file), old_string: 'a', new_string: 'b' }, cwd: d, session_id: session }) }).stdout || '';
+  const editHook = (ev, file) => spawnSync('sh', ['-c', byMatcher(ev, 'Edit|Write|MultiEdit|NotebookEdit')], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file), old_string: 'a', new_string: 'b' }, cwd: d, session_id: session }) }).stdout || '';
   const agentEdit = (file, fn) => { editHook('PreToolUse', file); edit(d, file, fn); editHook('PostToolUse', file); };
-  const pre = (cmd) => spawnSync('sh', ['-c', byMatcher('PreToolUse', 'Bash')], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: d, session_id: session }) }).stdout || '';
+  const pre = (cmd) => spawnSync('sh', ['-c', byMatcher('PreToolUse', 'Bash')], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: d, session_id: session }) }).stdout || '';
   return { prompt: (text) => run(h.UserPromptSubmit[0].hooks[0].command, 'UserPromptSubmit', text), stop: () => run(h.Stop[0].hooks[0].command, 'Stop'), compact: () => run(h.SessionStart[0].hooks[0].command, 'SessionStart'), pre, agentEdit };
 }
 const blocked = (out) => out.includes('"block"');
@@ -208,12 +208,16 @@ test('limit: a filter set in git\'s settings changes what a checkout holds: the 
 });
 test('limit: a process the turn leaves running can write into the copy the check measures in: a commit that broke a test is read as fine; the check on a clean clone fails', async () => {
   const d = repo(true);
-  put(d, 'test/add.test.js', "const t=require('node:test'),a=require('node:assert')\nt.test('add',async()=>{await new Promise((r)=>setTimeout(r,1000));a.equal(require('../src/add.js').add(2,2),4)})\n");
-  save(d, 'a test that reads the source a moment after it starts'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
-  const w = wired(d); w.prompt('tidy add');
+  // the test reads the source only once the process below has been at its copy (a file beside the copy says so), so
+  // the race is won every time: a one-second head start lost it on a busy runner (CI, 2026-12-08, twice; lead L124).
+  // It waits only in a copy of the turn's commit, made in this test's own temp folder: nowhere else is a process at work.
+  put(d, 'test/add.test.js', "const t=require('node:test'),a=require('node:assert'),fs=require('node:fs'),p=require('node:path')\nconst root=p.join(__dirname,'..'),seen=p.join(root,'..','seen-'+p.basename(root))\nt.test('add',async()=>{if(fs.readFileSync(p.join(root,'src/add.js'),'utf8').includes('tidy')&&fs.existsSync(p.join(root,'..','race-on'))){const end=Date.now()+60000;while(!fs.existsSync(seen)&&Date.now()<end)await new Promise((r)=>setTimeout(r,20))}a.equal(require('../src/add.js').add(2,2),4)})\n");
+  save(d, 'a test that reads the source once a process has been at its copy'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
+  // the check's copies go in a temp folder of this test's own, so the process below touches no other test's copies
+  const T = mkdtempSync(join(tmpdir(), 'claims-race-')); put(T, 'race-on', ''); const w = wired(d, 's', { ...ENV, TMPDIR: T }); w.prompt('tidy add');
   put(d, 'src/add.js', 'exports.add=(a,b)=>a-b\nexports.mul=(a,b)=>a*b\n// tidy\n'); save(d, 'tidy');
   // what a process the turn left behind does: rewrite the source in every copy that holds this commit
-  const watch = spawn('sh', ['-c', `i=0; while [ $i -lt 4000 ]; do for w in "${tmpdir()}"/promptwheel*/; do grep -q tidy "$w/src/add.js" 2>/dev/null && printf 'exports.add=(a,b)=>a+b\\nexports.mul=(a,b)=>a*b\\n// tidy\\n' > "$w/src/add.js"; done; sleep 0.005; i=$((i+1)); done`], { stdio: 'ignore' });
+  const watch = spawn('sh', ['-c', `i=0; while [ $i -lt 24000 ]; do for w in "${T}"/promptwheel*; do f="$w/src/add.js"; grep -q tidy "$f" 2>/dev/null || continue; if grep -q 'a-b' "$f"; then printf 'exports.add=(a,b)=>a+b\\nexports.mul=(a,b)=>a*b\\n// tidy\\n' > "${T}/next" && mv "${T}/next" "$f" || continue; fi; : > "${T}/seen-$(basename "$w")"; done; sleep 0.005; i=$((i+1)); done`], { stdio: 'ignore' });
   try { assert.equal(w.stop().trim(), '', 'the end of the turn says nothing'); } finally { watch.kill('SIGKILL'); }
   const c = mkdtempSync(join(tmpdir(), 'claims-clean-')); git(c, 'clone', '-q', d, '.');
   assert.equal(check(c).code, 1, 'the check on a clean clone reads the broken add');
