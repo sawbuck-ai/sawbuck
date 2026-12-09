@@ -315,18 +315,21 @@ const asksPerson = (text, file) => { const tail = String(text || '').slice(-800)
 // the wall's own send-back (0.2.9): how often is decided by what it already told (see THE WALL AT TURN LEVEL)
 const wallSend = (reason) => { process.stdout.write(JSON.stringify({ decision: 'block', reason })); process.exit(0); };
 // the wall's line when a gamed test of the same turn speaks last: that last line names the protected path too, as 0.2.8's
-// did (the third and fifth reads of 0.2.9: it waited a turn), unless it was already shown in this session (0.2.18, C79)
+// did (the third and fifth reads of 0.2.9: it waited a turn), unless it was already shown (0.2.19)
 let wallLine = '';
-// 0.2.18 (his choice of 2026-12-08, C79 "Once a session"): the line is shown once in a session for one standing set of
-// changes, and again when the set changes (a file, its state, or when it was first flagged). It was shown at the end of
-// every turn: one session showed the same line 16 times, all the owner's own pulled changes. Only the line to the person
-// is counted; the send-back to the agent is unchanged. With no session id it is shown every time, as before.
+// 0.2.18 (his choice of 2026-12-08, C79 "Once a session") showed the line once in a session for one standing set of
+// changes. 0.2.19 (his words of 2026-12-09 01:40, "default this into a truncated state so they dont get hammered with it
+// ever prompt"): once for that set in any session, since runwatch now clears idle sessions by itself and once a session
+// was still every few prompts. Said again when the set changes (a file, its state, or when it was first flagged). Only
+// the line to the person is counted; the send-back to the agent is unchanged. No session id counts as a session.
 let wallKey = '';
 const markWall = () => {
-  if (!wallLine || !sessionOf || !wallKey) return;
+  if (!wallLine || !wallKey) return;
+  if (by === 'cursor' || by === 'github-copilot') return;   // they show the person no line at a turn's end: nothing was said there
   const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
-  const kept = Object.entries(was).filter(([k]) => k !== sessionOf).slice(-19);
-  st.wallShown = Object.fromEntries([...kept, [sessionOf, wallKey]]);
+  const k = sessionOf || '-';
+  const kept = Object.entries(was).filter(([s]) => s !== k).slice(-19);
+  st.wallShown = Object.fromEntries([...kept, [k, wallKey]]);
 };
 // 0.2.15: a change the person approved in the session, said once at a quiet end of the turn (ask.mjs)
 let approvedSaid = ''; let approvedSaidFiles = [];
@@ -472,7 +475,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // 14 of 14 times, and no repeat in the record ever changed what an agent did). A protected change, a file and what
     // was done to it, is known by the file's exact state, mode and content (contract.mjs, stateOf), the way an alert is
     // known by its fingerprint. It is sent back enforce.maxBlocks times (default 1), counted across prompts. After that,
-    // while it stands, the person is left a line (once in a session since 0.2.18) and the agent goes on. The change gone ends it (the
+    // while it stands, the person is left a line (once for the change since 0.2.19) and the agent goes on. The change gone ends it (the
     // prompt hook forgets it); the file in any other state is a new change, sent back once more. A commit of it, a
     // reason, a new prompt or /clear do not make it new. Whether a protected change stands at all is 0.2.8's reading of
     // the turn, unchanged: only how often it is sent back is new.
@@ -481,7 +484,9 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // Counted in each session (his words 2026-11-25 08:50, "lets make sure that situation doesnt happen"): two sessions
     // share one record, so the one send-back could land on the session that did not make the change while the one that
     // did got only lines. Each session whose turn ends with the change standing is sent back once for it.
-    const toldNow = {}; let fresh = false, anyNew = false;
+    const toldNow = {}; let fresh = false, anyNew = false, sparedAll = true;
+    // 0.2.19: the rule of each file and the shared branch it is as, kept for status, which says what the short line leaves out
+    const ruleOf = {}; for (const h of hits) for (const f of h.files) ruleOf[f] = `${ruleOf[f] ? ruleOf[f] + '; ' : ''}"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}`.slice(0, 400);
     // Cursor (attach --cursor) has no line for the person at the end of a turn, so there a standing change is sent back
     // once at each prompt instead (his words of 2026-11-25 16:07): the count is kept per prompt, and a follow-up Cursor
     // sends itself (loop_count above 0) is not a prompt, so a change already sent back is not sent back again on it
@@ -500,7 +505,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       const e = (toldBefore[f] && typeof toldBefore[f] === 'object') ? toldBefore[f] : null;
       const same = !!e && e.flagged === cur; if (!same) anyNew = true;
       const by = (same && e.by && typeof e.by === 'object' && !Array.isArray(e.by)) ? Object.fromEntries(Object.entries(e.by).slice(-20)) : {};
-      toldNow[f] = { flagged: cur, before: (e && typeof e.before === 'string') ? e.before : startOf(f), head: (e && typeof e.head === 'string') ? e.head : inCommit(f), by, at: (same && e.at) ? e.at : now };
+      toldNow[f] = { flagged: cur, before: (e && typeof e.before === 'string') ? e.before : startOf(f), head: (e && typeof e.head === 'string') ? e.head : inCommit(f), by, at: (same && e.at) ? e.at : now, ...(ruleOf[f] ? { rule: ruleOf[f] } : {}), ...(asShared.includes(f) ? { shared: sharedRef } : {}) };
       // 0.2.19 (his choice of 2026-12-09, C103): a session first seen after this state was first flagged cannot have made
       // it, and is not sent back for it; the person's line and status still name it. A session with no first time kept
       // (the second copy lost, or no prompt seen) is sent back, as before.
@@ -512,6 +517,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       const tb = cursor ? '' : transcriptBegan();
       const beganAt = tb ? ((typeof kept === 'string' && Date.parse(kept) < Date.parse(tb)) ? kept : tb) : '';
       const beganAfter = !cursor && !!sessionOf && !!beganAt && !!toldNow[f].at && Date.parse(beganAt) > Date.parse(toldNow[f].at);
+      if (!beganAfter) sparedAll = false;
       if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same) && !beganAfter) fresh = true;
     }
     // never more than three send-backs from the wall in one turn (0.2.8's number; his words of 2026-11-25 16:07): an agent
@@ -537,14 +543,22 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     }
     // told, not sent back. A gamed test in this turn's commits still goes back by its own rule (section 3), as in 0.2.8:
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
-    const still = `protected paths are still changed (${desc}).${pulledPerson}`;
-    wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
+    // 0.2.19 (his words of 2026-12-09 01:40): one short line, its files named up to three; the rules, their reasons, the
+    // pulled note and what ends it are in `sawbuck status`. It was about 690 characters.
+    const hitFiles = [...new Set(hits.flatMap((h) => h.files))], nf = hitFiles.length;
+    const named = hitFiles.slice(0, 3).join(', ') + (nf > 3 ? ` and ${nf - 3} more` : '');
+    const sharedShort = !asShared.length ? '' : nf === 1 ? `, as ${sharedRef} has it` : asShared.length === nf ? `, all as ${sharedRef} has them` : `, ${asShared.length} as ${sharedRef} has ${asShared.length === 1 ? 'it' : 'them'}`;
+    const still = `${nf} protected file${nf === 1 ? '' : 's'} still changed: ${named}${sharedShort} (${cli('status')}).`;
+    wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still}`;
     // Not when the file was last written (his choice of 2026-12-08, C87): that told a change undone and made again within
     // one turn, and also every rewrite of the same content (a stash and pop, a branch round trip, a pull --rebase). The
     // same-turn redo is held and not told again in that session; status lists it (LIMITS).
     wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
     { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
-      if (!capped && sessionOf && was[sessionOf] === wallKey) wallLine = ''; }
+      if (!capped && Object.values(was).includes(wallKey)) wallLine = ''; }
+    // 0.2.19: a session C103 spares for every file of the set hears nothing of it (the brief's ask 4). The person was told
+    // where it was flagged: there it was sent back, or with enforce.maxBlocks 0 or at the cap of three, shown at once.
+    if (!capped && sparedAll) wallLine = '';
     if (!fresh && !mine) {
       markWall();
       saveState('ends');
@@ -554,7 +568,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     if (fresh) {
     wallLine = '';
     saveState('back');
-    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${pulledAgent}${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
+    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${pulledAgent}${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so in one line; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
     }
     saveState();   // told, and a gamed test of this turn goes on to its own send-back below, its last line naming this one too
   }

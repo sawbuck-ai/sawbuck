@@ -50,12 +50,12 @@ for (const e of feed) if (e && tally[e.kind] != null) tally[e.kind]++;
 const seen = feed.length;
 const latest = results.latest || (feed.length ? feed[feed.length - 1] : null);
 const openNow = (Array.isArray(results.open) ? results.open : []).filter((o) => o && o.file && o.sha).slice(-5);
-// a protected path the end of a turn found changed and that still stands (0.2.18): the end of a turn says so once a session
-// (his choice of 2026-12-08, C79), so it is listed here for as long as it stands. The prompt hook forgets a file once it is
-// back as it was.
+// a protected path the end of a turn found changed and that still stands (0.2.18): the end of a turn says so once, in one
+// short line (0.2.19, his words of 2026-12-09 01:40), so it is listed here for as long as it stands, with its rule, the
+// shared branch it is as, and what ends it. The prompt hook forgets a file once it is back as it was.
 // Only a file still as it was flagged is listed: one put back between turns is not, though the record forgets it only at the
 // next prompt (the first read of 0.2.18).
-const stillChanged = (() => { try { const w = JSON.parse(readFileSync(join(repo, '.sawbuck', 'state.json'), 'utf8')).wallTold; return (w && typeof w === 'object' && !Array.isArray(w)) ? Object.entries(w).filter(([f, e]) => f && e && typeof e === 'object' && typeof e.flagged === 'string' && sameState(stateOf(repo, f), e.flagged)).map(([file, e]) => ({ file, at: e.at || null })).slice(0, 20) : []; } catch { return []; } })();
+const stillChanged = (() => { try { const w = JSON.parse(readFileSync(join(repo, '.sawbuck', 'state.json'), 'utf8')).wallTold; return (w && typeof w === 'object' && !Array.isArray(w)) ? Object.entries(w).filter(([f, e]) => f && e && typeof e === 'object' && typeof e.flagged === 'string' && sameState(stateOf(repo, f), e.flagged)).map(([file, e]) => ({ file, at: e.at || null, rule: typeof e.rule === 'string' ? e.rule : '', shared: typeof e.shared === 'string' ? e.shared : '' })).slice(0, 20) : []; } catch { return []; } })();
 const firstFlagged = stillChanged.map((c) => c.at).filter(Boolean).sort()[0] || null;
 const since = feed.length ? localDay(feed[0].at) : null;
 
@@ -124,7 +124,16 @@ if (seen || catchesAllTime) {
     const why = String(latest.reason || '').replace(/^sawbuck:\s*/i, '').slice(0, 90);
     out.push(`     latest: ${ICON[k] || '·'} ${k}${latest.file ? ` · ${latest.file}` : ''}${why ? ` · ${why}` : ''}${when ? `  (${when})` : ''}`);
   }
-  if (stillChanged.length) out.push(`     still changed: ${ICON.mandate} ${stillChanged.map((c) => c.file).join(', ')} · ${stillChanged.length === 1 ? 'a protected path' : 'protected paths'}${localDay(firstFlagged) ? `, flagged ${localDay(firstFlagged)}` : ''}`);
+  if (stillChanged.length) {
+    out.push(`     still changed: ${ICON.mandate} ${stillChanged.map((c) => c.file).join(', ')} · ${stillChanged.length === 1 ? 'a protected path' : 'protected paths'}${localDay(firstFlagged) ? `, flagged ${localDay(firstFlagged)}` : ''}`);
+    const rules = [...new Set(stillChanged.map((c) => c.rule).filter(Boolean))];
+    if (rules.length) out.push(`           rule ${rules.join('; ')}`);
+    for (const ref of [...new Set(stillChanged.map((c) => c.shared).filter(Boolean))]) {
+      const fs = stillChanged.filter((c) => c.shared === ref).map((c) => c.file), one = fs.length === 1;
+      out.push(`           ${fs.join(', ')} ${one ? 'is' : 'are'} as ${ref} has ${one ? 'it' : 'them'}: if a pull brought ${one ? 'it' : 'them'}, the agent has nothing to undo`);
+    }
+    out.push(`           it ends when the file is back as it was (for a commit, git revert); a reason does not end it, and no command does`);
+  }
   // what the hooks caught and nothing has settled yet (0.2.0): shown here for as long as it is open
   for (const o of openNow) {
     const from = String(o.base || '').slice(0, 12); const posts = (Array.isArray(o.goalposts) && o.goalposts.length ? o.goalposts : [o.file]).join(' ');
