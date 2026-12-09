@@ -1760,6 +1760,22 @@ test('claim: a command or an edit that may change the hooks that run Sawbuck is 
   const codex = spawnSync(process.execPath, [CLI, 'hold', '--hook', d, '--codex'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: node }, cwd: d }) }).stdout || '';
   assert.match(codex, /"permissionDecision":"deny"/, 'Codex cannot ask, so it is denied');
 });
+// 0.2.18, the owner's words of 2026-12-08 ("we had to auto approve that we have to automate btter or add rules"): another
+// session's `grep ... ~/.claude/settings.json | head; <unrelated work>` was asked, because a read joined to anything else
+// was. Now the command is cut into pipelines at ; && || & and new lines, never at |, and each pipeline that names a hooks
+// file must be reads joined by pipes. The third read of 0.2.10's shape, `... | xargs sed -i`, stays one pipeline: asked.
+test('claim: a read of the hooks files joined to other work is not asked; a pipeline that names them and writes is, and so is a write elsewhere that names them', () => {
+  const d = signed(true); const w = wired(d); w.prompt('look');
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (/hooks that run Sawbuck/.test(o) ? 'hooks' : 'other') : ''; };
+  for (const r of ['grep -n -i "compact" ~/.claude/settings.json | head; P=/tmp/claims-hold-x; rm -rf $P && mkdir -p $P',
+    'cat .claude/settings.local.json | jq .hooks && npm test', 'grep -n hold .claude/settings.json 2>&1 | head -3; npm test', 'jq .hooks "$HOME/.claude/settings.json" | wc -l; ls'])
+    assert.equal(why(r), '', `a read joined to other work is not asked: ${r}`);
+  for (const r of ['grep -l hold .claude/settings.json | xargs sed -i s/hold//', 'grep -l hold .claude/settings.json |& xargs sed -i s/hold//',
+    'grep -n hold .claude/settings.json; sed -i s/hold// .claude/settings.json', 'p=.claude/settings.json; grep -n hold $p; sed -i s/hold// $p',
+    'grep -n hold .claude/settings.json > /tmp/o; npm test', 'cat .claude/settings.json & sed -i s/hold// .claude/settings.json',
+    'grep -n hold .claude/settings.json | tee .claude/settings.json; ls', 'grep -n "a;b" .claude/settings.json; npm test'])
+    assert.equal(why(r), 'hooks', `asked: ${r}`);
+});
 // a GitHub Copilot session driven through its hook file, the published package stood in for by the build under test
 const copilotSession = (d) => {
   assert.equal(sb(d, 'attach', '--github-copilot').code, 0); save(d, 'the GitHub Copilot hooks');
