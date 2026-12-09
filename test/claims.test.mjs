@@ -66,11 +66,13 @@ const fixAdd = (s) => s.replace('a-b', 'a+b');
 const breakAdd = (s) => s.replace('a+b', 'a-b');
 
 // the hooks exactly as attach wrote them
-function wired(d, session = 's', env = ENV) {
+function wired(d, session = 's', env = ENV, opts = {}) {
+  // opts.transcript: a transcript for the session, begun now, as Claude Code hands one to every hook (C103 reads its start)
+  const transcript = opts.transcript ? (() => { const f = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), `${session}.jsonl`); writeFileSync(f, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), sessionId: session }) + '\n'); return f; })() : '';
   assert.equal(sb(d, 'attach', '--claude').code, 0);
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
   let last = { status: 0, stderr: '' };   // the last hook run's exit and errors: a quiet output alone also reads like a crash
-  const run = (cmd, ev, text = 'x') => { const r = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }); last = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
+  const run = (cmd, ev, text = 'x') => { const r = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text, ...(transcript ? { transcript_path: transcript } : {}) }) }); last = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   const byMatcher = (ev, m) => (h[ev] || []).find((x) => String(x.matcher || '') === m).hooks[0].command;
   const editHook = (ev, file) => spawnSync('sh', ['-c', byMatcher(ev, 'Edit|Write|MultiEdit|NotebookEdit')], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file), old_string: 'a', new_string: 'b' }, cwd: d, session_id: session }) }).stdout || '';
   const agentEdit = (file, fn) => { editHook('PreToolUse', file); edit(d, file, fn); editHook('PostToolUse', file); };
@@ -899,6 +901,7 @@ test('claim: a protected change is sent back once, then the person is told once 
   { const o = w.stop(); assert.ok(wallLine(o), `the same turn, stop 2: a line, not a send-back: ${o.slice(0, 160)}`); }
   for (let i = 3; i <= 5; i++) assert.ok(wallHeld(d, w), `the same turn, stop ${i}: quiet, the flag held (told once in a session, C79)`);
   w.prompt('next'); assert.ok(wallHeld(d, w), 'the next prompt, nothing edited: quiet, the flag held');
+  // (a session with no transcript to read: C103 spares only a session whose transcript began after the flag)
   const v = wired(d, 's2'); v.prompt('a new session'); assert.ok(blocked(v.stop()), 'a new session is sent back once of its own: the agent that made a change always hears it'); assert.ok(wallLine(v.stop()), 'then a line');
 });
 // his words of 2026-11-25 08:50: two sessions share one record, and the one send-back must not land only on the session that
@@ -1119,7 +1122,7 @@ test('claim: reading Sawbuck\'s own installed code is not asked; running its end
   const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
   const f = '~/.npm/_npx/0a1b2c/node_modules/sawbuck/sawbuck-hook.mjs';
   for (const c of [`sed -n 480,520p ${f}`, `grep -n "still changed" ${f} | head`, `wc -l ${f}`]) assert.doesNotMatch(w.pre(c), ask, c);
-  for (const c of [`node ${f} --repo . --stop`, `grep -n x ${f}; node ${f} --stop`, `cat ${f} | node --input-type=module`]) assert.match(w.pre(c), ask, c);
+  for (const c of [`node ${f} --repo . --stop`, `grep -n x ${f}; node ${f} --stop`, `cat ${f} | node --input-type=module`, `sed -n 5p ${f} -i`, `sed -n 1p -e 1e ${f}`, `sed -n 5p ${f} --in-place`]) assert.match(w.pre(c), ask, c);   // GNU sed reads -i and -e after the file
 });
 test('limit: in Cursor, after the first send-back, Cursor may show nothing more about a standing change', () => {
   assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("Cursor, after the first send-back. Cursor's end of a turn has no line for the person, so after the agent is sent back once for a change, Cursor may show nothing more about it while it stands."));
@@ -3217,12 +3220,12 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
 // change was first flagged cannot have made it: it is not sent back for it. One running when it was flagged still is.
 // When each session was first seen is kept in the second copy (.git/sawbuck) and never moved later.
 test('claim: a session first seen after a protected change was flagged is not sent back for it; one running then still is', () => {
-  const d = signed(true); const w = wired(d, 's1'), early = wired(d, 's0');
+  const d = signed(true); const w = wired(d, 's1', ENV, { transcript: true }), early = wired(d, 's0', ENV, { transcript: true });
   early.prompt('a long task');   // s0 is running before the change
   w.prompt('loosen the check'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.9; return JSON.stringify(c, null, 2) + '\n'; });
   assert.ok(blocked(w.stop()), 'the session that made it is sent back');
   assert.ok(blocked(early.stop()), 'and one that was running when it was flagged');
-  const late = wired(d, 's2'); late.prompt('something else, after a /clear');
+  const late = wired(d, 's2', ENV, { transcript: true }); late.prompt('something else, after a /clear');
   const o = late.stop(); assert.ok(!blocked(o), `a session first seen after the flag is not sent back: ${o.slice(0, 160)}`);
   assert.match(o, /protected paths are still changed/, 'and is told once, as any session is');
   assert.match(sb(d, 'status').out, /still changed: .*promptwheel\.config\.json/, 'status lists it');
@@ -3230,6 +3233,11 @@ test('claim: a session first seen after a protected change was flagged is not se
   const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); st.sessionsBegan = { s0: new Date(Date.now() + 3600e3).toISOString() }; writeFileSync(sp, JSON.stringify(st));
   early.prompt('next'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.8; return JSON.stringify(c, null, 2) + '\n'; });
   assert.ok(blocked(early.stop()), 'a new state is a new change: sent back, whatever the state file says');
+  // the first read of C103: with no transcript to read a session is never spared, and Cursor never is (it shows no line)
+  const bare = wired(d, 's3'); bare.prompt('no transcript'); assert.ok(blocked(bare.stop()), 'no transcript: sent back, as before');
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 'c1.jsonl'); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  const cur = spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', transcript_path: tx }) }).stdout || '';
+  assert.ok(blocked(cur), `Cursor shows no line, so a new conversation there is sent back: ${cur.slice(0, 120)}`);
 });
 test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
