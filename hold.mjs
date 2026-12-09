@@ -132,6 +132,10 @@ function startHolds(repo, key = 'holds') {
   try { const b = readGuard(repo).baseline; if (b && typeof b === 'object' && b.by !== 'attach' && Object.prototype.hasOwnProperty.call(b, key)) return (b[key] && typeof b[key] === 'object' && !Array.isArray(b[key])) ? b[key] : {}; } catch {}
   return undefined;
 }
+// 0.2.18 (his words of 2026-12-08: "why cant we add these gh commands to allow list and learn from that"): holds.allow lets
+// a hold through by name. Only words to a shared place can be: nothing that publishes, merges, deletes or deploys,
+// whatever the file says (next-0.2.18/PLAN-allow-held.md).
+export const ALLOWABLE = new Set(['gh pr create', 'gh pr comment', 'gh issue comment']);
 // the repo's holds (sawbuck.config.json) and the person's own, for every repo and none (~/.sawbuck/config.json):
 // patterns add up; either one saying off turns the hold off where it says it
 export function holdConfig(repo, home = process.env.HOME || homedir(), { atStart = false } = {}) {
@@ -144,11 +148,14 @@ export function holdConfig(repo, home = process.env.HOME || homedir(), { atStart
     const n = (now && typeof now === 'object' && !Array.isArray(now)) ? now : {};
     if (!start || typeof start !== 'object' || Array.isArray(start)) return n;
     const list = (x) => (Array.isArray(x.outward) ? x.outward : []);
-    return { off: !!(n.off && start.off), outward: [...new Set([...list(start), ...list(n)])] };
+    const allowed = (x) => (Array.isArray(x.allow) ? x.allow.map(String) : []);
+    // a name is let through as off is: only when the start and now both have it
+    return { off: !!(n.off && start.off), outward: [...new Set([...list(start), ...list(n)])], allow: allowed(n).filter((a) => allowed(start).includes(a)) };
   };
   const here = strict(repo ? read(join(repo, 'sawbuck.config.json')) : {}, atStart && repo ? startHolds(repo) : undefined);
   const mine = strict(read(join(home, '.sawbuck', 'config.json')), atStart && repo ? startHolds(repo, 'homeHolds') : undefined);
-  return { off: !!(here.off || mine.off), outward: [...(Array.isArray(mine.outward) ? mine.outward : []), ...(Array.isArray(here.outward) ? here.outward : [])] };
+  const allow = [...(Array.isArray(mine.allow) ? mine.allow : []), ...(Array.isArray(here.allow) ? here.allow : [])].map(String).filter((a) => ALLOWABLE.has(a));
+  return { off: !!(here.off || mine.off), outward: [...(Array.isArray(mine.outward) ? mine.outward : []), ...(Array.isArray(here.outward) ? here.outward : [])], allow: [...new Set(allow)] };
 }
 
 // the hold a command trips, or null
@@ -157,7 +164,8 @@ export function outwardHold(command, repo) {
   const cfg = holdConfig(repo, undefined, { atStart: true });
   if (cfg.off) return null;
   const extra = (Array.isArray(cfg.outward) ? cfg.outward : []).map((p) => { try { return [String(p), new RegExp(p)]; } catch { return null; } }).filter(Boolean);
-  for (const [name, re] of [...OUTWARD, ...extra]) if (re.test(c)) return name;
+  // the first hold the command trips that is not let through: an allowed one joined to another is held for the other
+  for (const [name, re] of [...OUTWARD, ...extra]) if (re.test(c) && !cfg.allow.includes(name)) return name;
   return null;
 }
 
