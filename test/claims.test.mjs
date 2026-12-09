@@ -459,6 +459,7 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
 test('claim: a heredoc body is read for the outward holds, Python or not, wherever the shell or the command runs what it prints', () => {
   const d = signed(true); const w = wired(d); w.prompt('edit the notes'); const asks = (c) => /"permissionDecision":"ask"/.test(w.pre(c));
   const py = (body, head = 'python3 -') => `${head} <<'EOF'\n${body}\nEOF`;
+  assert.ok(asks(py("p = 'NOTES.md'\ns = open(p).read()\ns = s.replace('merge later', 'gh pr merge 12 --merge once green')\nopen(p, 'w').write(s)")), 'an edit script whose text mentions a merge is asked, as in 0.2.17 (C90 held back)');
   assert.ok(asks(py("import os\nos.system('gh pr merge 12 --merge')")), 'a body that can start a process is read as before');
   assert.ok(asks(py("import subprocess\nsubprocess.run('npm publish', shell=True)")), 'subprocess too');
   assert.ok(asks(`cat <<'EOF' | sh\ngh pr merge 12\nEOF`), 'a body fed to a shell is read as before');
