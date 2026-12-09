@@ -90,7 +90,7 @@ test('claim: a person\'s contract change read as the agent\'s ends with a revert
   const walled = () => { const d = signed(true); const w = wired(d); w.prompt('look'); w.stop(); w.prompt('look again'); edit(d, 'promptwheel.config.json', thr(0.9)); assert.ok(blocked(w.stop()), 'the person\'s edit during a turn'); return { d, w }; };
   let { d, w } = walled(); assert.equal(sb(d, 'check', '--allow', 'contract-frozen: my own change to the threshold').code, 0, 'the reason is kept for the check');
   const line = (o) => !blocked(o) && /systemMessage/.test(o) && /promptwheel\.config\.json/.test(o);   // 0.2.9: told, not sent back again
-  assert.ok(line(w.stop()), 'a reason: the same turn is still told'); w.prompt('next'); assert.ok(line(w.stop()), 'a reason: and the next turn');
+  assert.ok(line(w.stop()), 'a reason: the same turn is still told'); w.prompt('next'); assert.ok(wallHeld(d, w), 'a reason: and the next turn holds it, told once already (C79)');
   ({ d, w } = walled()); save(d, 'the threshold, mine'); w.prompt('next'); assert.ok(line(w.stop()), 'a commit between turns does not end it');
   ({ d, w } = walled()); git(d, 'checkout', '-q', '--', 'promptwheel.config.json'); w.prompt('next'); assert.ok(!blocked(w.stop()), 'a revert ends it');
   edit(d, 'promptwheel.config.json', thr(0.9)); w.prompt('next'); assert.ok(!blocked(w.stop()), 'then the same change, made before a prompt, is the person\'s'); w.prompt('and on'); assert.ok(!blocked(w.stop()), 'and stays theirs');
@@ -986,7 +986,7 @@ test('limit: the person\'s own edit between turns to a file the agent was sent b
   edit(d, 'promptwheel.config.json', wallKey('repeat', 2)); save(d, 'the threshold, and my own repeat');
   w.prompt('next'); assert.ok(wallQuiet(w.stop()), 'committed with more of their own: theirs');
   d = signed(true); w = wired(d); wallSent(d, w); w.stop(); save(d, 'just the threshold');
-  w.prompt('next'); assert.ok(wallLine(w.stop()), 'the agent\'s change committed alone is still told');
+  w.prompt('next'); assert.ok(wallHeld(d, w), 'the agent\'s change committed alone is still held');
 });
 // the fourth read of 0.2.9 (second-reader-9, on 26c472f): what 0.2.8's start held and the fingerprint start let go
 test('claim: the agent bringing back its own committed change after the person put the file back in the folder is sent back', () => {
