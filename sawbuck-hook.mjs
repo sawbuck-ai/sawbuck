@@ -490,7 +490,12 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       const same = !!e && e.flagged === cur; if (!same) anyNew = true;
       const by = (same && e.by && typeof e.by === 'object' && !Array.isArray(e.by)) ? Object.fromEntries(Object.entries(e.by).slice(-20)) : {};
       toldNow[f] = { flagged: cur, before: (e && typeof e.before === 'string') ? e.before : startOf(f), head: (e && typeof e.head === 'string') ? e.head : inCommit(f), by, at: (same && e.at) ? e.at : now };
-      if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same)) fresh = true;
+      // 0.2.19 (his choice of 2026-12-09, C103): a session first seen after this state was first flagged cannot have made
+      // it, and is not sent back for it; the person's line and status still name it. A session with no first time kept
+      // (the second copy lost, or no prompt seen) is sent back, as before.
+      const began = (G.sessionsBegan && typeof G.sessionsBegan === 'object' && !Array.isArray(G.sessionsBegan)) ? G.sessionsBegan[sessionOf] : '';
+      const beganAfter = !!sessionOf && typeof began === 'string' && !!toldNow[f].at && Date.parse(began) > Date.parse(toldNow[f].at);
+      if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same) && !beganAfter) fresh = true;
     }
     // never more than three send-backs from the wall in one turn (0.2.8's number; his words of 2026-11-25 16:07): an agent
     // that keeps changing a protected file is sent back for each new state only until then, and the turn ends with

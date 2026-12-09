@@ -577,6 +577,11 @@ switch (cmd) {
         const stDir = join(repo, '.sawbuck'); const stPath = join(stDir, 'state.json');
         let st = {}; try { st = JSON.parse(readFileSync(stPath, 'utf8')); } catch {}
         const now = new Date().toISOString();
+        // 0.2.19 (his choice of 2026-12-09, C103 "Spare it"): when each session was first seen here, kept in the second copy
+        // only and never moved later, so the end of a turn can tell a session that began after a change was first flagged.
+        { const sid = String(session || '').replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 80);
+          const g0 = readGuard(repo); const began = (g0.sessionsBegan && typeof g0.sessionsBegan === 'object' && !Array.isArray(g0.sessionsBegan)) ? g0.sessionsBegan : {};
+          if (sid && !began[sid]) writeGuard(repo, { sessionsBegan: Object.fromEntries([...Object.entries(began).slice(-49), [sid, now]]) }); }
         {   // a baseline even with no rules yet: a turn that signs a contract is judged by the contract it began with
           const prev = st.turnBaseline && typeof st.turnBaseline === 'object' ? st.turnBaseline : null;
           const stoppedSince = st.lastStopAt && st.lastPromptAt && Date.parse(st.lastStopAt) >= Date.parse(st.lastPromptAt);
