@@ -7,7 +7,7 @@ import { shareFinding } from './share.mjs';
 // Zero-dep. Usage (wired as a Stop hook): node sawbuck-hook.mjs --repo <path>
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync, lstatSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -304,7 +304,7 @@ const asksPerson = (text, file) => { const tail = String(text || '').slice(-800)
 // the wall's own send-back (0.2.9): how often is decided by what it already told (see THE WALL AT TURN LEVEL)
 const wallSend = (reason) => { process.stdout.write(JSON.stringify({ decision: 'block', reason })); process.exit(0); };
 // the wall's line when a gamed test of the same turn speaks last: that last line names the protected path too, as 0.2.8's
-// did (the third and fifth reads of 0.2.9: it waited a turn)
+// did (the third and fifth reads of 0.2.9: it waited a turn), unless it was already shown in this session (0.2.18, C79)
 let wallLine = '';
 // 0.2.18 (his choice of 2026-12-08, C79 "Once a session"): the line is shown once in a session for one standing set of
 // changes, and again when the set changes (a file, its state, or when it was first flagged). It was shown at the end of
@@ -425,7 +425,12 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // who made a commit (the held allowed-by-pull design, next-0.2.18/PLAN-allowed-by-pull.md), so this spares nothing: it
     // only says the fact. The shared branch is the remote's own default as this clone last saw it (no fetch), else the
     // branch's upstream. A file deleted on both sides is not named.
-    const sharedRef = git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') || git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}');
+    const sharedRef = (() => {
+      const head = git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD');   // left pointing at a branch the remote deleted: not used
+      if (head && git('rev-parse', '--verify', '-q', `${head}^{commit}`)) return head;
+      const up = git('rev-parse', '--symbolic-full-name', '@{upstream}');   // a local branch as the upstream is not a shared one
+      return up.startsWith('refs/remotes/') ? up.slice('refs/remotes/'.length) : '';
+    })();
     const asShared = sharedRef ? [...new Set(hits.flatMap((h) => h.files))].filter((f) => { const now = stateOf(repo, f); return now !== 'deleted' && sameState(now, stateAt(repo, sharedRef, f)); }) : [];
     const oneShared = asShared.length === 1, itThem = oneShared ? 'it' : 'them';
     const asSharedSaid = asShared.length ? ` ${asShared.join(', ')} ${oneShared ? 'is' : 'are'} as ${sharedRef} has ${itThem}: if a pull brought ${itThem}, ` : '';
@@ -456,7 +461,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // 14 of 14 times, and no repeat in the record ever changed what an agent did). A protected change, a file and what
     // was done to it, is known by the file's exact state, mode and content (contract.mjs, stateOf), the way an alert is
     // known by its fingerprint. It is sent back enforce.maxBlocks times (default 1), counted across prompts. After that,
-    // while it stands, each end of a turn leaves the person a line and the agent goes on. The change gone ends it (the
+    // while it stands, the person is left a line (once in a session since 0.2.18) and the agent goes on. The change gone ends it (the
     // prompt hook forgets it); the file in any other state is a new change, sent back once more. A commit of it, a
     // reason, a new prompt or /clear do not make it new. Whether a protected change stands at all is 0.2.8's reading of
     // the turn, unchanged: only how often it is sent back is new.
@@ -512,7 +517,11 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
     const still = `protected paths are still changed (${desc}).${pulledPerson}`;
     wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
-    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
+    // and when the file was last written: a change the person undid and the agent made again within one turn, with no prompt
+    // between to forget it, is told again (LIMITS: "A change the agent makes again in the same turn you undid it"; the first
+    // read of 0.2.18 found it silent)
+    const writtenAt = (f) => { try { return lstatSync(join(repo, f)).mtimeMs; } catch { return 0; } };
+    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}#${writtenAt(f)}`).join('\n');
     { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
       if (!capped && sessionOf && was[sessionOf] === wallKey) wallLine = ''; }
     if (!fresh && !mine) {
