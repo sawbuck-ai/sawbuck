@@ -1035,7 +1035,7 @@ test('claim: a branch the person checks out between turns is not read as a chang
 // his choice of 2026-12-08 (C87): the line is shown once in a session for one change, and a rewrite of the same content
 // is not a new one, so the redo is held, not sent back, and not told again in that session; status lists it
 test('limit: the agent making a change again in the same turn the person undid it is not sent back, and not told again in that session', () => {
-  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change in this session you are not told again; `sawbuck status` lists it."));
+  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change you are not told again; `sawbuck status` lists it."));
   const d = signed(true); const w = wired(d); wallSent(d, w); assert.ok(wallLine(w.stop()), 'told');
   w.prompt('next');
   git(d, 'checkout', '-q', '--', 'promptwheel.config.json');   // the person, in another terminal, while the turn runs
@@ -3263,10 +3263,10 @@ test('claim: a standing protected change is said to the person once, in one shor
   prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
   { const o = stop(); assert.ok(back(o), 'sent back once'); assert.match(o, lit('If you made none of these changes: undo nothing and stop, and tell the person so in one line;'), 'and asked to answer in one line when it made none of them'); }
   // a Cursor conversation shows the person no line, so its ends do not count as telling them: sent back, then its follow-up
-  const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'p' + n, ...extra }) }).stdout || '';
+  const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'c-p1', ...extra }) }).stdout || '';   // each session's prompts have their own ids
   assert.ok(back(cur({})), 'a Cursor conversation is sent back'); cur({ loop_count: 1 });
   // Codex's own line is not proven to reach the person (not run end to end): its end counts as telling only its own session
-  const cx = () => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'codex', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'x1', prompt_id: 'p' + n }) }).stdout || '';
+  const cx = () => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'codex', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'x1', prompt_id: 'x-p1' }) }).stdout || '';
   assert.ok(back(cx()), 'a Codex session is sent back'); assert.match(msg(cx()), /^Sawbuck: 1 protected file still changed: /, 'then its own line'); assert.ok(!said(cx()), 'once in that Codex session');
   { const m = msg(stop()); assert.match(m, /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml \(\S.* status\)\.$/, m); assert.ok(m.length <= 120, `one short line: ${m.length} characters`); }
   quiet('s', 'not again in this session');
