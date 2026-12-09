@@ -2154,6 +2154,26 @@ const historyHome = (msgs) => { const h = mkdtempSync(join(tmpdir(), 'claims-hom
 const rulesRun = (h, ...a) => spawnSync(process.execPath, [CLI, 'rules', ...a], { cwd: h, encoding: 'utf8', env: { ...ENV, HOME: h } }).stdout;
 test('claim: rules --prepare keeps your words, drops copies, and leaves out what looks like a secret', () => { const h = historyHome(['never use em dashes in copy', 'never use em dashes in copy', 'my token=abcd1234efgh please use it', 'key is ghp_abcdefghijklmnopqrstuvwxyz123456', '<system>noise from the harness here</system>']); const o = rulesRun(h, '--prepare'); assert.match(o, /2 that looked like secrets left out/); const t = readFileSync(join(h, '.sawbuck/rule-input.txt'), 'utf8'); assert.equal(t.trim(), 'never use em dashes in copy'); });
 test('claim: a proposed rule needs 2 quotes that are really yours; an invented quote does not count', () => { const h = historyHome(['always verify from the live registry', 'did you verify that on npm yet', 'stop saying it works before checking']); rulesRun(h, '--prepare'); const f = join(h, 'c.json'); writeFileSync(f, JSON.stringify([{ rule: 'Verify first', quotes: ['verify from the live registry', 'did you verify that on npm'] }, { rule: 'Made up', quotes: ['always verify from the live registry', 'a sentence nobody ever typed'] }])); const o = rulesRun(h, '--check', f); assert.match(o, /1 rules have at least 2 quotes/); assert.match(o, /1 dropped/); assert.match(o, /Verify first/); assert.doesNotMatch(o, /Made up/); });
+// The ctxtree session's brief of 2026-12-08 (837fee26), its shapes read from this machine's transcripts first: Claude Code keeps
+// a message the person types while the agent works as an attachment (queued_command, origin human), never as a user row,
+// so 26 of the owner's messages in 14 days, often corrections, were never read. And a user row from another session
+// (origin peer), a background task's notice, or a row a hook or the harness wrote is not the person's.
+test('claim: your words read from the history include what you typed while the agent worked, and leave out other sessions, notices and rows hooks wrote', () => {
+  const h = mkdtempSync(join(tmpdir(), 'claims-home-')); let n = 0;
+  const row = (x) => JSON.stringify({ uuid: String(++n), timestamp: `2026-01-0${n}T00:00:00.000Z`, sessionId: 's', ...x });
+  put(h, '.claude/projects/p/s.jsonl', [
+    row({ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: 'always run the whole suite before pushing' } }),
+    row({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'never commit straight to master please', origin: { kind: 'human' }, commandMode: 'prompt' } }),
+    row({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'peer words that are not the person', origin: { kind: 'peer' }, isMeta: true, commandMode: 'prompt' } }),
+    row({ type: 'user', origin: { kind: 'peer' }, message: { role: 'user', content: 'another session said to ship it now' } }),
+    row({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: 'the background task finished fine' } }),
+    row({ type: 'user', rowSource: 'hook', message: { role: 'user', content: 'a hook wrote this line here' } }),
+    row({ type: 'user', rowSource: 'harness', message: { role: 'user', content: 'the harness wrote this line here' } }),
+  ].join('\n') + '\n');
+  rulesRun(h, '--prepare');
+  const got = readFileSync(join(h, '.sawbuck', 'rule-input.txt'), 'utf8').split('\n').filter(Boolean);
+  assert.deepEqual(got, ['always run the whole suite before pushing', 'never commit straight to master please']);
+});
 test('claim: the rules command writes no rule anywhere: only its input file under ~/.sawbuck', () => { const h = historyHome(['never use em dashes in copy']); const d = repo(true); rulesRun(h, '--prepare'); assert.deepEqual(readdirSync(join(h, '.sawbuck')), ['rule-input.txt']); assert.equal(git(d, 'status', '--porcelain'), ''); });
 
 test('claim: signing writes no personal rule into a file the team shares', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.sawbuck/rules.md', 'Never use em dashes\n'); const d = repo(true); const r = spawnSync(process.execPath, [CLI, 'contract'], { cwd: d, encoding: 'utf8', env: { ...ENV, HOME: home } }); assert.equal(r.status, 0); assert.doesNotMatch(readFileSync(join(d, 'AGENTS.md'), 'utf8'), /em dashes/); });
