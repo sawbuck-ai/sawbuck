@@ -3046,10 +3046,39 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
   assert.ok(sentBack(stop()), 'sent back once');
   const told = stop(); assert.doesNotMatch(told, /"decision":"block"/); assert.match(told, /Sawbuck: protected paths are still changed[\s\S]*?is not sent back again for it/, 'then the person is told, and the turn ends');
   assert.equal(sb(d, 'check', '--allow', 'I asked for this CI change').code, 0, 'the check on the commit takes the reason');
-  prompt('thanks, now something else'); work(); { const o = stop(); assert.ok(!sentBack(o) && /workflows-frozen/.test(o), 'and the next turn is still told of it: the reason did not make the agent\'s edit the person\'s'); }
+  // 0.2.18 (his choice of 2026-12-08, C79): the person was told once in this session, so the next turn is quiet; the flag
+  // still stands, and status names it: the reason did not make the agent's edit the person's
+  prompt('thanks, now something else'); work(); { const o = stop(); assert.ok(!sentBack(o) && !/still changed/.test(o), 'the next turn in the same session is quiet'); }
+  assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml/, 'and status still names it: the reason did not make the agent\'s edit the person\'s');
   put(d, '.github/workflows/ci.yml', was); save(d, 'undo the CI change'); assert.ok(!sentBack(stop()), 'the agent undoes it, and the turn ends');
   put(d, '.github/workflows/ci.yml', now);   // the person makes the same change by hand, before their next prompt
   prompt('and one more thing'); work(); assert.ok(!sentBack(stop()), 'a change that was there when the prompt began is the person\'s');
+});
+// 0.2.18, his choice of 2026-12-08 (C79, "Once a session"): one session showed the same line at the end of 16 turns, all
+// the owner's own pulled changes. The line to the person is shown once in a session for one standing set of changes, and
+// again when the set changes; the agent's send-back is unchanged. With no session id it is shown every time, as before.
+test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
+  const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
+  put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
+  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  let n = 0;
+  const prompt = (text, sid = 's') => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, prompt_id: 'p' + n, cwd: d }); };
+  const stop = (sid = 's') => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n });
+  const back = (o) => /"decision":"block"/.test(o), line = (o) => /protected paths are still changed/.test(o);
+  prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
+  assert.ok(back(stop()), 'sent back once');
+  assert.ok(line(stop()), 'then the person is told');
+  { const o = stop(); assert.ok(!back(o) && !line(o), `and not told again in this session: ${o}`); }
+  prompt('something else'); edit(d, 'src/add.js', (x) => x + 'exports.g=()=>1\n'); save(d, 'source only');
+  { const o = stop(); assert.ok(!back(o) && !line(o), `nor at the end of the next turn: ${o}`); }
+  // the change changes: a new state is a new change, sent back once and told once
+  prompt('and on tags'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request, create]\njobs: {}\n'); save(d, 'ci: on tags');
+  assert.ok(back(stop()), 'the new state is sent back'); assert.ok(line(stop()), 'and told once more'); assert.ok(!line(stop()), 'once');
+  // a new session is told once, after its own send-back
+  prompt('hello', 's2'); assert.ok(back(stop('s2')), 'the new session is sent back once'); assert.ok(line(stop('s2')), 'and told'); assert.ok(!line(stop('s2')), 'once');
+  // no session id: as before, every time
+  prompt('no id', ''); stop(''); assert.ok(line(stop('')) && line(stop('')), 'with no session id it is told every time');
+  assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
 });
 test('claim: signing with --full says who may let a pull request through, and names the setting for a repo with one person in it', () => {
   const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); const r = sb(d, 'contract', '--full'); assert.equal(r.code, 0);
