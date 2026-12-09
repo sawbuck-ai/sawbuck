@@ -25,7 +25,7 @@ export function prepareRules({ home = homedir() } = {}) {
     onEvent: (e) => {
       if (e.type !== 'user') return;
       const t = (typedText(e.message) || '').replace(/\s+/g, ' ').trim();
-      if (t.length < 8 || t.length > 400 || /^[<[]/.test(t) || t.startsWith('Caveat:') || t.startsWith('This session is being continued')) return;
+      if (t.length < 8 || t.length > 400 || /^[<[!]/.test(t) || t.startsWith('Caveat:') || t.startsWith('This session is being continued')) return;
       const k = norm(t).slice(0, 120);
       if (seen.has(k)) return;
       seen.add(k);

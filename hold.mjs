@@ -60,7 +60,11 @@ export function holdsReadsOnly(command) {
 // so it is asked, as the third read of 0.2.10 found it must be. A write elsewhere in the command has to name the file to
 // reach it, and that pipeline is not a read; one that does not name it passed before too. |& is a pipe, and a copy of one
 // output onto another (2>&1) is not a cut.
+// A word that stands for an earlier one ($_ is the last word of the command before it, so `grep -l x F; sed -i ... "$_"`
+// writes F without naming it: the second read of 0.2.18) leaves the whole command to the older rule.
+const EARLIER_WORD = /\$_(?![A-Za-z0-9_])|\$\{_\}|(^|[^\\])!(?:\$|\^|\*|!|-?\d|[A-Za-z?#])/;
 export function hooksFileReadsOnly(command) {
+  if (EARLIER_WORD.test(String(command || ''))) return false;
   const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~').replace(/\|&/g, '|').replace(/\d*>&\d+/g, ' ');
   const naming = c.split(/\n|;|&&|\|\||&/).filter((x) => HOOKS_FILE.test(x));
   return naming.length > 0 && naming.every((x) => { const segs = x.split('|').map((y) => y.replace(TO_NULL, '').trim()); return segs.every((y) => y && HOLDS_READ.test(y)); });
