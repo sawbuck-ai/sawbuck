@@ -132,7 +132,7 @@ if (seen || catchesAllTime) {
       const fs = stillChanged.filter((c) => c.shared === ref).map((c) => c.file), one = fs.length === 1;
       out.push(`           ${fs.join(', ')} ${one ? 'is' : 'are'} as ${ref} has ${one ? 'it' : 'them'}: if a pull brought ${one ? 'it' : 'them'}, the agent has nothing to undo`);
     }
-    out.push(`           it ends when the file is back as it was (for a commit, git revert); a reason does not end it, and no command does`);
+    out.push(`           it ends when the file is back as it was (for a commit, git revert); a reason does not end it`);
   }
   // what the hooks caught and nothing has settled yet (0.2.0): shown here for as long as it is open
   for (const o of openNow) {

@@ -53,7 +53,7 @@ export function profileCli(args, home = homedir()) {
   if (sub === 'import') {
     const f = args.filter((a) => !a.startsWith('-'))[1]; if (!f) return { code: 64, text: 'sawbuck: profile import needs the file: sawbuck profile import my-profile.json' };
     const r = profileImport(f, home); if (r.error) return { code: 1, text: `sawbuck: ${r.error}` };
-    return { text: `sawbuck: profile imported: ${r.rules} rule${r.rules === 1 ? '' : 's'} added to ~/.claude/CLAUDE.md, ${r.holds} command${r.holds === 1 ? '' : 's'} to ask about added to ~/.sawbuck/config.json (what was already there is kept).${r.allowSkipped ? ' holds.allow was not imported: what you let through is yours to set on this machine.' : ''}` };
+    return { text: `sawbuck: profile imported: ${r.rules} rule${r.rules === 1 ? '' : 's'} added to ~/.claude/CLAUDE.md, ${r.holds} hold${r.holds === 1 ? '' : 's'} added to ~/.sawbuck/config.json (what was already there is kept).${r.allowSkipped ? ' holds.allow was not imported: what you let through is yours to set on this machine.' : ''}` };
   }
   return { text: profileView(home) };
 }

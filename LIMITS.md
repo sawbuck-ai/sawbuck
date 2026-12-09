@@ -29,7 +29,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
   to be sent back by. The same for a contract that is deleted before its first commit and left deleted. What
   holds: the check on the commit and on a pull request, which read the contract as it was before the change.
 - **A change the agent makes again in the same turn you undid it.** When you undo a sent-back protected change
-  while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change in this session you are not told again; `sawbuck status` lists it. Undo it between turns, and the agent making it again is
+  while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change you are not told again; `sawbuck status` lists it. Undo it between turns, and the agent making it again is
   sent back.
 - **A committed change you leave on another branch.** A protected change the agent committed is not flagged
   again when you check out another branch and then come back to the first one.
@@ -50,7 +50,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **Your own setting, while the agent's change stands.** While a change the agent made to a protected file is still
   in the last commit (it committed it, or your own commit swept it in), or after a turn that never reached its end, a
   setting you commit in sawbuck.config.json counts only once that change is gone; until then the one from before
-  holds. A setting changed with a `!` line during a turn counts from your next prompt (a hold you add, at once).
+  holds. A setting changed with a `!` line during a turn counts from your next prompt (a command you add to ask about, at once).
 - **A sawbuck.config.json that is a link.** Where the contract protects it, its `enforce.maxBlocks`,
   `enforce.remindTurns` and `off` are not read, so the defaults hold, and a command in its list counts as the file is now: a
   change to what it points to counts at once.
@@ -90,7 +90,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **A limit of the hooks file.** `.claude/settings.local.json` is kept out of git, so taking the hooks out of it shows in no diff, and the check cannot see it. `sawbuck doctor` can: it reads the receipt and says the hooks are gone, or that the set is incomplete (a missing Stop hook, say). `sawbuck attach --shared` avoids it: the hooks go in a tracked file, and a removal shows in git.
 - **A limit of the git hook.** `attach --git` pins the hook to the checkout it was attached from, so a commit made in a linked git worktree is not checked. A hooks folder inside the work tree (`core.hooksPath`, as husky sets it) is refused, and attach prints the line to add by hand; `detach`, `doctor` and `status` do not know about a line added that way.
 - **A hooks folder every repo shares.** With a global `core.hooksPath` git runs hooks from that one folder, so `attach --git` puts its block there, in a file outside your repo, for the first repo you attach. For a second repo it says the folder is shared and writes nothing (before 0.1.73 it said "already attached", which was not true of that repo). In those repos use `attach` (Claude Code) or `attach --shared`.
-- **Two ways round the second copy are open.** A record rewritten to say you allowed the change copies your yes, and nothing kept on your machine can tell a copy from the real thing. And an agent that removes both copies has removed both; the hold asks you first when a command or an edit names either folder, the folder in your home where a turn's beginning is kept when there was no repository (`~/.sawbuck/began/`), or your own list of commands to ask about (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.
+- **Two ways round the second copy are open.** A record rewritten to say you allowed the change copies your yes, and nothing kept on your machine can tell a copy from the real thing. And an agent that removes both copies has removed both; Sawbuck asks you first when a command or an edit names either folder, the folder in your home where a turn's beginning is kept when there was no repository (`~/.sawbuck/began/`), or your own list of commands to ask about (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.
 - **The hooks files, unnamed.** A command that changes Claude Code's settings or another hooks file without naming
   it is not seen, and the end of a turn does not compare `.claude/settings.local.json` with the turn's start, as git
   ignores that file.

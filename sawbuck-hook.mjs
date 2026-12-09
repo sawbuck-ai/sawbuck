@@ -322,14 +322,18 @@ let wallLine = '';
 // ever prompt"): once for that set in any session, since runwatch now clears idle sessions by itself and once a session
 // was still every few prompts. Said again when the set changes (a file, its state, or when it was first flagged). Only
 // the line to the person is counted; the send-back to the agent is unchanged. No session id counts as a session.
+// Where it was said decides how far it counts (the first read of 0.2.19): a Claude Code session's end counts for every
+// session; Codex's, whose line is not proven to reach the person (not run end to end), only for that Codex session, as
+// C79 had it; Cursor and GitHub Copilot show the person no line at a turn's end, so nothing was said there.
 let wallKey = '';
+const mapOf = (x) => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
+const shownHereKey = () => `${by || '-'}:${sessionOf || '-'}`;
 const markWall = () => {
   if (!wallLine || !wallKey) return;
-  if (by === 'cursor' || by === 'github-copilot') return;   // they show the person no line at a turn's end: nothing was said there
-  const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
-  const k = sessionOf || '-';
-  const kept = Object.entries(was).filter(([s]) => s !== k).slice(-19);
-  st.wallShown = Object.fromEntries([...kept, [k, wallKey]]);
+  if (by === 'cursor' || by === 'github-copilot') return;
+  const [field, k] = by === 'claude' ? ['wallShown', sessionOf || '-'] : ['wallShownElse', shownHereKey()];
+  const kept = Object.entries(mapOf(st[field])).filter(([s]) => s !== k).slice(-19);
+  st[field] = Object.fromEntries([...kept, [k, wallKey]]);
 };
 // 0.2.15: a change the person approved in the session, said once at a quiet end of the turn (ask.mjs)
 let approvedSaid = ''; let approvedSaidFiles = [];
@@ -430,7 +434,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     for (const f of Object.keys(files)) if (Object.prototype.hasOwnProperty.call(baseline, f) && baseline[f] && baseline[f] !== 'deleted') before[f] = baseline[f];
     for (const f of Object.keys(files)) if (approvedHash(f) && approvedHash(f) !== 'deleted') before[f] = approvedHash(f);   // what the person approved is what stays
     st.lastViolation = { at: now, sha: (base && base.sha) || null, files, ...(Object.keys(before).length ? { before } : {}) };
-  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; }   // nothing protected is changed: the wall forgets what it told
+  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; if (st.wallShownElse) delete st.wallShownElse; }   // nothing protected is changed: the wall forgets what it told
   saveState();
   if (hits.length) {
     const desc = hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}: ${h.files.join(', ')}${h.committed ? ' [this rule is in the committed contract; editing promptwheel.config.json in the working tree does not lift it]' : ''}`).join('; ');
@@ -484,7 +488,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // Counted in each session (his words 2026-11-25 08:50, "lets make sure that situation doesnt happen"): two sessions
     // share one record, so the one send-back could land on the session that did not make the change while the one that
     // did got only lines. Each session whose turn ends with the change standing is sent back once for it.
-    const toldNow = {}; let fresh = false, anyNew = false, sparedAll = true;
+    const toldNow = {}; let fresh = false, anyNew = false;
     // 0.2.19: the rule of each file and the shared branch it is as, kept for status, which says what the short line leaves out
     const ruleOf = {}; for (const h of hits) for (const f of h.files) ruleOf[f] = `${ruleOf[f] ? ruleOf[f] + '; ' : ''}"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}`.slice(0, 400);
     // Cursor (attach --cursor) has no line for the person at the end of a turn, so there a standing change is sent back
@@ -507,7 +511,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       const by = (same && e.by && typeof e.by === 'object' && !Array.isArray(e.by)) ? Object.fromEntries(Object.entries(e.by).slice(-20)) : {};
       toldNow[f] = { flagged: cur, before: (e && typeof e.before === 'string') ? e.before : startOf(f), head: (e && typeof e.head === 'string') ? e.head : inCommit(f), by, at: (same && e.at) ? e.at : now, ...(ruleOf[f] ? { rule: ruleOf[f] } : {}), ...(asShared.includes(f) ? { shared: sharedRef } : {}) };
       // 0.2.19 (his choice of 2026-12-09, C103): a session first seen after this state was first flagged cannot have made
-      // it, and is not sent back for it; the person's line and status still name it. A session with no first time kept
+      // it, and is not sent back for it; status still names it, and the line is said once, wherever it first can be. A session with no first time kept
       // (the second copy lost, or no prompt seen) is sent back, as before.
       // When the session began is read from Claude Code's own transcript (its first time), or the time the prompt hook kept,
       // whichever is earlier (the first read of C103: a kept time can come late, for a session that fell out of the kept
@@ -517,7 +521,6 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       const tb = cursor ? '' : transcriptBegan();
       const beganAt = tb ? ((typeof kept === 'string' && Date.parse(kept) < Date.parse(tb)) ? kept : tb) : '';
       const beganAfter = !cursor && !!sessionOf && !!beganAt && !!toldNow[f].at && Date.parse(beganAt) > Date.parse(toldNow[f].at);
-      if (!beganAfter) sparedAll = false;
       if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same) && !beganAfter) fresh = true;
     }
     // never more than three send-backs from the wall in one turn (0.2.8's number; his words of 2026-11-25 16:07): an agent
@@ -554,11 +557,10 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // one turn, and also every rewrite of the same content (a stash and pop, a branch round trip, a pull --rebase). The
     // same-turn redo is held and not told again in that session; status lists it (LIMITS).
     wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
-    { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
-      if (!capped && Object.values(was).includes(wallKey)) wallLine = ''; }
-    // 0.2.19: a session C103 spares for every file of the set hears nothing of it (the brief's ask 4). The person was told
-    // where it was flagged: there it was sent back, or with enforce.maxBlocks 0 or at the cap of three, shown at once.
-    if (!capped && sparedAll) wallLine = '';
+    // said once (0.2.19): not again where a Claude Code session showed it, or where this Codex session did. A session C103
+    // spares is spared the send-back, not the line: where no line reached the person yet (the change flagged in Cursor),
+    // it is told there, once (the first read of 0.2.19)
+    if (!capped && (Object.values(mapOf(st.wallShown)).includes(wallKey) || mapOf(st.wallShownElse)[shownHereKey()] === wallKey)) wallLine = '';
     if (!fresh && !mine) {
       markWall();
       saveState('ends');
