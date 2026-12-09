@@ -102,7 +102,7 @@ async function tryIt(repo, cfg, n) {
   const { back, unread, signed } = await readCommits(repo, cfg, commits);
   const P = back.filter((b) => b.paths.length).length, W = back.filter((b) => b.worse.length).length;
   const tally = (list) => { const t = new Map(); for (const x of list) t.set(x, (t.get(x) || 0) + 1); return [...t].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', '); };
-  const o = [`sawbuck contract --try: nothing was written. Your last ${commits.length} commit${commits.length === 1 ? '' : 's'}, held against the contract a real run would write:`];
+  const o = [`sawbuck contract --try: nothing was written. Your last ${commits.length} commit${commits.length === 1 ? '' : 's'}, checked against the contract a real run would write:`];
   o.push(`  ${commits.length - back.length - unread - signed} would have passed.`);
   if (signed) o.push(`  ${signed} is the commit that signed the contract (a rule does not apply to the change that adds it).`);
   if (back.length) {

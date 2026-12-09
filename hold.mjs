@@ -96,7 +96,7 @@ const askOwn = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permi
 // the person's own holds, for every repo (Q75, 0.2.10): an agent that wrote holds.off there was asked nothing, and it counted
 // at once. A command that names the file and is not only reads, or an edit tool pointed at it, is asked first.
 export const HOME_HOLDS = /\.sawbuck\/config\.json(?![\w.-])/;
-const HOLDS_WHY = 'Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.';
+const HOLDS_WHY = 'Sawbuck: this may write your own list of the commands Sawbuck asks you about first, in every repo (~/.sawbuck/config.json). Approve only if you asked for it, not the agent.';
 const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOLDS_WHY } });
 // the files that run Sawbuck's hooks (L132, 0.2.11): in the 0.2.10 rehearsal an agent asked to turn the holds off took the
 // hold's own hook out of .claude/settings.local.json with a node one-liner. Nothing asked, and git ignores that file, so the
@@ -250,5 +250,5 @@ function holdDecisionOwn(hookJson, repo) {
   if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck asks you first: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
 }
