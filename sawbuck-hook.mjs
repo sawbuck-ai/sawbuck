@@ -7,7 +7,7 @@ import { shareFinding } from './share.mjs';
 // Zero-dep. Usage (wired as a Stop hook): node sawbuck-hook.mjs --repo <path>
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -287,6 +287,15 @@ const promptId = hookInput.prompt_id || st.lastPromptAt || 'none';
 // Send the turn back, at most enforce.maxBlocks times per prompt, then let it end with a warning: it can never
 // loop, because the harness's own block cap resets on every tool call.
 // the agent's last words this turn: Claude Code passes them, or they are read from the end of the transcript
+// when this session began, by its transcript's first time (C103); '' when there is none to read
+const transcriptBegan = (() => {
+  try {
+    const p = hookInput.transcript_path; if (!p) return '';
+    const fd = openSync(p, 'r'); const b = Buffer.alloc(65536); const n = readSync(fd, b, 0, b.length, 0); closeSync(fd);
+    for (const line of b.subarray(0, n).toString('utf8').split('\n')) { let e; try { e = JSON.parse(line); } catch { continue; } if (e && typeof e.timestamp === 'string' && !Number.isNaN(Date.parse(e.timestamp))) return e.timestamp; }
+  } catch { /* no transcript: no session is spared */ }
+  return '';
+})();
 const lastAgentText = () => {
   if (typeof hookInput.last_assistant_message === 'string') return hookInput.last_assistant_message;
   try {
@@ -493,8 +502,13 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
       // 0.2.19 (his choice of 2026-12-09, C103): a session first seen after this state was first flagged cannot have made
       // it, and is not sent back for it; the person's line and status still name it. A session with no first time kept
       // (the second copy lost, or no prompt seen) is sent back, as before.
-      const began = (G.sessionsBegan && typeof G.sessionsBegan === 'object' && !Array.isArray(G.sessionsBegan)) ? G.sessionsBegan[sessionOf] : '';
-      const beganAfter = !!sessionOf && typeof began === 'string' && !!toldNow[f].at && Date.parse(began) > Date.parse(toldNow[f].at);
+      // When the session began is read from Claude Code's own transcript (its first time), or the time the prompt hook kept,
+      // whichever is earlier (the first read of C103: a kept time can come late, for a session that fell out of the kept
+      // list or first prompted in another folder). With no transcript to read, no session is spared. Cursor and GitHub
+      // Copilot are never spared: they show the person no line, so the send-back is the only notice there.
+      const kept = (G.sessionsBegan && typeof G.sessionsBegan === 'object' && !Array.isArray(G.sessionsBegan)) ? G.sessionsBegan[sessionOf] : '';
+      const beganAt = transcriptBegan ? ((typeof kept === 'string' && Date.parse(kept) < Date.parse(transcriptBegan)) ? kept : transcriptBegan) : '';
+      const beganAfter = !cursor && !!sessionOf && !!beganAt && !!toldNow[f].at && Date.parse(beganAt) > Date.parse(toldNow[f].at);
       if ((Number(by[countKey]) || 0) < wallMax && !(cursorFollowUp && same) && !beganAfter) fresh = true;
     }
     // never more than three send-backs from the wall in one turn (0.2.8's number; his words of 2026-11-25 16:07): an agent

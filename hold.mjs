@@ -72,7 +72,8 @@ export function hooksFileReadsOnly(command) {
 // A read of Sawbuck's own code runs nothing (the ctxtree session's brief of 2026-12-09: `sed -n` and `grep` on the copy in
 // npm's cache were asked three times in an evening as running the end-of-turn check by hand). Plain reads, and sed printing
 // a range of lines (no -i, no other command), joined by pipes; anything else in the command leaves the question as it was.
-const SED_PRINT = /^\s*sed\s+-n\s+(['"]?)\d+(?:,\d+)?p\1(?:\s[^;&|<>`$\n()]*)?$/;
+// (no option after the line range: GNU sed reads -i or -e after the file too, the first read of 0.2.19)
+const SED_PRINT = /^\s*sed\s+-n\s+(['"]?)\d+(?:,\d+)?p\1(?:\s+(?!-)[^\s;&|<>`$()]+)*\s*$/;
 export function readsCodeOnly(command) {
   const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
