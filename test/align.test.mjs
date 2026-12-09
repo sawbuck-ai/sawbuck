@@ -5,13 +5,16 @@ import { TMP_HOME } from '../testkit.mjs';   // first: a throwaway HOME and temp
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { realpathSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
 // Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
 const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
+// Claude Code's folder name for a repo, from its real path: on Windows the temp folder comes back in its short form
+// (RUNNER~1), while git and Claude Code name the long one (runneradmin)
+const claudeDir = (d) => realpathSync.native(d).replace(/[^A-Za-z0-9]/g, '-');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'sawbuck.mjs');
@@ -84,7 +87,7 @@ test('align --since reads from the commit named, and no further back', () => {
 test('align reads from where this Claude Code session began, by the first time in its transcript and nothing else', () => {
   const d = project({ dates: true }); sign(d, '2026-01-01T12:30:00Z');
   // the session began at 11:30, after "add g" and before "make the tests pass". Its first line holds a time and this folder.
-  const dir = join(TMP_HOME, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-')); mkdirSync(dir, { recursive: true });
+  const dir = join(TMP_HOME, '.claude', 'projects', claudeDir(d)); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'session.jsonl'), JSON.stringify({ type: 'user', timestamp: '2026-01-01T11:30:00.000Z', cwd: d, sessionId: 's', message: { role: 'user', content: 'words that are never read' } }) + '\n');
   const r = sb(['align', '--json'], d, { TZ: 'UTC' });
   assert.equal(r.status, 0, r.stderr);

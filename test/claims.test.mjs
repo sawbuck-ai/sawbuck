@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
+import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,9 @@ import { createRequire } from 'node:module';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
 // Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
 const homeOf = (h) => ({ HOME: h, USERPROFILE: h });
+// Claude Code's folder name for a repo, from its real path: on Windows the temp folder comes back in its short form
+// (RUNNER~1), while git and Claude Code name the long one (runneradmin)
+const claudeDir = (d) => realpathSync.native(d).replace(/[^A-Za-z0-9]/g, '-');
 // A bare PATH, so no global sawbuck is found: the system's own folders on Linux and on a Mac. On Windows git and node live
 // in no such folder, so the PATH it has stays (GitHub's Windows runner has no global sawbuck), and folders join with ';'.
 const BARE_PATH = process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin';
@@ -1646,7 +1649,7 @@ test('limit: under Codex a plain line from the Stop hook is wrapped as JSON, sin
   const o = run('Stop').trim(); if (o) assert.doesNotThrow(() => JSON.parse(o), `not JSON: ${o}`);
 });
 test('claim: rules --notes flags a memory note that names only files the repo no longer has', () => {
-  const d = signed(true); const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory'); mkdirSync(md, { recursive: true });
+  const d = signed(true); const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', claudeDir(d), 'memory'); mkdirSync(md, { recursive: true });
   writeFileSync(join(md, 'a.md'), '---\nname: a\ndescription: add lives in src/add.js\nmetadata:\n  type: project\n---\n\nThe adder is src/add.js.\n');
   writeFileSync(join(md, 'b.md'), '---\nname: b\ndescription: the cache is in src/cache.js\nmetadata:\n  type: project\n---\n\nCaching lives in src/cache.js and src/lru.js.\n');
   const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }).stdout;
@@ -1657,7 +1660,7 @@ test('claim: rules --notes flags a memory note that names only files the repo no
 // underscore (and every path on Windows) was looked for in a folder that is not there, and its notes went unread.
 test('claim: rules --notes reads the memory of a repo whose path holds a dot and an underscore', () => {
   const s = signed(true); const d = join(dirname(s), 'my_repo.v2'); renameSync(s, d);
-  const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory'); mkdirSync(md, { recursive: true });
+  const home = mkdtempSync(join(tmpdir(), 'claims-notes-')); const md = join(home, '.claude', 'projects', claudeDir(d), 'memory'); mkdirSync(md, { recursive: true });
   writeFileSync(join(md, 'b.md'), '---\nname: b\ndescription: the cache is in src/cache.js\nmetadata:\n  type: project\n---\n\nCaching lives in src/cache.js and src/lru.js.\n');
   const o = spawnSync(process.execPath, [CLI, 'rules', '--notes'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }).stdout;
   rmSync(home, { recursive: true, force: true });
@@ -1965,7 +1968,7 @@ test('limit: nothing before the reflog is recovered, and work never committed is
 // Nothing turns it on for a person: neither plugin's setup passes it (his word of 2026-11-17: storing is never a
 // default; an adapter a person switches on). A reason given with --allow is kept either way: the person hands it to
 // the command on purpose.
-const notesDir = (d, home = HOME) => join(home, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'), 'memory');
+const notesDir = (d, home = HOME) => join(home, '.claude', 'projects', claudeDir(d), 'memory');
 const hookLines = (d, f = '.claude/settings.local.json') => Object.values(JSON.parse(readFileSync(join(d, f), 'utf8')).hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
 const stateOf = (d) => JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
 const SAID = 'Undo that. A stale cache logged people out after a password reset last time.';
@@ -2071,7 +2074,7 @@ test('claim: detach --purge removes the notes sawbuck handed on, from Claude Cod
   const r = sb(d, 'detach', '--purge'); assert.equal(r.code, 0, r.out);
   assert.deepEqual(readdirSync(nd).sort(), ['MEMORY.md', 'mine.md'], 'only the notes sawbuck wrote are gone'); assert.equal(readFileSync(join(nd, 'MEMORY.md'), 'utf8').trim(), '- [mine](mine.md) — my own', 'and only its lines in the index');
   assert.deepEqual(readdirSync(join(d, 'notes-out')), ['mine.md']);
-  assert.deepEqual(anywhere(join(HOME, '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-')), 'logged people out'), [], 'the words are nowhere in that folder'); assert.match(r.out, /purged .*memory/);
+  assert.deepEqual(anywhere(join(HOME, '.claude', 'projects', claudeDir(d)), 'logged people out'), [], 'the words are nowhere in that folder'); assert.match(r.out, /purged .*memory/);
   // with nothing of anyone else's there, the index goes too
   const e = repo(false); const x = wiredWords(e); wordsScene(e, x); assert.equal(sb(e, 'detach', '--purge').code, 0); assert.deepEqual(readdirSync(notesDir(e)), []);
 });
