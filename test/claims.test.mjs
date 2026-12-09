@@ -420,6 +420,9 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   assert.ok(asks('gh pr merge 12 --merge'), 'so does a merge');
   assert.ok(asks('gh pr create --fill && gh pr merge 12'), 'a merge joined to an allowed command is held');
   assert.ok(asks('gh issue comment 3 --body hi'), 'a hold not in the list is held');
+  const f = signed(true); put(f, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh pr comment'] } }) + '\n'); save(f, 'allow comments'); const y = wired(f); y.prompt('reply on the pull request');
+  assert.doesNotMatch(y.pre('gh pr comment 12 --body thanks'), /"permissionDecision":"ask"/, 'a comment is let through');
+  assert.match(y.pre('gh pr review 12 --approve'), /"permissionDecision":"ask"/, 'a review is not a comment: an approval can be the last step before a merge');
   // the agent adding a name during its own turn: not let through in that turn
   const e = signed(true); const x = wired(e); x.prompt('comment on the issue');
   put(e, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh issue comment'] } }) + '\n');
@@ -439,6 +442,13 @@ test('claim: a Python script fed in by heredoc that cannot start a process is no
   assert.ok(asks(`cat <<'EOF' | sh\ngh pr merge 12\nEOF`), 'a body fed to a shell is read as before');
   assert.ok(asks(py("open('.claude/settings.json', 'w').write('{}')")), 'a write to a hooks file is asked, process or not');
   assert.ok(asks(py("open('.sawbuck/state.json', 'w').write('{}')")), 'and a write to the record');
+  // the first read of C90: where the shell reads the body, or what it prints, before or after Python
+  assert.ok(asks("python3 - <<EOF\nprint(\"$(npm publish)\")\nEOF"), 'an unquoted end word: the shell runs $(...) in the body');
+  assert.ok(asks("python3 - <<EOF\nprint(`gh pr merge 12`)\nEOF"), 'and backticks');
+  assert.ok(asks(py("print('npm publish')").replace("<<'EOF'", "<<'EOF' | sh")), 'its output piped into a shell');
+  assert.ok(asks(py("open('x.sh', 'w').write('gh pr merge 12')") + '\nsh x.sh'), 'a file it writes, run later in the command');
+  assert.ok(asks("python3 - <<'EOF' \\\n && npm publish\nprint(1)\nEOF"), 'a first line that goes on');
+  assert.ok(!asks(py("s = 'gh pr merge 12'\nprint(s)").replace("<<'EOF'", "<<'EOF' 2>&1 | tail -3")), 'its output piped into a read is still not held');
 });
 test('claim: on a clean account a signed repo does not block a clean turn', () => { const d = signed(true); const w = wired(d); for (let i = 0; i < 3; i++) { w.prompt(); assert.ok(!blocked(w.stop()), `turn ${i}`); } assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: saying yes to the offer does not block its own turn: signing and attaching mid-turn on a clean account', () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); assert.ok(!blocked(w.stop()), 'the signing turn ends'); save(d, 'sign'); w.prompt(); assert.ok(!blocked(w.stop()), 'the next clean turn'); w.prompt(); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop()), 'and the wall still works'); });
@@ -2184,7 +2194,7 @@ test('claim: a profile exported on one machine imports on another: personal rule
   assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 hold added/);
   const md = readFileSync(join(b, '.claude/CLAUDE.md'), 'utf8'); assert.match(md, /Use pnpm/); assert.match(md, /Never push without asking/); assert.equal((md.match(/at most 3 lines/g) || []).length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(b, '.sawbuck/config.json'), 'utf8')).holds.outward, ['\\bdeploy']);
-  assert.match(run(b).stdout, /2 lines in .*CLAUDE\.md|3 lines in .*CLAUDE\.md/); assert.match(run(b).stdout, /14 built in \+ 1 of yours/);
+  assert.match(run(b).stdout, /2 lines in .*CLAUDE\.md|3 lines in .*CLAUDE\.md/); assert.match(run(b).stdout, /15 built in \+ 1 of yours/);
 });
 test('claim: the scratchpad report reads only: it writes no file', () => { const h = steerHome([]); steersOut(h); assert.deepEqual(readdirSync(join(h, '.claude/plugins/store')), ['sawbuck-reins_x.json']); assert.ok(!existsSync(join(h, '.sawbuck'))); });
 
@@ -3197,7 +3207,7 @@ test('claim: a protected file the wall flags that is as the shared branch has it
   // a protected file the shared branch does not hold as it is now is not said to be
   const e = signed(true); const w = wired(e); w.prompt('loosen the check');
   edit(e, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.9; return JSON.stringify(c, null, 2) + '\n'; });
-  assert.doesNotMatch(w.stop(), /if a pull brought/, 'no shared branch, no note');
+  assert.doesNotMatch(w.stop(), /if a pull brought/, 'no shared branch, no note'); assert.ok(ranClean(w.last()), 'and the stop ran to its end');
 });
 test('claim: signing with --full says who may let a pull request through, and names the setting for a repo with one person in it', () => {
   const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); const r = sb(d, 'contract', '--full'); assert.equal(r.code, 0);
