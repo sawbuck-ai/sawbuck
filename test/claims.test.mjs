@@ -3241,30 +3241,43 @@ test('claim: a session first seen after a protected change was flagged is not se
   const cur = spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', transcript_path: tx }) }).stdout || '';
   assert.ok(blocked(cur), `Cursor shows no line, so a new conversation there is sent back: ${cur.slice(0, 120)}`);
 });
-test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
+// 0.2.19, the owner's words of 2026-12-09 01:40 in the ctxtree session (8e09c8bf t7; its brief, runwatch 43035884): "yes
+// whatever will improve this, if we need more improvements or to default this into a truncated state so they dont get
+// hammered with it ever prompt consider that too". Past C79's once a session: runwatch now clears idle sessions by itself,
+// so once a session was still every few prompts. The person's line is short, said once for a change in whichever session
+// ends a turn first, and again only when the change changes; a session C103 spares hears nothing of it; status says the
+// rest. The send-back keeps its measured sentences and asks the agent to answer in one line when it made none of them.
+test('claim: a standing protected change is said to the person once, in one short line, in whichever session ends first; a spared session hears nothing; status says the rest', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
   let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   let n = 0;
   const prompt = (text, sid = 's') => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, prompt_id: 'p' + n, cwd: d }); };
-  const stop = (sid = 's') => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n });
-  const back = (o) => /"decision":"block"/.test(o), line = (o) => /protected paths are still changed/.test(o);
+  const stop = (sid = 's', extra = {}) => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n, ...extra });
+  const back = (o) => /"decision":"block"/.test(o), said = (o) => /still changed/.test(o);
+  const msg = (o) => { try { return JSON.parse(o).systemMessage || ''; } catch { return ''; } };
+  const quiet = (sid, why, extra) => { const { o, held } = heldBy(d, () => stop(sid, extra), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !said(o) && held, `${why}, the flag held: ${o.slice(0, 200)}`); };
+  prompt('a long task', 's0');   // s0 is running before the change
   prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
-  assert.ok(back(stop()), 'sent back once');
-  assert.ok(line(stop()), 'then the person is told');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `and not told again in this session, the flag held: ${o}`); }
-  prompt('something else'); edit(d, 'src/add.js', (x) => x + 'exports.g=()=>1\n'); save(d, 'source only');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `nor at the end of the next turn, the flag held: ${o}`); }
-  // the change changes: a new state is a new change, sent back once and told once
+  { const o = stop(); assert.ok(back(o), 'sent back once'); assert.match(o, lit('If you made none of these changes: undo nothing and stop, and tell the person so in one line;'), 'and asked to answer in one line when it made none of them'); }
+  { const m = msg(stop()); assert.match(m, /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml \(\S.* status\)\.$/, m); assert.ok(m.length <= 120, `one short line: ${m.length} characters`); }
+  quiet('s', 'not again in this session');
+  // s0 was running when it was flagged: sent back once, as before, and the person, told already, is not told again there
+  assert.ok(back(stop('s0')), 'a session running when it was flagged is still sent back');
+  quiet('s0', 'and the person is not told again in it');
+  // a session begun after the flag: C103 spares it, and it says nothing of the change
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl'); prompt('hello', 's2'); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  quiet('s2', 'a session begun after the flag hears nothing of it', { transcript_path: tx });
+  // with no session id: sent back, as before, and not told again
+  prompt('no id', ''); assert.ok(back(stop('')), 'no session id: sent back'); quiet('', 'and the person is not told again');
+  // the change changes: a new state is sent back once and said once more
   prompt('and on tags'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request, create]\njobs: {}\n'); save(d, 'ci: on tags');
-  assert.ok(back(stop()), 'the new state is sent back'); assert.ok(line(stop()), 'and told once more'); assert.ok(!line(stop()), 'once');
-  // a new session, begun after the change was flagged, is told once and not sent back (C103: its transcript says when it began)
-  const tx2 = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl'); prompt('hello', 's2'); writeFileSync(tx2, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
-  const stop2 = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 'p' + n, transcript_path: tx2 });
-  { const o = stop2(); assert.ok(!back(o) && line(o), `the new session is told, not sent back: ${o.slice(0, 120)}`); } assert.ok(!line(stop2()), 'once');
-  // no session id: as before, every time
-  prompt('no id', ''); stop(''); assert.ok(line(stop('')) && line(stop('')), 'with no session id it is told every time');
-  assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
+  assert.ok(back(stop()), 'the new state is sent back'); assert.match(msg(stop()), /^Sawbuck: 1 protected file still changed: /, 'and said once more'); quiet('s', 'once');
+  // status says the rest: the file, its rule, and what ends it (nothing but putting it back)
+  const s = sb(d, 'status').out;
+  assert.match(s, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
+  assert.match(s, /rule "workflows-frozen"/, 'and its rule');
+  assert.match(s, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it, and no command does'), 'and what ends it');
   put(d, '.github/workflows/ci.yml', was); assert.doesNotMatch(sb(d, 'status').out, /still changed/, 'put back, it is not listed, before any prompt');
 });
 // 0.2.18, his choice of 2026-12-08 (C71, "The note only"): a person's merged change to a protected file, pulled in a turn,
