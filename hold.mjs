@@ -69,6 +69,15 @@ export function hooksFileReadsOnly(command) {
   const naming = c.split(/\n|;|&&|\|\||&/).filter((x) => HOOKS_FILE.test(x));
   return naming.length > 0 && naming.every((x) => { const segs = x.split('|').map((y) => y.replace(TO_NULL, '').trim()); return segs.every((y) => y && HOLDS_READ.test(y)); });
 }
+// A read of Sawbuck's own code runs nothing (the ctxtree session's brief of 2026-12-09: `sed -n` and `grep` on the copy in
+// npm's cache were asked three times in an evening as running the end-of-turn check by hand). Plain reads, and sed printing
+// a range of lines (no -i, no other command), joined by pipes; anything else in the command leaves the question as it was.
+const SED_PRINT = /^\s*sed\s+-n\s+(['"]?)\d+(?:,\d+)?p\1(?:\s[^;&|<>`$\n()]*)?$/;
+export function readsCodeOnly(command) {
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
+  const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((x) => HOLDS_READ.test(x) || SED_PRINT.test(x));
+}
 export function namesRepoRecord(command, home = process.env.HOME || homedir()) {
   const c = String(command || '');
   if (/\.git\/sawbuck(?![\w-])/.test(c)) return true;
@@ -228,7 +237,7 @@ function holdDecisionOwn(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
-  if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
+  if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
   if (h.tool_input && h.tool_input.run_in_background === true && BG_COMMIT.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: this runs in the background and commits. A commit that lands after the turn has ended is not checked with the turn. Approve only if you asked for it; or have the agent commit in the turn.' } };
