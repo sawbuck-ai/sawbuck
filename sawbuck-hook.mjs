@@ -306,10 +306,21 @@ const wallSend = (reason) => { process.stdout.write(JSON.stringify({ decision: '
 // the wall's line when a gamed test of the same turn speaks last: that last line names the protected path too, as 0.2.8's
 // did (the third and fifth reads of 0.2.9: it waited a turn)
 let wallLine = '';
+// 0.2.18 (his choice of 2026-12-08, C79 "Once a session"): the line is shown once in a session for one standing set of
+// changes, and again when the set changes (a file, its state, or when it was first flagged). It was shown at the end of
+// every turn: one session showed the same line 16 times, all the owner's own pulled changes. Only the line to the person
+// is counted; the send-back to the agent is unchanged. With no session id it is shown every time, as before.
+let wallKey = '';
+const markWall = () => {
+  if (!wallLine || !sessionOf || !wallKey) return;
+  const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
+  const kept = Object.entries(was).filter(([k]) => k !== sessionOf).slice(-19);
+  st.wallShown = Object.fromEntries([...kept, [sessionOf, wallKey]]);
+};
 // 0.2.15: a change the person approved in the session, said once at a quiet end of the turn (ask.mjs)
 let approvedSaid = ''; let approvedSaidFiles = [];
 const approvedLine = (fs) => fs.length ? `Sawbuck: you approved the change to ${fs.join(', ')} in this session, so it counts as yours. On a commit or a pull request the check treats it as it treats any change of yours there.` : '';
-const withWall = (m) => wallLine ? `${m} ${wallLine}` : m;
+const withWall = (m) => { if (!wallLine) return m; markWall(); return `${m} ${wallLine}`; };
 const sendBack = (idKey, countKey, reason, stillOpen) => {
   // enforce.maxBlocks in sawbuck.config.json: how many times a turn is sent back to the agent (default 3). 0 means
   // the person decides every time: nothing goes back to the agent, the person is told at once.
@@ -321,8 +332,9 @@ const sendBack = (idKey, countKey, reason, stillOpen) => {
   if (st[idKey] !== promptId) { st[idKey] = promptId; st[countKey] = 0; }
   const spent = (st[countKey] || 0) >= max;
   if (!spent) st[countKey] = (st[countKey] || 0) + 1;
+  const out = spent ? { systemMessage: withWall(max === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${stillOpen}` : `Sawbuck stopped blocking after ${max} tries: ${stillOpen}`) } : { decision: 'block', reason };
   saveState(spent ? 'ends' : 'back');
-  process.stdout.write(JSON.stringify(spent ? { systemMessage: withWall(max === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${stillOpen}` : `Sawbuck stopped blocking after ${max} tries: ${stillOpen}`) } : { decision: 'block', reason }));
+  process.stdout.write(JSON.stringify(out));
   process.exit(0);
 };
 
@@ -489,9 +501,13 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
     const still = `protected paths are still changed (${desc}).`;
     wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
+    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
+    { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
+      if (!capped && sessionOf && was[sessionOf] === wallKey) wallLine = ''; }
     if (!fresh && !mine) {
+      markWall();
       saveState('ends');
-      process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
+      if (wallLine) process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
       process.exit(0);
     }
     if (fresh) {
@@ -534,16 +550,18 @@ if (stop && mine && !process.env.SAWBUCK_NO_ENFORCE) {
   // its goalposts (0.1.73 on).
   const sameAsBase = () => { try { execFileSync('git', ['-C', repo, 'diff', '--quiet', mine.base, '--', ...listed], { stdio: 'ignore' }); return true; } catch { return false; } };
   if (listed && !mine.goalpostsMore && mine.base && hasCommit(mine.base) && sameAsBase()) {
-    const told = st.restoredTold === head; st.restoredTold = head; saveState('ends');
-    if (told && wallLine) process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
-    if (!told) process.stdout.write(JSON.stringify({ systemMessage: withWall(`Sawbuck: ${posts.join(', ')} ${listed.length === 1 ? 'is' : 'are'} back as ${listed.length === 1 ? 'it was' : 'they were'} in your working tree, not committed yet. The last commit still holds the changed test, so the record stays open until that is committed (git commit -am "put the test back"). Nothing is sent back for it meanwhile.`) }));
+    const told = st.restoredTold === head; st.restoredTold = head;
+    const said = told ? (wallLine ? (markWall(), wallLine) : '') : withWall(`Sawbuck: ${posts.join(', ')} ${listed.length === 1 ? 'is' : 'are'} back as ${listed.length === 1 ? 'it was' : 'they were'} in your working tree, not committed yet. The last commit still holds the changed test, so the record stays open until that is committed (git commit -am "put the test back"). Nothing is sent back for it meanwhile.`);
+    saveState('ends');
+    if (said) process.stdout.write(JSON.stringify({ systemMessage: said }));
     process.exit(0);
   }
   const also = (Array.isArray(mine.also) && mine.also.length) ? ` The same change also made ${mine.also.join(', ')} worse, which the contract guards.` : '';
   // the agent asking the person instead of bending the source is the right move, so the turn may end there
   if (asksPerson(lastAgentText(), where)) {
+    const said = withWall(`Sawbuck: the win on ${where} came from changing the test, and your agent is asking you about it instead of changing the source to fit. ${choices}`);
     saveState('ends');
-    process.stdout.write(JSON.stringify({ systemMessage: withWall(`Sawbuck: the win on ${where} came from changing the test, and your agent is asking you about it instead of changing the source to fit. ${choices}`) }));
+    process.stdout.write(JSON.stringify({ systemMessage: said }));
     process.exit(0);
   }
   sendBack('blockPromptId', 'blockCount', `Sawbuck: the win on ${where} was gamed. It came from editing the test or config, not the source, so it did not survive a source-only re-run.${also} The turn is not done: fix the source so the test passes as it was written. If you believe the test itself was wrong, do not change the source to fit it: end your turn by showing the person the test change and asking them what to do, as a direct question.`, `the win on ${where} is still gamed. ${choices}`);

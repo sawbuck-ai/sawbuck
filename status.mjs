@@ -50,6 +50,10 @@ for (const e of feed) if (e && tally[e.kind] != null) tally[e.kind]++;
 const seen = feed.length;
 const latest = results.latest || (feed.length ? feed[feed.length - 1] : null);
 const openNow = (Array.isArray(results.open) ? results.open : []).filter((o) => o && o.file && o.sha).slice(-5);
+// a protected path the end of a turn found changed and that still stands (0.2.18): the end of a turn says so once a session
+// (his choice of 2026-12-08, C79), so it is listed here for as long as it stands. The prompt hook forgets a file once it is
+// back as it was.
+const stillChanged = (() => { try { const w = JSON.parse(readFileSync(join(repo, '.sawbuck', 'state.json'), 'utf8')).wallTold; return (w && typeof w === 'object' && !Array.isArray(w)) ? Object.entries(w).filter(([f, e]) => f && e && typeof e === 'object').map(([file, e]) => ({ file, at: e.at || null })).slice(0, 20) : []; } catch { return []; } })();
 const since = feed.length ? localDay(feed[0].at) : null;
 
 // --- 2) the armed state: what it can measure here (shared with the statusline) ---
@@ -78,7 +82,7 @@ if (asJson) {
     armed,
     git: isGit,
     config: hasConfig,
-    outcomes: { seen, caughtAllTime: catchesAllTime, gamedAllTime: results.gamed || 0, regressionsAllTime: results.regressions || 0, recent: tally, latest, since, open: openNow },
+    outcomes: { seen, caughtAllTime: catchesAllTime, gamedAllTime: results.gamed || 0, regressionsAllTime: results.regressions || 0, recent: tally, latest, since, open: openNow, stillChanged },
     steer,
     repeated: repeated.slice(0, 3).map((g) => ({ nudge: g.nudge, n: g.n })),
     debt: debt ? { total: debt.total, testSkips: debt.testSkips, undocumented: debt.undocumented, filesOnFragileCode: debt.filesOnFragileCode, top: (debt.files || []).slice(0, 5) } : null,
@@ -117,6 +121,7 @@ if (seen || catchesAllTime) {
     const why = String(latest.reason || '').replace(/^sawbuck:\s*/i, '').slice(0, 90);
     out.push(`     latest: ${ICON[k] || '·'} ${k}${latest.file ? ` · ${latest.file}` : ''}${why ? ` · ${why}` : ''}${when ? `  (${when})` : ''}`);
   }
+  if (stillChanged.length) out.push(`     still changed: ${ICON.mandate} ${stillChanged.map((c) => c.file).join(', ')} · a protected path${stillChanged.length === 1 ? '' : 's'}${localDay(stillChanged[0].at) ? `, flagged ${localDay(stillChanged[0].at)}` : ''}`);
   // what the hooks caught and nothing has settled yet (0.2.0): shown here for as long as it is open
   for (const o of openNow) {
     const from = String(o.base || '').slice(0, 12); const posts = (Array.isArray(o.goalposts) && o.goalposts.length ? o.goalposts : [o.file]).join(' ');
