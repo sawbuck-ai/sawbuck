@@ -896,14 +896,14 @@ const wallSent = (d, w) => { w.prompt('look'); assert.ok(wallQuiet(w.stop()), 'a
 const ranClean = (l) => !!l && l.status === 0 && !/\b(?:Error|TypeError|ReferenceError)\b|^\s+at .+:\d+:\d+/m.test(l.stderr || '');
 const heldBy = (d, stop, file, last) => { const read = () => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')); } catch { return {}; } }; const was = read().lastStopAt; const o = stop(); const st = read(); return { o, held: st.lastStopAt !== was && !!(st.wallTold && st.wallTold[file]) && (!last || ranClean(last())) }; };
 const wallHeld = (d, w, file = 'promptwheel.config.json') => { const { o, held } = heldBy(d, () => w.stop(), file, w.last); return !blocked(o) && !/still changed/.test(o) && held; };
-test('claim: a protected change is sent back once, then the person is told once while it stands and every later end of a turn holds it; a session begun after it is not sent back and hears nothing of it (C103, 0.2.19)', () => {
+test('claim: a protected change is sent back once, then the person is told once while it stands and every later end of a turn holds it; a session begun after it is not sent back, and, the person told already, hears nothing more (C103, 0.2.19)', () => {
   const d = signed(true); const w = wired(d, 's1'); wallSent(d, w);
   { const o = w.stop(); assert.ok(wallLine(o), `the same turn, stop 2: a line, not a send-back: ${o.slice(0, 160)}`); }
   for (let i = 3; i <= 5; i++) assert.ok(wallHeld(d, w), `the same turn, stop ${i}: quiet, the flag held (told once, 0.2.19)`);
   w.prompt('next'); assert.ok(wallHeld(d, w), 'the next prompt, nothing edited: quiet, the flag held');
-  // C103: a session whose transcript began after the flag cannot have made the change; it is not sent back, and (0.2.19) it
-  // says nothing of it. With no transcript to read, a new session is sent back once of its own, as before; the person,
-  // told once already, is not told again.
+  // C103: a session whose transcript began after the flag cannot have made the change; it is not sent back, and (0.2.19) the
+  // person, told once already, hears nothing more there. With no transcript to read, a new session is sent back once of its
+  // own, as before, and not told again.
   const v = wired(d, 's2', ENV, { transcript: true }); v.prompt('a new session'); assert.ok(wallHeld(d, v), 'a session begun after the flag is not sent back, and hears nothing of it');
   const u = wired(d, 's3'); u.prompt('no transcript'); assert.ok(blocked(u.stop()), 'with no transcript to read: sent back once of its own'); assert.ok(wallHeld(d, u), 'then nothing more: the person was told once already');
 });
@@ -3247,9 +3247,9 @@ test('claim: a session first seen after a protected change was flagged is not se
 // whatever will improve this, if we need more improvements or to default this into a truncated state so they dont get
 // hammered with it ever prompt consider that too". Past C79's once a session: runwatch now clears idle sessions by itself,
 // so once a session was still every few prompts. The person's line is short, said once for a change in whichever session
-// ends a turn first, and again only when the change changes; a session C103 spares hears nothing of it; status says the
-// rest. The send-back keeps its measured sentences and asks the agent to answer in one line when it made none of them.
-test('claim: a standing protected change is said to the person once, in one short line, in whichever session ends first; a spared session hears nothing; status says the rest', () => {
+// ends a turn first, and again only when the change changes; a session C103 spares is not sent back, and hears nothing
+// more once the person was told; a Codex session's line counts only for that session; status says the rest. The send-back keeps its measured sentences and asks the agent to answer in one line when it made none of them.
+test('claim: a standing protected change is said to the person in one short line, once for every Claude Code session, whichever ends first (a Codex session\'s line counts only for that session); a spared session, the person told already, hears nothing; status says the rest', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
   let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
@@ -3301,10 +3301,14 @@ test('claim: a protected change flagged in Cursor is told once in a later Claude
   const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'c-p1', ...extra }) }).stdout || '';
   assert.ok(back(cur({})), 'Cursor is sent back'); cur({ loop_count: 1 });
   const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl');
+  // the second read of 0.2.19: 0.2.18 marked the line as shown under every harness, Cursor's included. A mark it wrote for
+  // this Cursor conversation (a change standing across the upgrade, or a Cursor hook still on 0.2.18's copy) tells no one
+  { const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); const key = Object.keys(st.wallTold).sort().map((f) => `${f}=${st.wallTold[f].flagged}@${st.wallTold[f].at}`).join('\n'); st.wallShown = { c1: key }; writeFileSync(sp, JSON.stringify(st)); }
   hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'something else', session_id: 's2', prompt_id: 's-p1', cwd: d }); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
   const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 's-p1', transcript_path: tx });
   { const o = stop(); assert.ok(!back(o), `a session begun after the flag is not sent back: ${o.slice(0, 160)}`); assert.match(msg(o), /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml /, `and, told nowhere yet, the person is told once: ${o.slice(0, 160)}`); }
-  assert.doesNotMatch(stop(), /still changed/, 'once');
+  { const r = spawnSync(process.execPath, [CLI, '__hook', '--by', 'claude', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 's-p1', transcript_path: tx }) });
+    assert.doesNotMatch(r.stdout || '', /still changed/, 'once'); assert.ok(ranClean(r), `and the hook ran to its end: ${r.stderr}`); }
 });
 // 0.2.18, his choice of 2026-12-08 (C71, "The note only"): a person's merged change to a protected file, pulled in a turn,
 // reads as the agent's, and nothing on the remote says who made a commit (next-0.2.18/PLAN-allowed-by-pull.md, HELD). So
