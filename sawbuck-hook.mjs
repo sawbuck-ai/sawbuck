@@ -324,14 +324,16 @@ let wallLine = '';
 // the line to the person is counted; the send-back to the agent is unchanged. No session id counts as a session.
 // Where it was said decides how far it counts (the first read of 0.2.19): a Claude Code session's end counts for every
 // session; Codex's, whose line is not proven to reach the person (not run end to end), only for that Codex session, as
-// C79 had it; Cursor and GitHub Copilot show the person no line at a turn's end, so nothing was said there.
+// C79 had it; Cursor and GitHub Copilot show the person no line at a turn's end, so nothing was said there. Claude Code's
+// marks are kept in a field of their own (wallSaid): 0.2.18's wallShown holds marks from every harness, Cursor's and Codex's
+// included, so it is not read (the second read of 0.2.19). A change standing across the upgrade is said once more.
 let wallKey = '';
 const mapOf = (x) => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
 const shownHereKey = () => `${by || '-'}:${sessionOf || '-'}`;
 const markWall = () => {
   if (!wallLine || !wallKey) return;
   if (by === 'cursor' || by === 'github-copilot') return;
-  const [field, k] = by === 'claude' ? ['wallShown', sessionOf || '-'] : ['wallShownElse', shownHereKey()];
+  const [field, k] = by === 'claude' ? ['wallSaid', sessionOf || '-'] : ['wallShownElse', shownHereKey()];
   const kept = Object.entries(mapOf(st[field])).filter(([s]) => s !== k).slice(-19);
   st[field] = Object.fromEntries([...kept, [k, wallKey]]);
 };
@@ -434,7 +436,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     for (const f of Object.keys(files)) if (Object.prototype.hasOwnProperty.call(baseline, f) && baseline[f] && baseline[f] !== 'deleted') before[f] = baseline[f];
     for (const f of Object.keys(files)) if (approvedHash(f) && approvedHash(f) !== 'deleted') before[f] = approvedHash(f);   // what the person approved is what stays
     st.lastViolation = { at: now, sha: (base && base.sha) || null, files, ...(Object.keys(before).length ? { before } : {}) };
-  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; if (st.wallShownElse) delete st.wallShownElse; }   // nothing protected is changed: the wall forgets what it told
+  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; if (st.wallSaid) delete st.wallSaid; if (st.wallShownElse) delete st.wallShownElse; }   // nothing protected is changed: the wall forgets what it told
   saveState();
   if (hits.length) {
     const desc = hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}: ${h.files.join(', ')}${h.committed ? ' [this rule is in the committed contract; editing promptwheel.config.json in the working tree does not lift it]' : ''}`).join('; ');
@@ -560,7 +562,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // said once (0.2.19): not again where a Claude Code session showed it, or where this Codex session did. A session C103
     // spares is spared the send-back, not the line: where no line reached the person yet (the change flagged in Cursor),
     // it is told there, once (the first read of 0.2.19)
-    if (!capped && (Object.values(mapOf(st.wallShown)).includes(wallKey) || mapOf(st.wallShownElse)[shownHereKey()] === wallKey)) wallLine = '';
+    if (!capped && (Object.values(mapOf(st.wallSaid)).includes(wallKey) || mapOf(st.wallShownElse)[shownHereKey()] === wallKey)) wallLine = '';
     if (!fresh && !mine) {
       markWall();
       saveState('ends');
