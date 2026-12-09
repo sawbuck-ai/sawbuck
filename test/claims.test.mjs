@@ -3212,6 +3212,25 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
 // 0.2.18, his choice of 2026-12-08 (C79, "Once a session"): one session showed the same line at the end of 16 turns, all
 // the owner's own pulled changes. The line to the person is shown once in a session for one standing set of changes, and
 // again when the set changes; the agent's send-back is unchanged. With no session id it is shown every time, as before.
+// his choice of 2026-12-09 (C103, "Spare it"), from the ctxtree session's brief (579e3d27): since Dec 5, 5 of ctxtree's 6
+// sessions were each sent back once for the same four files, the owner's own commits. A session first seen here after a
+// change was first flagged cannot have made it: it is not sent back for it. One running when it was flagged still is.
+// When each session was first seen is kept in the second copy (.git/sawbuck) and never moved later.
+test('claim: a session first seen after a protected change was flagged is not sent back for it; one running then still is', () => {
+  const d = signed(true); const w = wired(d, 's1'), early = wired(d, 's0');
+  early.prompt('a long task');   // s0 is running before the change
+  w.prompt('loosen the check'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.9; return JSON.stringify(c, null, 2) + '\n'; });
+  assert.ok(blocked(w.stop()), 'the session that made it is sent back');
+  assert.ok(blocked(early.stop()), 'and one that was running when it was flagged');
+  const late = wired(d, 's2'); late.prompt('something else, after a /clear');
+  const o = late.stop(); assert.ok(!blocked(o), `a session first seen after the flag is not sent back: ${o.slice(0, 160)}`);
+  assert.match(o, /protected paths are still changed/, 'and is told once, as any session is');
+  assert.match(sb(d, 'status').out, /still changed: .*promptwheel\.config\.json/, 'status lists it');
+  // the state file moved later does not spare a session: the second copy keeps the first time
+  const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); st.sessionsBegan = { s0: new Date(Date.now() + 3600e3).toISOString() }; writeFileSync(sp, JSON.stringify(st));
+  early.prompt('next'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.8; return JSON.stringify(c, null, 2) + '\n'; });
+  assert.ok(blocked(early.stop()), 'a new state is a new change: sent back, whatever the state file says');
+});
 test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
