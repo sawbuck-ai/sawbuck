@@ -240,5 +240,5 @@ function holdDecisionOwn(hookJson, repo) {
   if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
 }

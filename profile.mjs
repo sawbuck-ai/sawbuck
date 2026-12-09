@@ -42,7 +42,9 @@ export function profileImport(file, home = homedir()) {
   const cfg = json(p.cfg); const h = cfg.holds || {}; const before = new Set(h.outward || []);
   const newHolds = (x.holds && Array.isArray(x.holds.outward) ? x.holds.outward : []).filter((o) => !before.has(o));
   if (newHolds.length) { cfg.holds = { ...h, outward: [...(h.outward || []), ...newHolds] }; mkdirSync(dirname(p.cfg), { recursive: true }); writeFileSync(p.cfg, JSON.stringify(cfg, null, 2) + '\n'); }
-  return { rules: add.length, holds: newHolds.length };
+  // holds.allow lets a hold through: what a person lets through is theirs to set, so an imported profile never adds to it
+  const allowSkipped = !!(x.holds && Array.isArray(x.holds.allow) && x.holds.allow.length);
+  return { rules: add.length, holds: newHolds.length, allowSkipped };
 }
 
 export function profileCli(args, home = homedir()) {
@@ -51,7 +53,7 @@ export function profileCli(args, home = homedir()) {
   if (sub === 'import') {
     const f = args.filter((a) => !a.startsWith('-'))[1]; if (!f) return { code: 64, text: 'sawbuck: profile import needs the file: sawbuck profile import my-profile.json' };
     const r = profileImport(f, home); if (r.error) return { code: 1, text: `sawbuck: ${r.error}` };
-    return { text: `sawbuck: profile imported: ${r.rules} rule${r.rules === 1 ? '' : 's'} added to ~/.claude/CLAUDE.md, ${r.holds} hold${r.holds === 1 ? '' : 's'} added to ~/.sawbuck/config.json (what was already there is kept).` };
+    return { text: `sawbuck: profile imported: ${r.rules} rule${r.rules === 1 ? '' : 's'} added to ~/.claude/CLAUDE.md, ${r.holds} hold${r.holds === 1 ? '' : 's'} added to ~/.sawbuck/config.json (what was already there is kept).${r.allowSkipped ? ' holds.allow was not imported: what you let through is yours to set on this machine.' : ''}` };
   }
   return { text: profileView(home) };
 }
