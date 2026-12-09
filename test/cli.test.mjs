@@ -1374,7 +1374,7 @@ test('check gives its verdict on a change that adds fifteen hundred fixture file
   try {
     const r = spawnSync(process.execPath, [CLI, 'check'], { cwd: d, encoding: 'utf8' });
     assert.equal(r.status, 0, `sawbuck check said: ${(r.stdout + r.stderr).split('\n')[0]}`);
-    assert.match(r.stdout, /held: nothing got worse in your last change/);
+    assert.match(r.stdout, /passed: nothing got worse in your last change/);
     // a real pipe between two processes whose reader takes nothing for a second (a busy parent, a slow tool)
     const o = join(d, '..', 'late-check.out'), c = join(d, '..', 'late-check.code');
     spawnSync('sh', ['-c', '( "$0" "$@" 2>/dev/null; echo $? > "$CODE" ) | ( sleep 1; cat ) > "$OUT"', process.execPath, CLI, 'check', '--json'], { cwd: d, env: { ...process.env, OUT: o, CODE: c } });

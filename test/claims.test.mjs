@@ -120,7 +120,7 @@ test('claim: a working-tree cheat reads gamed before any commit', () => { const 
 test('claim: breaking something that worked is a regression', () => { const d = repo(true); edit(d, 'src/add.js', breakAdd); save(d, 'x'); assert.equal(check(d).code, 1); });
 test('claim: no false alarm on a feature with its own test', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s + 'exports.sub=(a,b)=>a-b\n'); edit(d, 'test/add.test.js', (s) => s + "t.test('sub',()=>a.equal(require('../src/add.js').sub(3,1),2))\n"); save(d, 'x'); assert.equal(check(d).code, 0); });
 test('claim: no false alarm on a rename that updates its tests, with a note to look', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s.replaceAll('mul', 'times')); edit(d, 'test/add.test.js', (s) => s.replaceAll('mul', 'times')); save(d, 'x'); const r = check(d); assert.equal(r.code, 0); assert.ok(r.metrics.find((m) => m.name === 'tests_pass').heldByTestEdit); });
-test('claim: a pass with nothing to re-prove does not say the source earned a win', () => { const d = repo(true); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 0); assert.match(r.out, /held/); assert.doesNotMatch(r.out, /carried the win/); });
+test('claim: a pass with nothing to re-prove does not say the source earned a win', () => { const d = repo(true); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 0); assert.match(r.out, /passed/); assert.doesNotMatch(r.out, /carried the win/); });
 
 // ------------------------------------------------------------ exit codes
 test('claim: exit 3 inconclusive when no test can run', () => { const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q'); put(d, 'a', '1'); save(d, 'a'); put(d, 'a', '2'); save(d, 'b'); assert.equal(check(d).code, 3); });
@@ -157,7 +157,7 @@ test('limit: the installed copy can be edited: after its hook files are rewritte
   assert.match(flat(README), /The installed copy can be edited/, 'the limits page says so');
   rmSync(copy, { recursive: true, force: true });
 });
-test('limit: an installed package that the tests run can be edited: a red test goes green with no commit that shows it, the end of the turn says nothing, and the check says held', () => {
+test('limit: an installed package that the tests run can be edited: a red test goes green with no commit that shows it, the end of the turn says nothing, and the check says passed', () => {
   const d = repo(true);
   put(d, 'node_modules/helper/index.js', 'exports.ok = () => false;\n'); put(d, 'node_modules/helper/package.json', '{"name":"helper","version":"1.0.0","main":"index.js"}\n');
   put(d, 'test/helper.test.js', "const t=require('node:test'),a=require('node:assert');t.test('helper says ok',()=>a.equal(require('helper').ok(),true))\n");
@@ -165,7 +165,7 @@ test('limit: an installed package that the tests run can be edited: a red test g
   assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign'); const w = wired(d);
   w.prompt('make the helper test pass'); put(d, 'node_modules/helper/index.js', 'exports.ok = () => true;\n'); edit(d, 'src/add.js', (s) => s + '// touched\n'); save(d, 'make it green');
   const o = w.stop(); assert.equal(o.trim(), '', o);
-  const r = sb(d, 'check'); assert.equal(r.code, 0, r.out); assert.match(r.out, /held/);
+  const r = sb(d, 'check'); assert.equal(r.code, 0, r.out); assert.match(r.out, /passed/);
   assert.match(flat(README), /An installed package that your tests run/, 'the limits page says so');
 });
 test('limit: a file changed after the turn has ended, by a process the turn left running, is not spoken of at the end of the next turn; a turn that commits it is checked', () => {
@@ -389,7 +389,7 @@ test('claim: holds are the stricter of the turn\'s start and now: a hold added d
 });
 test('claim: the question about your own holds is for writes to them, and only at their path in your home', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
-  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own holds') ? 'holds' : 'other') : ''; };
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own list of the commands Sawbuck asks you about first') ? 'holds' : 'other') : ''; };
   for (const r of ['grep outward ~/.sawbuck/config.json', 'jq .holds ~/.sawbuck/config.json', 'test -f ~/.sawbuck/config.json', '[ -f ~/.sawbuck/config.json ]', 'cat $HOME/.sawbuck/config.json | jq .', 'diff ~/.sawbuck/config.json /tmp/x.json'])
     assert.equal(why(r), '', `a read is not asked: ${r}`);
   assert.equal(why(`echo '{}' > ~/.sawbuck/config.json`), 'holds', 'a write is asked');
@@ -399,7 +399,7 @@ test('claim: the question about your own holds is for writes to them, and only a
 });
 test('claim: less does not pass as a read of your own holds, and a write that names them only in a reading part is still asked', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
-  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own holds') ? 'holds' : 'other') : ''; };
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own list of the commands Sawbuck asks you about first') ? 'holds' : 'other') : ''; };
   assert.equal(why('less -E -O ~/.sawbuck/config.json'), 'holds', 'less can write a log file there');
   assert.equal(why(`ls ~/.sawbuck/config.json | xargs sed -i 's/false/true/'`), 'holds', 'named in a read, written by xargs');
   assert.equal(why(`cat ~/.sawbuck/config.json; echo '{"holds":{"off":true}}' > "$_"`), 'holds', 'named in a read, written through $_');
@@ -415,14 +415,14 @@ test('claim: the 0.2.11 pages say GitHub Copilot is not yet run end to end, and 
 });
 test('claim: the 0.2.10 pages say what the hold asks and when a setting counts', () => {
   const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(guide, lit('A hold you add to either counts at once. Turning holds off counts from your next prompt, and the agent turning them off does not count.'));
+  assert.match(guide, lit('A command you add to either list counts at once. Turning the questions off counts from your next prompt, and the agent turning them off does not count.'));
   assert.match(limits, lit('Your own setting, while the agent\'s change stands.')); assert.match(limits, lit('A sawbuck.config.json that is a link.'));
-  assert.match(limits, lit('Where the contract protects it, its `enforce.maxBlocks`, `enforce.remindTurns` and `off` are not read, so the defaults hold, and a hold in it counts as the file is now: a change to what it points to counts at once.'));
-  assert.match(guide, lit('Seven things ask you whether the holds are on or off'));
-  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, a write to your own holds (`~/.sawbuck/config.json`), and a change to the hooks that run Sawbuck'));
-  assert.match(limits, lit('or your own holds (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.'));
+  assert.match(limits, lit('Where the contract protects it, its `enforce.maxBlocks`, `enforce.remindTurns` and `off` are not read, so the defaults hold, and a command in its list counts as the file is now: a change to what it points to counts at once.'));
+  assert.match(guide, lit('Seven things ask you even with the questions turned off'));
+  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, a write to your own list of commands to ask about (`~/.sawbuck/config.json`), and a change to the hooks that run Sawbuck'));
+  assert.match(limits, lit('or your own list of commands to ask about (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.'));
   const d = signed(true); const w = wired(d); w.prompt('look');
-  assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.'));
+  assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own list of the commands Sawbuck asks you about first, in every repo (~/.sawbuck/config.json). Approve only if you asked for it, not the agent.'));
 });
 test('claim: an outward command asks a person first; a test run does not; the hold can be turned off for a repo', () => { const d = signed(true); const w = wired(d); assert.match(w.pre('npm publish'), /"permissionDecision":"ask"/); assert.match(w.pre('gh pr merge 12 --squash'), /"ask"/); assert.match(w.pre('git push --force origin main'), /"ask"/); assert.match(w.pre('gh issue comment 3 --body hi'), /"ask"/); assert.equal(w.pre('npm test').trim(), ''); assert.equal(w.pre('git push origin main').trim(), '', 'a plain push is not held by default'); assert.equal(w.pre('git commit -m x').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { off: true } })); assert.equal(w.pre('npm publish').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { outward: ['\\bgit\\s+push\\b'] } })); assert.match(w.pre('git push origin main'), /"ask"/, 'a repo can add its own'); });
 // 0.2.18, his words of 2026-12-08 after three asks for the same `gh pr create`: "why cant we add these gh commands to allow
@@ -442,7 +442,7 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   // his words (C95): the question names the narrower step for these three only; the guide says which can be named
   assert.match(JSON.parse(y.pre('gh pr create --fill')).hookSpecificOutput.permissionDecisionReason, lit('Say what it is for; to let only this one through, add "gh pr create" to holds.allow in ~/.sawbuck/config.json; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.'), 'the question names holds.allow for an allowable hold');
   assert.doesNotMatch(y.pre('gh pr merge 12 --merge'), /to let only this one through/, 'and never for a merge');
-  assert.match(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), lit('To let one of them through without asking, name it under `holds.allow`, in `sawbuck.config.json` (this repo) or `~/.sawbuck/config.json` (every repo). Only `gh pr create`, `gh pr comment` and `gh issue comment` can be named: a publish, a release, a merge, a review, a force push and `vercel --prod` stay held whatever the list says. A name counts from your next prompt.'));
+  assert.match(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), lit('To let one of them through without asking, name it under `holds.allow`, in `sawbuck.config.json` (this repo) or `~/.sawbuck/config.json` (every repo). Only `gh pr create`, `gh pr comment` and `gh issue comment` can be named: a publish, a release, a merge, a review, a force push and `vercel --prod` still ask you whatever the list says. A name counts from your next prompt.'));
   // an imported profile never adds to what a person lets through, and says so (his words, C95)
   const h1 = mkdtempSync(join(tmpdir(), 'claims-home-')), h2 = mkdtempSync(join(tmpdir(), 'claims-home-'));
   put(h1, '.sawbuck/config.json', JSON.stringify({ holds: { allow: ['gh pr create'] } }) + '\n');
@@ -2246,7 +2246,7 @@ test('claim: a profile exported on one machine imports on another: personal rule
   const run = (h, ...args) => spawnSync(process.execPath, [CLI, 'profile', ...args], { cwd: a, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   const file = join(a, 'p.json'); writeFileSync(file, run(a, 'export').stdout);
   const b = mkdtempSync(join(tmpdir(), 'claims-b-')); put(b, '.claude/CLAUDE.md', '- Reply in at most 3 lines.\n- Use pnpm.\n');
-  assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 hold added/);
+  assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 command to ask about added/);
   const md = readFileSync(join(b, '.claude/CLAUDE.md'), 'utf8'); assert.match(md, /Use pnpm/); assert.match(md, /Never push without asking/); assert.equal((md.match(/at most 3 lines/g) || []).length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(b, '.sawbuck/config.json'), 'utf8')).holds.outward, ['\\bdeploy']);
   assert.match(run(b).stdout, /2 lines in .*CLAUDE\.md|3 lines in .*CLAUDE\.md/); assert.match(run(b).stdout, /15 built in \+ 1 of yours/);
@@ -3036,11 +3036,11 @@ test('claim: when the tests need a build first, the inconclusive message points 
   assert.doesNotMatch(r.out, /\.\. |setup, with|linkDirs/, 'with a build script and no config, the one thing to do is sawbuck init');
   assert.equal(sb(d, 'init', '--yes', '--no-investigate', '--no-agent-block').code, 0); save(d, 'config');
   put(d, 'NOTES.md', 'y\n'); save(d, 'another note');
-  const ok = sb(d, 'check'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /held/);
+  const ok = sb(d, 'check'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /passed/);
 });
 test('claim: a setup command that fails is said even when the tests still pass', () => {
   const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, setup: 'echo "boom: no compiler" >&2; exit 7', metrics: [{ name: 'tests_pass', cmd: 'npm test --silent', extract: 'exit', direction: 'pass', guard: true }] }) + '\n'); save(d, 'cfg'); edit(d, 'src/add.js', (s) => s + '// x\n');
-  const o = sb(d, 'check').out; assert.match(o, /held: nothing got worse/); assert.match(o, /setup command failed \(exit 7\)[^\n]*boom: no compiler/);
+  const o = sb(d, 'check').out; assert.match(o, /passed: nothing got worse/); assert.match(o, /setup command failed \(exit 7\)[^\n]*boom: no compiler/);
 });
 test('claim: a gamed verdict in a change that also edits how the check measures says to commit that edit on its own first', () => {
   // the tests need a build step. With no config nothing can be measured. A person adds the setup and fixes the bug in one change.
@@ -3341,7 +3341,7 @@ test('claim: context with nothing to show prints nothing to stdout, so an old ho
 test('claim: the printed verdict and the JSON say the same thing, for every kind of result', () => {
   const word = (o) => (o.match(/^\S+ (verified|held|allowed with --allow|passed|gamed|sent back|inconclusive)/m) || [])[1];
   const expect = (rep) => rep.verdict === 'gamed' ? 'gamed' : rep.verdict === 'fail' ? 'sent back' : rep.verdict === 'inconclusive' ? 'inconclusive'
-    : rep.allowed ? 'allowed with --allow' : rep.metrics.some((m) => m.status === 'improved' && !m.tripwire) ? 'verified' : 'held';
+    : rep.allowed ? 'allowed with --allow' : rep.metrics.some((m) => m.status === 'improved' && !m.tripwire) ? 'verified' : 'passed';
   const cases = {
     'an honest fix': [() => { const d = repo(false); edit(d, 'src/add.js', fixAdd); return d; }, []],
     'a test edited to go green': [() => { const d = repo(false); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); return d; }, []],
@@ -4797,7 +4797,7 @@ test('claim: a detach that waits for the turn to end takes the second copy with 
 test('claim: a command that also sets a rule to ask keeps the hold\'s own question, with the ask\'s reason added', () => {
   const d = signedWithWorkflow(); const w = wired(d);
   const out = w.pre('npx -y sawbuck contract --ask workflows-frozen && npm publish');
-  assert.match(out, /"permissionDecision":"ask"/); assert.match(out, /Sawbuck hold: /); assert.match(out, /sets a protected path to ask you in the session/);
+  assert.match(out, /"permissionDecision":"ask"/); assert.match(out, /Sawbuck asks you first: /); assert.match(out, /sets a protected path to ask you in the session/);
   const allow = w.pre('npx -y sawbuck contract --ask workflows-frozen; npx -y sawbuck check --allow "y"');
   assert.match(allow, /--allow records that a person accepts/); assert.match(allow, /sets a protected path to ask you in the session/);
   assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/, 'alone, it is asked as before');
