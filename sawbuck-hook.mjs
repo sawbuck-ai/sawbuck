@@ -416,10 +416,21 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     for (const f of Object.keys(files)) if (Object.prototype.hasOwnProperty.call(baseline, f) && baseline[f] && baseline[f] !== 'deleted') before[f] = baseline[f];
     for (const f of Object.keys(files)) if (approvedHash(f) && approvedHash(f) !== 'deleted') before[f] = approvedHash(f);   // what the person approved is what stays
     st.lastViolation = { at: now, sha: (base && base.sha) || null, files, ...(Object.keys(before).length ? { before } : {}) };
-  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; }   // nothing protected is changed: the wall forgets what it told
+  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; }   // nothing protected is changed: the wall forgets what it told
   saveState();
   if (hits.length) {
     const desc = hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}: ${h.files.join(', ')}${h.committed ? ' [this rule is in the committed contract; editing promptwheel.config.json in the working tree does not lift it]' : ''}`).join('; ');
+    // 0.2.18 (his choice of 2026-12-08, C71 "The note only"): a flagged file that is as the shared branch has it is said to
+    // be so, to the agent and to the person. A pull brings the owner's merged changes in, and nothing on the remote says
+    // who made a commit (the held allowed-by-pull design, next-0.2.18/PLAN-allowed-by-pull.md), so this spares nothing: it
+    // only says the fact. The shared branch is the remote's own default as this clone last saw it (no fetch), else the
+    // branch's upstream. A file deleted on both sides is not named.
+    const sharedRef = git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') || git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}');
+    const asShared = sharedRef ? [...new Set(hits.flatMap((h) => h.files))].filter((f) => { const now = stateOf(repo, f); return now !== 'deleted' && sameState(now, stateAt(repo, sharedRef, f)); }) : [];
+    const oneShared = asShared.length === 1, itThem = oneShared ? 'it' : 'them';
+    const asSharedSaid = asShared.length ? ` ${asShared.join(', ')} ${oneShared ? 'is' : 'are'} as ${sharedRef} has ${itThem}: if a pull brought ${itThem}, ` : '';
+    const pulledAgent = asSharedSaid ? `${asSharedSaid}${oneShared ? 'it is' : 'they are'} not yours to undo.` : '';
+    const pulledPerson = asSharedSaid ? `${asSharedSaid}the agent has nothing to undo.` : '';
     const spared = (leftAlone.length ? ` Edits that were already there before this prompt were left out of this check and must stay as they are: ${leftAlone.join(', ')}.` : '')
       + (approvedHere.length ? ` Changes the person approved in this session were left out of this check and must stay as they are: ${approvedHere.join(', ')}.` : '');
     const before = (st.lastViolation && st.lastViolation.before) || {};
@@ -499,7 +510,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     }
     // told, not sent back. A gamed test in this turn's commits still goes back by its own rule (section 3), as in 0.2.8:
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
-    const still = `protected paths are still changed (${desc}).`;
+    const still = `protected paths are still changed (${desc}).${pulledPerson}`;
     wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
     wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
     { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
@@ -513,7 +524,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     if (fresh) {
     wallLine = '';
     saveState('back');
-    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
+    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${pulledAgent}${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
     }
     saveState();   // told, and a gamed test of this turn goes on to its own send-back below, its last line naming this one too
   }
