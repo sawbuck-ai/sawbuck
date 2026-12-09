@@ -60,6 +60,14 @@ Which line is for you (the plugin, the commands alone, a terminal, a pull reques
 
 ## What it does
 
+Sawbuck has four parts, in one install:
+- **Memory:** what happened here before. The reverts not to retry, the weakened tests, the rules you keep saying.
+- **The check:** did the change break anything, and did it touch what it mustn't (your CI, your release settings,
+  the rules themselves)? It runs offline, with no model.
+- **Rules:** the contract the check holds, written from what you keep telling the agent.
+- **Steering:** how much you steer, and the cues you repeat. `sawbuck improve` runs the loop that keeps only what
+  measured better.
+
 - **A normal turn:** you see nothing new.
 - **The agent got to green by changing a test:** the turn is sent back to the agent, up to three times. Then you get three ways out: fix the source, put the test back, or accept the change with a reason. A later turn is not sent back for it: you are told while it is open.
 - **The agent changed a protected path** (a CI workflow, the registry config, the rules file): sent back too. To keep such a change, make it yourself.

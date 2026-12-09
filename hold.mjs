@@ -54,6 +54,21 @@ export function holdsReadsOnly(command) {
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
   return parts.length > 0 && parts.every((x) => HOLDS_READ.test(x));
 }
+// 0.2.18 (the owner's words of 2026-12-08: "we had to auto approve that we have to automate btter or add rules"): a read of
+// a hooks file joined to other work is not asked. The command is cut into pipelines at ; && || & and new lines, never at
+// |, and every pipeline that names a hooks file must be reads joined by pipes. `ls F | xargs sed -i` stays one pipeline,
+// so it is asked, as the third read of 0.2.10 found it must be. A write elsewhere in the command has to name the file to
+// reach it, and that pipeline is not a read; one that does not name it passed before too. |& is a pipe, and a copy of one
+// output onto another (2>&1) is not a cut.
+// A word that stands for an earlier one ($_ is the last word of the command before it, so `grep -l x F; sed -i ... "$_"`
+// writes F without naming it: the second read of 0.2.18) leaves the whole command to the older rule.
+const EARLIER_WORD = /\$_(?![A-Za-z0-9_])|\$\{_\}|(^|[^\\])!(?:\$|\^|\*|!|-?\d|[A-Za-z?#])/;
+export function hooksFileReadsOnly(command) {
+  if (EARLIER_WORD.test(String(command || ''))) return false;
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~').replace(/\|&/g, '|').replace(/\d*>&\d+/g, ' ');
+  const naming = c.split(/\n|;|&&|\|\||&/).filter((x) => HOOKS_FILE.test(x));
+  return naming.length > 0 && naming.every((x) => { const segs = x.split('|').map((y) => y.replace(TO_NULL, '').trim()); return segs.every((y) => y && HOLDS_READ.test(y)); });
+}
 export function namesRepoRecord(command, home = process.env.HOME || homedir()) {
   const c = String(command || '');
   if (/\.git\/sawbuck(?![\w-])/.test(c)) return true;
@@ -105,7 +120,7 @@ export function ownRecordEdit(hookJson, repo) {
 export const OUTWARD = [
   ['npm publish', /\bnpm\s+publish\b/], ['pnpm publish', /\bpnpm\s+publish\b/], ['yarn publish', /\byarn\s+(npm\s+)?publish\b/],
   ['gh release', /\bgh\s+release\s+(create|upload|edit|delete)\b/], ['gh pr merge', /\bgh\s+pr\s+merge\b/],
-  ['gh issue comment', /\bgh\s+issue\s+comment\b/], ['gh pr comment', /\bgh\s+pr\s+(comment|review)\b/], ['gh pr create', /\bgh\s+pr\s+create\b/],
+  ['gh issue comment', /\bgh\s+issue\s+comment\b/], ['gh pr comment', /\bgh\s+pr\s+comment\b/], ['gh pr review', /\bgh\s+pr\s+review\b/], ['gh pr create', /\bgh\s+pr\s+create\b/],
   ['git push --force', /\bgit\s+push\b[^|;&]*\s(--force\b|-f\b|--force-with-lease\b|\+[\w/]+)/], ['git push --delete', /\bgit\s+push\b[^|;&]*\s(--delete|-d)\b/],
   ['vercel --prod', /\b(npx\s+)?vercel\b[^|;&]*--prod\b/], ['cargo publish', /\bcargo\s+publish\b/], ['twine upload', /\btwine\s+upload\b/], ['gem push', /\bgem\s+push\b/],
 ];
@@ -117,6 +132,10 @@ function startHolds(repo, key = 'holds') {
   try { const b = readGuard(repo).baseline; if (b && typeof b === 'object' && b.by !== 'attach' && Object.prototype.hasOwnProperty.call(b, key)) return (b[key] && typeof b[key] === 'object' && !Array.isArray(b[key])) ? b[key] : {}; } catch {}
   return undefined;
 }
+// 0.2.18 (his words of 2026-12-08: "why cant we add these gh commands to allow list and learn from that"): holds.allow lets
+// a hold through by name. Only words to a shared place can be: nothing that publishes, merges, deletes or deploys,
+// whatever the file says (next-0.2.18/PLAN-allow-held.md).
+export const ALLOWABLE = new Set(['gh pr create', 'gh pr comment', 'gh issue comment']);
 // the repo's holds (sawbuck.config.json) and the person's own, for every repo and none (~/.sawbuck/config.json):
 // patterns add up; either one saying off turns the hold off where it says it
 export function holdConfig(repo, home = process.env.HOME || homedir(), { atStart = false } = {}) {
@@ -129,11 +148,14 @@ export function holdConfig(repo, home = process.env.HOME || homedir(), { atStart
     const n = (now && typeof now === 'object' && !Array.isArray(now)) ? now : {};
     if (!start || typeof start !== 'object' || Array.isArray(start)) return n;
     const list = (x) => (Array.isArray(x.outward) ? x.outward : []);
-    return { off: !!(n.off && start.off), outward: [...new Set([...list(start), ...list(n)])] };
+    const allowed = (x) => (Array.isArray(x.allow) ? x.allow.map(String) : []);
+    // a name is let through as off is: only when the start and now both have it
+    return { off: !!(n.off && start.off), outward: [...new Set([...list(start), ...list(n)])], allow: allowed(n).filter((a) => allowed(start).includes(a)) };
   };
   const here = strict(repo ? read(join(repo, 'sawbuck.config.json')) : {}, atStart && repo ? startHolds(repo) : undefined);
   const mine = strict(read(join(home, '.sawbuck', 'config.json')), atStart && repo ? startHolds(repo, 'homeHolds') : undefined);
-  return { off: !!(here.off || mine.off), outward: [...(Array.isArray(mine.outward) ? mine.outward : []), ...(Array.isArray(here.outward) ? here.outward : [])] };
+  const allow = [...(Array.isArray(mine.allow) ? mine.allow : []), ...(Array.isArray(here.allow) ? here.allow : [])].map(String).filter((a) => ALLOWABLE.has(a));
+  return { off: !!(here.off || mine.off), outward: [...(Array.isArray(mine.outward) ? mine.outward : []), ...(Array.isArray(here.outward) ? here.outward : [])], allow: [...new Set(allow)] };
 }
 
 // the hold a command trips, or null
@@ -142,7 +164,8 @@ export function outwardHold(command, repo) {
   const cfg = holdConfig(repo, undefined, { atStart: true });
   if (cfg.off) return null;
   const extra = (Array.isArray(cfg.outward) ? cfg.outward : []).map((p) => { try { return [String(p), new RegExp(p)]; } catch { return null; } }).filter(Boolean);
-  for (const [name, re] of [...OUTWARD, ...extra]) if (re.test(c)) return name;
+  // the first hold the command trips that is not let through: an allowed one joined to another is held for the other
+  for (const [name, re] of [...OUTWARD, ...extra]) if (re.test(c) && !cfg.allow.includes(name)) return name;
   return null;
 }
 
@@ -214,8 +237,8 @@ function holdDecisionOwn(hookJson, repo) {
   // reasons it replaced (the 0.2.11 read), and before the outward holds, which a person may turn off. Only the plain reads
   // pass: a wider list of reads (git diff, log, show, rg) hid writes, and a pattern that refused a slash missed // and ../
   // (the second read of 0.2.11, taken back; watching the files themselves is 0.2.12's plan)
-  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd)) return askHooks();
+  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
 }

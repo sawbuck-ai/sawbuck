@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, chmodSync
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { readHistory, typedText } from './history.mjs';
+import { claudeProjectName } from './share.mjs';
 
 const MAX_LINES = 3000;
 export const SECRET = /(sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{10,}|eyJ[\w-]{20,}\.[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b[a-f0-9]{40,}\b|(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+)/i;
@@ -25,7 +26,7 @@ export function prepareRules({ home = homedir() } = {}) {
     onEvent: (e) => {
       if (e.type !== 'user') return;
       const t = (typedText(e.message) || '').replace(/\s+/g, ' ').trim();
-      if (t.length < 8 || t.length > 400 || /^[<[]/.test(t) || t.startsWith('Caveat:') || t.startsWith('This session is being continued')) return;
+      if (t.length < 8 || t.length > 400 || /^[<[!]/.test(t) || t.startsWith('Caveat:') || t.startsWith('This session is being continued')) return;
       const k = norm(t).slice(0, 120);
       if (seen.has(k)) return;
       seen.add(k);
@@ -58,7 +59,7 @@ export function checkRules(file, { home = homedir() } = {}) {
 // the notes Claude Code's own memory holds for this repo (~/.claude/projects/<repo>/memory/*.md): written by the agent, so not
 // quotes of the person's, but already explicit; /rules offers to promote them into the repo's CLAUDE.md as they stand
 export function memoryNotes({ home = homedir(), repo = process.cwd() } = {}) {
-  const dir = join(home, '.claude', 'projects', resolve(repo).replace(/\//g, '-'), 'memory');
+  const dir = join(home, '.claude', 'projects', claudeProjectName(repo), 'memory');
   let files = []; try { files = readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'MEMORY.md'); } catch { return []; }
   return files.map((f) => {
     const t = readFileSync(join(dir, f), 'utf8'); const fm = t.match(/^---\n([\s\S]*?)\n---\n?/); const head = fm ? fm[1] : ''; const body = (fm ? t.slice(fm[0].length) : t).trim();

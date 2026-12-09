@@ -52,6 +52,9 @@ export function sampleTurns({ home = homedir(), n = TURNS, days = 90 } = {}) {
     onSession: end,
     onEvent: (e) => {
       if (e.timestamp && Date.parse(e.timestamp) < since) return;
+      // a message typed while the agent worked (history.mjs hands it on as queued) is part of that turn, not a new one: a
+      // turn split there lost the person's ask and cut what the agent did in two (the second read of 0.2.18)
+      if (e.queued) return;
       if (e.type === 'user') {
         const t = typedText(e.message);
         if (t === null || noise(t.trim())) return;   // a tool result or a background notice is not your reply: the turn goes on

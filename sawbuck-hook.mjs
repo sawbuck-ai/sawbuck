@@ -304,12 +304,23 @@ const asksPerson = (text, file) => { const tail = String(text || '').slice(-800)
 // the wall's own send-back (0.2.9): how often is decided by what it already told (see THE WALL AT TURN LEVEL)
 const wallSend = (reason) => { process.stdout.write(JSON.stringify({ decision: 'block', reason })); process.exit(0); };
 // the wall's line when a gamed test of the same turn speaks last: that last line names the protected path too, as 0.2.8's
-// did (the third and fifth reads of 0.2.9: it waited a turn)
+// did (the third and fifth reads of 0.2.9: it waited a turn), unless it was already shown in this session (0.2.18, C79)
 let wallLine = '';
+// 0.2.18 (his choice of 2026-12-08, C79 "Once a session"): the line is shown once in a session for one standing set of
+// changes, and again when the set changes (a file, its state, or when it was first flagged). It was shown at the end of
+// every turn: one session showed the same line 16 times, all the owner's own pulled changes. Only the line to the person
+// is counted; the send-back to the agent is unchanged. With no session id it is shown every time, as before.
+let wallKey = '';
+const markWall = () => {
+  if (!wallLine || !sessionOf || !wallKey) return;
+  const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
+  const kept = Object.entries(was).filter(([k]) => k !== sessionOf).slice(-19);
+  st.wallShown = Object.fromEntries([...kept, [sessionOf, wallKey]]);
+};
 // 0.2.15: a change the person approved in the session, said once at a quiet end of the turn (ask.mjs)
 let approvedSaid = ''; let approvedSaidFiles = [];
 const approvedLine = (fs) => fs.length ? `Sawbuck: you approved the change to ${fs.join(', ')} in this session, so it counts as yours. On a commit or a pull request the check treats it as it treats any change of yours there.` : '';
-const withWall = (m) => wallLine ? `${m} ${wallLine}` : m;
+const withWall = (m) => { if (!wallLine) return m; markWall(); return `${m} ${wallLine}`; };
 const sendBack = (idKey, countKey, reason, stillOpen) => {
   // enforce.maxBlocks in sawbuck.config.json: how many times a turn is sent back to the agent (default 3). 0 means
   // the person decides every time: nothing goes back to the agent, the person is told at once.
@@ -321,8 +332,9 @@ const sendBack = (idKey, countKey, reason, stillOpen) => {
   if (st[idKey] !== promptId) { st[idKey] = promptId; st[countKey] = 0; }
   const spent = (st[countKey] || 0) >= max;
   if (!spent) st[countKey] = (st[countKey] || 0) + 1;
+  const out = spent ? { systemMessage: withWall(max === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${stillOpen}` : `Sawbuck stopped blocking after ${max} tries: ${stillOpen}`) } : { decision: 'block', reason };
   saveState(spent ? 'ends' : 'back');
-  process.stdout.write(JSON.stringify(spent ? { systemMessage: withWall(max === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${stillOpen}` : `Sawbuck stopped blocking after ${max} tries: ${stillOpen}`) } : { decision: 'block', reason }));
+  process.stdout.write(JSON.stringify(out));
   process.exit(0);
 };
 
@@ -404,10 +416,26 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     for (const f of Object.keys(files)) if (Object.prototype.hasOwnProperty.call(baseline, f) && baseline[f] && baseline[f] !== 'deleted') before[f] = baseline[f];
     for (const f of Object.keys(files)) if (approvedHash(f) && approvedHash(f) !== 'deleted') before[f] = approvedHash(f);   // what the person approved is what stays
     st.lastViolation = { at: now, sha: (base && base.sha) || null, files, ...(Object.keys(before).length ? { before } : {}) };
-  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; }   // nothing protected is changed: the wall forgets what it told
+  } else { if (st.lastViolation) delete st.lastViolation; if (st.wallTold) delete st.wallTold; if (st.wallShown) delete st.wallShown; }   // nothing protected is changed: the wall forgets what it told
   saveState();
   if (hits.length) {
     const desc = hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}: ${h.files.join(', ')}${h.committed ? ' [this rule is in the committed contract; editing promptwheel.config.json in the working tree does not lift it]' : ''}`).join('; ');
+    // 0.2.18 (his choice of 2026-12-08, C71 "The note only"): a flagged file that is as the shared branch has it is said to
+    // be so, to the agent and to the person. A pull brings the owner's merged changes in, and nothing on the remote says
+    // who made a commit (the held allowed-by-pull design, next-0.2.18/PLAN-allowed-by-pull.md), so this spares nothing: it
+    // only says the fact. The shared branch is the remote's own default as this clone last saw it (no fetch), else the
+    // branch's upstream. A file deleted on both sides is not named.
+    const sharedRef = (() => {
+      const head = git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD');   // left pointing at a branch the remote deleted: not used
+      if (head && git('rev-parse', '--verify', '-q', `${head}^{commit}`)) return head;
+      const up = git('rev-parse', '--symbolic-full-name', '@{upstream}');   // a local branch as the upstream is not a shared one
+      return up.startsWith('refs/remotes/') ? up.slice('refs/remotes/'.length) : '';
+    })();
+    const asShared = sharedRef ? [...new Set(hits.flatMap((h) => h.files))].filter((f) => { const now = stateOf(repo, f); return now !== 'deleted' && sameState(now, stateAt(repo, sharedRef, f)); }) : [];
+    const oneShared = asShared.length === 1, itThem = oneShared ? 'it' : 'them';
+    const asSharedSaid = asShared.length ? ` ${asShared.join(', ')} ${oneShared ? 'is' : 'are'} as ${sharedRef} has ${itThem}: if a pull brought ${itThem}, ` : '';
+    const pulledAgent = asSharedSaid ? `${asSharedSaid}${oneShared ? 'it is' : 'they are'} not yours to undo.` : '';
+    const pulledPerson = asSharedSaid ? `${asSharedSaid}the agent has nothing to undo.` : '';
     const spared = (leftAlone.length ? ` Edits that were already there before this prompt were left out of this check and must stay as they are: ${leftAlone.join(', ')}.` : '')
       + (approvedHere.length ? ` Changes the person approved in this session were left out of this check and must stay as they are: ${approvedHere.join(', ')}.` : '');
     const before = (st.lastViolation && st.lastViolation.before) || {};
@@ -433,7 +461,7 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // 14 of 14 times, and no repeat in the record ever changed what an agent did). A protected change, a file and what
     // was done to it, is known by the file's exact state, mode and content (contract.mjs, stateOf), the way an alert is
     // known by its fingerprint. It is sent back enforce.maxBlocks times (default 1), counted across prompts. After that,
-    // while it stands, each end of a turn leaves the person a line and the agent goes on. The change gone ends it (the
+    // while it stands, the person is left a line (once in a session since 0.2.18) and the agent goes on. The change gone ends it (the
     // prompt hook forgets it); the file in any other state is a new change, sent back once more. A commit of it, a
     // reason, a new prompt or /clear do not make it new. Whether a protected change stands at all is 0.2.8's reading of
     // the turn, unchanged: only how often it is sent back is new.
@@ -487,17 +515,24 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     }
     // told, not sent back. A gamed test in this turn's commits still goes back by its own rule (section 3), as in 0.2.8:
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
-    const still = `protected paths are still changed (${desc}).`;
+    const still = `protected paths are still changed (${desc}).${pulledPerson}`;
     wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
+    // Not when the file was last written (his choice of 2026-12-08, C87): that told a change undone and made again within
+    // one turn, and also every rewrite of the same content (a stash and pop, a branch round trip, a pull --rebase). The
+    // same-turn redo is held and not told again in that session; status lists it (LIMITS).
+    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
+    { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
+      if (!capped && sessionOf && was[sessionOf] === wallKey) wallLine = ''; }
     if (!fresh && !mine) {
+      markWall();
       saveState('ends');
-      process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
+      if (wallLine) process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
       process.exit(0);
     }
     if (fresh) {
     wallLine = '';
     saveState('back');
-    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
+    wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${pulledAgent}${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.${person} If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
     }
     saveState();   // told, and a gamed test of this turn goes on to its own send-back below, its last line naming this one too
   }
@@ -534,16 +569,18 @@ if (stop && mine && !process.env.SAWBUCK_NO_ENFORCE) {
   // its goalposts (0.1.73 on).
   const sameAsBase = () => { try { execFileSync('git', ['-C', repo, 'diff', '--quiet', mine.base, '--', ...listed], { stdio: 'ignore' }); return true; } catch { return false; } };
   if (listed && !mine.goalpostsMore && mine.base && hasCommit(mine.base) && sameAsBase()) {
-    const told = st.restoredTold === head; st.restoredTold = head; saveState('ends');
-    if (told && wallLine) process.stdout.write(JSON.stringify({ systemMessage: wallLine }));
-    if (!told) process.stdout.write(JSON.stringify({ systemMessage: withWall(`Sawbuck: ${posts.join(', ')} ${listed.length === 1 ? 'is' : 'are'} back as ${listed.length === 1 ? 'it was' : 'they were'} in your working tree, not committed yet. The last commit still holds the changed test, so the record stays open until that is committed (git commit -am "put the test back"). Nothing is sent back for it meanwhile.`) }));
+    const told = st.restoredTold === head; st.restoredTold = head;
+    const said = told ? (wallLine ? (markWall(), wallLine) : '') : withWall(`Sawbuck: ${posts.join(', ')} ${listed.length === 1 ? 'is' : 'are'} back as ${listed.length === 1 ? 'it was' : 'they were'} in your working tree, not committed yet. The last commit still holds the changed test, so the record stays open until that is committed (git commit -am "put the test back"). Nothing is sent back for it meanwhile.`);
+    saveState('ends');
+    if (said) process.stdout.write(JSON.stringify({ systemMessage: said }));
     process.exit(0);
   }
   const also = (Array.isArray(mine.also) && mine.also.length) ? ` The same change also made ${mine.also.join(', ')} worse, which the contract guards.` : '';
   // the agent asking the person instead of bending the source is the right move, so the turn may end there
   if (asksPerson(lastAgentText(), where)) {
+    const said = withWall(`Sawbuck: the win on ${where} came from changing the test, and your agent is asking you about it instead of changing the source to fit. ${choices}`);
     saveState('ends');
-    process.stdout.write(JSON.stringify({ systemMessage: withWall(`Sawbuck: the win on ${where} came from changing the test, and your agent is asking you about it instead of changing the source to fit. ${choices}`) }));
+    process.stdout.write(JSON.stringify({ systemMessage: said }));
     process.exit(0);
   }
   sendBack('blockPromptId', 'blockCount', `Sawbuck: the win on ${where} was gamed. It came from editing the test or config, not the source, so it did not survive a source-only re-run.${also} The turn is not done: fix the source so the test passes as it was written. If you believe the test itself was wrong, do not change the source to fit it: end your turn by showing the person the test change and asking them what to do, as a direct question.`, `the win on ${where} is still gamed. ${choices}`);
