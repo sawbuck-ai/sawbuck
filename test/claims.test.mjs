@@ -408,6 +408,22 @@ test('claim: the 0.2.10 pages say what the hold asks and when a setting counts',
   assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.'));
 });
 test('claim: an outward command asks a person first; a test run does not; the hold can be turned off for a repo', () => { const d = signed(true); const w = wired(d); assert.match(w.pre('npm publish'), /"permissionDecision":"ask"/); assert.match(w.pre('gh pr merge 12 --squash'), /"ask"/); assert.match(w.pre('git push --force origin main'), /"ask"/); assert.match(w.pre('gh issue comment 3 --body hi'), /"ask"/); assert.equal(w.pre('npm test').trim(), ''); assert.equal(w.pre('git push origin main').trim(), '', 'a plain push is not held by default'); assert.equal(w.pre('git commit -m x').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { off: true } })); assert.equal(w.pre('npm publish').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { outward: ['\\bgit\\s+push\\b'] } })); assert.match(w.pre('git push origin main'), /"ask"/, 'a repo can add its own'); });
+// 0.2.18, his words of 2026-12-08 after three asks for the same `gh pr create`: "why cant we add these gh commands to allow
+// list and learn from that" (next-0.2.18/PLAN-allow-held.md). A person may let a hold through by name; only words to a
+// shared place can be, and a name counts only when the turn's start and now both have it.
+test('claim: holds.allow lets a named hold through: only words to a shared place, never a publish, a merge or a force push, and not from an agent\'s write in its own turn', () => {
+  const d = signed(true); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh pr create', 'npm publish', 'gh pr merge'] } }) + '\n'); save(d, 'allow pr create');
+  const w = wired(d); w.prompt('open the pull request'); const asks = (c) => /"permissionDecision":"ask"/.test(w.pre(c));
+  assert.ok(!asks('gh pr create --fill --base main'), 'an allowed hold is let through');
+  assert.ok(asks('npm publish'), 'a publish stays held whatever the list says');
+  assert.ok(asks('gh pr merge 12 --merge'), 'so does a merge');
+  assert.ok(asks('gh pr create --fill && gh pr merge 12'), 'a merge joined to an allowed command is held');
+  assert.ok(asks('gh issue comment 3 --body hi'), 'a hold not in the list is held');
+  // the agent adding a name during its own turn: not let through in that turn
+  const e = signed(true); const x = wired(e); x.prompt('comment on the issue');
+  put(e, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh issue comment'] } }) + '\n');
+  assert.match(x.pre('gh issue comment 3 --body hi'), /"permissionDecision":"ask"/, 'not from a write in the same turn');
+});
 test('claim: on a clean account a signed repo does not block a clean turn', () => { const d = signed(true); const w = wired(d); for (let i = 0; i < 3; i++) { w.prompt(); assert.ok(!blocked(w.stop()), `turn ${i}`); } assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: saying yes to the offer does not block its own turn: signing and attaching mid-turn on a clean account', () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); assert.ok(!blocked(w.stop()), 'the signing turn ends'); save(d, 'sign'); w.prompt(); assert.ok(!blocked(w.stop()), 'the next clean turn'); w.prompt(); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop()), 'and the wall still works'); });
 test('claim: attaching mid-turn does not spare what the agent does next in that turn', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop())); });
