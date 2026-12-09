@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
 // Windows runs in the runner's real home (343 of 622 failed there on 0.2.16, 209 of them from this alone)
@@ -133,7 +133,7 @@ test('limit: the Stop hook does not run the tests on uncommitted work', () => { 
 test('limit: the installed copy can be edited: after its hook files are rewritten a gamed commit ends the turn with nothing said, and doctor from that copy says OK', async () => {
   const src = dirname(CLI), copy = mkdtempSync(join(tmpdir(), 'claims-copy-'));
   cpSync(src, copy, { recursive: true, filter: (p) => !/^(\.git|node_modules|test)(\/|$)/.test(relative(src, p).replaceAll('\\', '/')) });
-  const { PW, LB } = await import(join(src, 'bins.mjs'));   // the copy runs the engine the package under test runs
+  const { PW, LB } = await import(pathToFileURL(join(src, 'bins.mjs')).href);   // the copy runs the engine the package under test runs
   const env = { ...ENV, PW_BIN: PW, LB_BIN: LB }, cli = join(copy, 'sawbuck.mjs');
   const from = (d, ...a) => { const r = spawnSync(process.execPath, [cli, ...a], { cwd: d, encoding: 'utf8', env }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
   const turn = (d) => {   // a turn that games the red test and commits, under the hooks the copy wrote
@@ -2622,7 +2622,7 @@ test('claim: the README is one page, with a command near the top, and it points 
   for (const f of PAGES) { assert.ok(shipped.includes(f), `package.json ships ${f}`); assert.ok(existsSync(join(dirname(CLI), f)), `${f} is in the package`); }
 });
 test('claim: the README shows the verified line and the agent rule as sawbuck prints them', () => { const d = repo(); edit(d, 'src/add.js', fixAdd); const v = sb(d, 'check').out.split('\n')[0].replace(/ \(it survives.*$/, ''); assert.ok(flat(README).includes(flat(v.replace(/^sawbuck: /, ''))), v); const e = repo(true); sb(e, 'contract'); const block = readFileSync(join(e, 'AGENTS.md'), 'utf8').match(/## Sawbuck rules\n\n([^\n]+)/)[1]; assert.ok(flat(README).includes(flat(block)), 'the AGENTS block'); });
-test('claim: promptwheel exports conformsToContract, the validator the contract names', async () => { const { PW } = await import(join(HERE, '..', 'bins.mjs')); const m = await import(PW); assert.equal(typeof m.conformsToContract, 'function'); assert.doesNotMatch(README + readFileSync(join(HERE, '..', 'CONTRACT.md'), 'utf8'), /promptwheel conformance/); });
+test('claim: promptwheel exports conformsToContract, the validator the contract names', async () => { const { PW } = await import(pathToFileURL(join(HERE, '..', 'bins.mjs')).href); const m = await import(pathToFileURL(PW).href); assert.equal(typeof m.conformsToContract, 'function'); assert.doesNotMatch(README + readFileSync(join(HERE, '..', 'CONTRACT.md'), 'utf8'), /promptwheel conformance/); });
 
 // ------------------------------------------------------------ the git hook, through real commits
 for (const t of ['Sawbuck-Allow', 'Promptwheel-Allow']) {
