@@ -1,0 +1,6 @@
+# The files that decide what is published and how. Their owner reviews every change to them: master's gate requires
+# a code owner's review where a change touches one (2026-12-08). Sawbuck's own contract protects these paths and this
+# file (workflows-frozen, codeowners-frozen).
+/.github/ @mowens3
+/release.json @mowens3
+/CODEOWNERS @mowens3
