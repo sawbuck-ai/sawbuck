@@ -428,15 +428,12 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   put(e, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh issue comment'] } }) + '\n');
   assert.match(x.pre('gh issue comment 3 --body hi'), /"permissionDecision":"ask"/, 'not from a write in the same turn');
 });
-// his choice of 2026-12-08 (C90): about 40 of the hold's asks in 14 days were the text of a Python script fed in by heredoc,
-// an edit script whose strings mention a held command. A Python body that cannot start a process is not read for the
-// outward holds; one that can is read as before, and the questions on the settings, the record and the contract read
-// every body, since a script can write those files without starting a process.
-test('claim: a Python script fed in by heredoc that cannot start a process is not held for the commands its text mentions', () => {
+// C90 (a Python heredoc body that cannot start a process not read for the outward holds) was built and held back by his
+// choice of 2026-12-08 (C96, "Hold it back"): its second review found bodies whose output the same line runs. Every body
+// is read, as in 0.2.17; these are the cases its reviews raised.
+test('claim: a heredoc body is read for the outward holds, Python or not, wherever the shell or the command runs what it prints', () => {
   const d = signed(true); const w = wired(d); w.prompt('edit the notes'); const asks = (c) => /"permissionDecision":"ask"/.test(w.pre(c));
   const py = (body, head = 'python3 -') => `${head} <<'EOF'\n${body}\nEOF`;
-  assert.ok(!asks(py("p = 'NOTES.md'\ns = open(p).read()\ns = s.replace('merge later', 'gh pr merge 12 --merge once green')\nopen(p, 'w').write(s)")), 'an edit script that mentions a merge');
-  assert.ok(!asks(py("print('npm publish is the lane\\'s, not ours')", 'cd sub && python3 - "$x"')), 'with arguments, after a cd');
   assert.ok(asks(py("import os\nos.system('gh pr merge 12 --merge')")), 'a body that can start a process is read as before');
   assert.ok(asks(py("import subprocess\nsubprocess.run('npm publish', shell=True)")), 'subprocess too');
   assert.ok(asks(`cat <<'EOF' | sh\ngh pr merge 12\nEOF`), 'a body fed to a shell is read as before');
@@ -448,7 +445,6 @@ test('claim: a Python script fed in by heredoc that cannot start a process is no
   assert.ok(asks(py("print('npm publish')").replace("<<'EOF'", "<<'EOF' | sh")), 'its output piped into a shell');
   assert.ok(asks(py("open('x.sh', 'w').write('gh pr merge 12')") + '\nsh x.sh'), 'a file it writes, run later in the command');
   assert.ok(asks("python3 - <<'EOF' \\\n && npm publish\nprint(1)\nEOF"), 'a first line that goes on');
-  assert.ok(!asks(py("s = 'gh pr merge 12'\nprint(s)").replace("<<'EOF'", "<<'EOF' 2>&1 | tail -3")), 'its output piped into a read is still not held');
 });
 test('claim: on a clean account a signed repo does not block a clean turn', () => { const d = signed(true); const w = wired(d); for (let i = 0; i < 3; i++) { w.prompt(); assert.ok(!blocked(w.stop()), `turn ${i}`); } assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: saying yes to the offer does not block its own turn: signing and attaching mid-turn on a clean account', () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); assert.ok(!blocked(w.stop()), 'the signing turn ends'); save(d, 'sign'); w.prompt(); assert.ok(!blocked(w.stop()), 'the next clean turn'); w.prompt(); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop()), 'and the wall still works'); });

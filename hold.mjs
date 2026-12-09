@@ -158,42 +158,6 @@ export function holdConfig(repo, home = process.env.HOME || homedir(), { atStart
   return { off: !!(here.off || mine.off), outward: [...(Array.isArray(mine.outward) ? mine.outward : []), ...(Array.isArray(here.outward) ? here.outward : [])], allow: [...new Set(allow)] };
 }
 
-// 0.2.18 (his choice of 2026-12-08, C90): a Python script fed in by heredoc (`python3 - <<'EOF'`) whose body cannot start a
-// process is not read for the outward holds. About 40 asks in 14 days were the strings of an edit script that mention a
-// held command. A body that can start a process (any of the words below) is read as before, and so is a heredoc fed to
-// anything else; the questions on the settings, the record and the contract read every body, since a script can write
-// those files without starting a process. The hold was never proof against a deliberate dodge.
-const PY_HEAD = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?python(?:3(?:\.\d+)?)?(?:\s+-[A-Za-z]+)*\s+-(?:\s|$)/;
-// (re.compile is not the builtin compile, and a word like "commands" in a string is not the module: a name counts where it is
-// imported or called)
-const STARTS_PROCESS = /\bsubprocess\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|fork\w*|posix_spawn\w*|startfile)\b|\bfrom\s+os\s+import\b|\b(?:import|from)\s+(?:pty|commands|asyncio|multiprocessing|ctypes|shlex|pexpect|plumbum|webbrowser|importlib|sh)\b|(?<![.\w])(?:exec|eval|compile|getattr|__import__)\s*\(|\bimportlib\s*\.|\b(?:pty|asyncio|multiprocessing|ctypes|pexpect|webbrowser)\s*\.\s*\w+\s*\(/;
-// The shell reads a body before Python does when its end word is not quoted ($(...) and backticks run), the output can be
-// piped into a shell or a file written and run later in the command, and a line ending in \ goes on: in each case the
-// body is read as before (the first read of C90).
-const PIPE_READ = /^\s*(?:cat|head|tail|wc|grep|egrep|fgrep|cut|sort|uniq|tr|jq)(?:\s[^;&|<>`$\n()]*)?$/;
-const RUNS_SHELL = /(?:^|[;&|(`]|\$\()\s*(?:sudo\s+|env\s+(?:\S+=\S*\s+)*|timeout\s+\S+\s+|xargs\s+(?:-\S+\s+)*)?(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|fish|eval|source|exec|\.)(?=\s|$)/m;
-export function withoutInertPython(command) {
-  const c = String(command || ''); let out = '', at = 0;
-  const outside = c.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n\t*\2(?=\n|$)/g, ' ');
-  if (RUNS_SHELL.test(outside)) return c;   // a shell run anywhere in the command: every body is read as before
-  const op = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g; let m;
-  while ((m = op.exec(c))) {
-    const lineStart = c.lastIndexOf('\n', m.index) + 1, lineEnd = c.indexOf('\n', m.index);
-    if (lineEnd < 0 || m.index < at) break;
-    const tail = c.slice(m.index + m[0].length, lineEnd);
-    if (tail.includes('<<')) return c;   // two bodies on one line: read as before
-    if (/\\\s*$/.test(tail)) return c;   // the line goes on past its end: read as before
-    if (tail.includes('|') && !tail.replace(/\|\|/g, ';').split('|').slice(1).every((x) => PIPE_READ.test(x.split(/;|&&/)[0]))) return c;   // its output piped on to more than a read
-    const head = c.slice(lineStart, m.index).split(/&&|\|\||;|\|/).pop();
-    const end = new RegExp(`^${m[1] ? '\\t*' : ''}${m[3]}$`, 'm'); end.lastIndex = 0;
-    const rest = c.slice(lineEnd + 1); const e = end.exec(rest); if (!e) return c;   // no end: read as before
-    const body = rest.slice(0, e.index), after = lineEnd + 1 + e.index;
-    const shellReadsIt = !m[2] && /\$\(|`/.test(body);   // an unquoted end word: the shell runs $(...) and backticks first
-    if (PY_HEAD.test(head) && !STARTS_PROCESS.test(body) && !shellReadsIt) { out += c.slice(at, lineEnd + 1); at = after; }
-    op.lastIndex = after;
-  }
-  return out + c.slice(at);
-}
 // the hold a command trips, or null
 export function outwardHold(command, repo) {
   const c = String(command || '');
@@ -274,7 +238,7 @@ function holdDecisionOwn(hookJson, repo) {
   // pass: a wider list of reads (git diff, log, show, rg) hid writes, and a pattern that refused a slash missed // and ../
   // (the second read of 0.2.11, taken back; watching the files themselves is 0.2.12's plan)
   if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
-  const name = outwardHold(withoutInertPython(cmd), repo);   // C90: an inert Python body is not read for these
+  const name = outwardHold(cmd, repo);
   if (!name) return null;
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
 }
