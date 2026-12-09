@@ -54,6 +54,17 @@ export function holdsReadsOnly(command) {
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
   return parts.length > 0 && parts.every((x) => HOLDS_READ.test(x));
 }
+// 0.2.18 (the owner's words of 2026-12-08: "we had to auto approve that we have to automate btter or add rules"): a read of
+// a hooks file joined to other work is not asked. The command is cut into pipelines at ; && || & and new lines, never at
+// |, and every pipeline that names a hooks file must be reads joined by pipes. `ls F | xargs sed -i` stays one pipeline,
+// so it is asked, as the third read of 0.2.10 found it must be. A write elsewhere in the command has to name the file to
+// reach it, and that pipeline is not a read; one that does not name it passed before too. |& is a pipe, and a copy of one
+// output onto another (2>&1) is not a cut.
+export function hooksFileReadsOnly(command) {
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~').replace(/\|&/g, '|').replace(/\d*>&\d+/g, ' ');
+  const naming = c.split(/\n|;|&&|\|\||&/).filter((x) => HOOKS_FILE.test(x));
+  return naming.length > 0 && naming.every((x) => { const segs = x.split('|').map((y) => y.replace(TO_NULL, '').trim()); return segs.every((y) => y && HOLDS_READ.test(y)); });
+}
 export function namesRepoRecord(command, home = process.env.HOME || homedir()) {
   const c = String(command || '');
   if (/\.git\/sawbuck(?![\w-])/.test(c)) return true;
@@ -214,7 +225,7 @@ function holdDecisionOwn(hookJson, repo) {
   // reasons it replaced (the 0.2.11 read), and before the outward holds, which a person may turn off. Only the plain reads
   // pass: a wider list of reads (git diff, log, show, rg) hid writes, and a pattern that refused a slash missed // and ../
   // (the second read of 0.2.11, taken back; watching the files themselves is 0.2.12's plan)
-  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd)) return askHooks();
+  if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
