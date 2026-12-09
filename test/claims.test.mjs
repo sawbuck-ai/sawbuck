@@ -2349,7 +2349,9 @@ test('claim: a reason given with --allow is kept, and comes back with the prompt
 // A record keeps the instant in UTC. Shown as its first ten characters it read a day ahead for anyone west of Greenwich
 // in the evening: at 20:29 on the 13th in Los Angeles an agent was told a decision was made on the 14th, and remarked on
 // it (2026-11-13, a real session). The day shown is the day on the clock of the machine the hook runs on.
-test('claim: the day shown with a past decision is the day on this machine, not the day in UTC', () => {
+// Git for Windows' sh, which runs the hook's command there, does not hand TZ on to a Windows program, so a zone cannot be
+// set for one process this way on Windows (run 4, 2026-12-08). day.test.mjs sets it on node itself, and covers localDay there.
+test('claim: the day shown with a past decision is the day on this machine, not the day in UTC', { skip: process.platform === 'win32' && 'Git for Windows\' sh does not pass TZ on to node; day.test.mjs covers it' }, () => {
   const d = repo(); const w = wired(d);
   edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
   w.prompt('look at the tests');   // a turn has begun here, so the record is being kept

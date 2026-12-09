@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // the time zone is read when a process starts, so each case is its own process
-const day = (TZ, at) => spawnSync(process.execPath, ['--input-type=module', '-e', `import { localDay } from ${JSON.stringify(join(HERE, '..', 'day.mjs'))}; process.stdout.write(localDay(${JSON.stringify(at)}));`], { encoding: 'utf8', env: { ...process.env, TZ } }).stdout;
+const day = (TZ, at) => spawnSync(process.execPath, ['--input-type=module', '-e', `import { localDay } from ${JSON.stringify(pathToFileURL(join(HERE, '..', 'day.mjs')).href)}; process.stdout.write(localDay(${JSON.stringify(at)}));`], { encoding: 'utf8', env: { ...process.env, TZ } }).stdout;
 
 test('an instant late in the evening west of Greenwich is that evening\'s day', () => {
   assert.equal(day('America/Los_Angeles', '2026-11-14T04:29:00.000Z'), '2026-11-13');
