@@ -1779,7 +1779,8 @@ test('claim: a read of the hooks files joined to other work is not asked; a pipe
   for (const r of ['grep -l hold .claude/settings.json | xargs sed -i s/hold//', 'grep -l hold .claude/settings.json |& xargs sed -i s/hold//',
     'grep -n hold .claude/settings.json; sed -i s/hold// .claude/settings.json', 'p=.claude/settings.json; grep -n hold $p; sed -i s/hold// $p',
     'grep -n hold .claude/settings.json > /tmp/o; npm test', 'cat .claude/settings.json & sed -i s/hold// .claude/settings.json',
-    'grep -n hold .claude/settings.json | tee .claude/settings.json; ls', 'grep -n "a;b" .claude/settings.json; npm test'])
+    'grep -n hold .claude/settings.json | tee .claude/settings.json; ls', 'grep -n "a;b" .claude/settings.json; npm test',
+    'grep -l x .claude/settings.json; sed -i s/a/b/ "$_"', 'grep -l x .claude/settings.json; sed -i s/a/b/ ${_}'])   // $_: the second read of 0.2.18
     assert.equal(why(r), 'hooks', `asked: ${r}`);
 });
 // a GitHub Copilot session driven through its hook file, the published package stood in for by the build under test
@@ -2280,6 +2281,17 @@ const labels300 = (h) => { const m = {}; for (let i = 0; i < 300; i++) m[i] = i 
 const cite = (ns, quote) => ns.map((n) => ({ n, quote }));
 test('claim: a habit you never push on is shown only with the agent\'s own words from 3 turns', () => { const h = turnsHome(30); assert.match(shapeRun(h, '--prepare'), /30 past turns are ready/); put(h, '.sawbuck/shape-notsaid.json', JSON.stringify([{ what: 'Ends replies with praise.', turns: cite([1, 2, 3, 4], 'That is a real milestone to stand on.'), rule: 'End with what was done.' }, { what: 'Invented habit.', turns: cite([1, 2, 3], 'words the agent never said here') }, { what: 'Too thin.', turns: cite([1, 2], 'That is a real milestone to stand on.') }])); const o = shapeRun(h, '--check', labels300(h)); assert.match(o, /Not said, from one read of 30 past turns/); assert.match(o, /Ends replies with praise\. \(4 turns\)/); assert.match(o, /"That is a real milestone to stand on\."/); assert.match(o, /Try: End with what was done\./); assert.equal(o.match(/"That is a real milestone to stand on\."/g).length, 1, 'the same words are shown once'); assert.doesNotMatch(o, /Invented habit|Too thin/); });
 test('claim: your own messages are not evidence and are never printed', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); put(h, '.sawbuck/shape-notsaid.json', JSON.stringify([{ what: 'Quotes the person.', turns: cite([1, 2, 3], 'please change thing number') }])); const o = shapeRun(h, '--check', labels300(h)); assert.match(o, /nothing stood out in the 30 past turns read/); assert.doesNotMatch(o, /please change thing/); });
+// a message typed while the agent worked is part of its turn: read as a new one, it cut the turn in two and could lose the
+// person's ask (the second read of 0.2.18)
+test('claim: a message you typed while the agent worked does not split that turn in the shape', () => {
+  const h = turnsHome(30); const f = join(h, '.claude/projects/p/s.jsonl'); const lines = readFileSync(f, 'utf8').trim().split('\n');
+  lines.splice(1, 0, JSON.stringify({ type: 'attachment', uuid: 'q1', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: 'and keep the old name', origin: { kind: 'human' }, commandMode: 'prompt' } }));
+  writeFileSync(f, lines.join('\n') + '\n');
+  assert.match(shapeRun(h, '--prepare'), /30 past turns are ready/);
+  const turns = readFileSync(join(h, '.sawbuck', 'shape-turns.txt'), 'utf8');
+  assert.match(turns, /you: please change thing number 0 for me \|/, 'the person\'s ask stays the turn\'s');
+  assert.doesNotMatch(turns, /you: and keep the old name/, 'the message typed while it worked starts no turn');
+});
 test('claim: the turn excerpts are private and gone after the check', () => { const h = turnsHome(30); shapeRun(h, '--prepare'); const f = join(h, '.sawbuck/shape-turns.txt'); assert.equal(statSync(f).mode & 0o077, 0); put(h, '.sawbuck/shape-notsaid.json', '[]'); shapeRun(h, '--check', labels300(h)); assert.ok(!existsSync(f)); assert.ok(!existsSync(join(h, '.sawbuck/shape-notsaid.json'))); assert.doesNotMatch(readFileSync(join(h, '.sawbuck/shape-history.jsonl'), 'utf8'), /milestone|thing number/); });
 test('claim: with too little history nothing is read, and the shape still works', () => { const h = turnsHome(5); assert.doesNotMatch(shapeRun(h, '--prepare'), /past turns/); assert.ok(!existsSync(join(h, '.sawbuck/shape-turns.txt'))); const o = shapeRun(h, '--check', labels300(h)); assert.match(o, /Truth/); assert.doesNotMatch(o, /Not said/); });
 test('claim: sessions started in a temp folder are left out: scripts and demos are not your work', () => { const h = turnsHome(30, '-tmp-tmp-abc123-t'); assert.doesNotMatch(shapeRun(h, '--prepare'), /past turns/); assert.doesNotMatch(readFileSync(join(h, '.sawbuck/rule-input.txt'), 'utf8'), /thing number/); });
