@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync, realpathSync, chmodSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname, resolve, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { globToRe, mandateHits, mandatesInForce, protectedDirty } from '../contract.mjs';
@@ -326,7 +326,7 @@ test('status reads the version an npx hook names without running it: status reac
     for (const list of Object.values(cfg.hooks)) for (const h of list) for (const x of h.hooks) x.command = 'npx -y sawbuck@0.0.1 turn --hook';
     writeFileSync(f, JSON.stringify(cfg));
     writeFileSync(join(bin, 'npx'), `#!/bin/sh\ntouch "${join(bin, 'ran')}"\nexit 1\n`); chmodSync(join(bin, 'npx'), 0o755);
-    const st = sawbuck(['status', '.'], d, { ...homeOf(home), PATH: `${bin}:${process.env.PATH}` });
+    const st = sawbuck(['status', '.'], d, { ...homeOf(home), PATH: `${bin}${delimiter}${process.env.PATH}` });
     assert.match(st, /hooks here start sawbuck 0\.0\.1/, st);
     assert.ok(!existsSync(join(bin, 'ran')), 'status ran npx');
   } finally { for (const x of [d, home, bin]) rmSync(x, { recursive: true, force: true }); }
