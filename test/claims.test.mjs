@@ -457,6 +457,13 @@ test('claim: a heredoc body is read for the outward holds, Python or not, wherev
   assert.ok(asks(py("open('x.sh', 'w').write('gh pr merge 12')") + '\nsh x.sh'), 'a file it writes, run later in the command');
   assert.ok(asks("python3 - <<'EOF' \\\n && npm publish\nprint(1)\nEOF"), 'a first line that goes on');
 });
+// one brand (his choice of 2026-12-08, C75 "Yes, as written"): the README names Sawbuck's four parts, and the loop it names runs
+test('claim: the README names the four parts, and sawbuck improve is the loop it names', () => {
+  const r = flat(README).replace(/\*\*/g, '');
+  for (const part of ['Sawbuck has four parts, in one install:', 'Memory: what happened here before.', 'The check: did the change break anything', 'It runs offline, with no model.', 'Rules: the contract the check holds', 'Steering: how much you steer, and the cues you repeat. `sawbuck improve` runs the loop that keeps only what measured better.'])
+    assert.ok(r.includes(part), part);
+  assert.match(sb(repo(true), 'improve', '--help').out, /sawbuck improve --attempt/, 'the loop it names is there');
+});
 test('claim: on a clean account a signed repo does not block a clean turn', () => { const d = signed(true); const w = wired(d); for (let i = 0; i < 3; i++) { w.prompt(); assert.ok(!blocked(w.stop()), `turn ${i}`); } assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: saying yes to the offer does not block its own turn: signing and attaching mid-turn on a clean account', () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); assert.ok(!blocked(w.stop()), 'the signing turn ends'); save(d, 'sign'); w.prompt(); assert.ok(!blocked(w.stop()), 'the next clean turn'); w.prompt(); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop()), 'and the wall still works'); });
 test('claim: attaching mid-turn does not spare what the agent does next in that turn', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop())); });
