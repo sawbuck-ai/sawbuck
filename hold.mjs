@@ -120,7 +120,7 @@ export function ownRecordEdit(hookJson, repo) {
 export const OUTWARD = [
   ['npm publish', /\bnpm\s+publish\b/], ['pnpm publish', /\bpnpm\s+publish\b/], ['yarn publish', /\byarn\s+(npm\s+)?publish\b/],
   ['gh release', /\bgh\s+release\s+(create|upload|edit|delete)\b/], ['gh pr merge', /\bgh\s+pr\s+merge\b/],
-  ['gh issue comment', /\bgh\s+issue\s+comment\b/], ['gh pr comment', /\bgh\s+pr\s+(comment|review)\b/], ['gh pr create', /\bgh\s+pr\s+create\b/],
+  ['gh issue comment', /\bgh\s+issue\s+comment\b/], ['gh pr comment', /\bgh\s+pr\s+comment\b/], ['gh pr review', /\bgh\s+pr\s+review\b/], ['gh pr create', /\bgh\s+pr\s+create\b/],
   ['git push --force', /\bgit\s+push\b[^|;&]*\s(--force\b|-f\b|--force-with-lease\b|\+[\w/]+)/], ['git push --delete', /\bgit\s+push\b[^|;&]*\s(--delete|-d)\b/],
   ['vercel --prod', /\b(npx\s+)?vercel\b[^|;&]*--prod\b/], ['cargo publish', /\bcargo\s+publish\b/], ['twine upload', /\btwine\s+upload\b/], ['gem push', /\bgem\s+push\b/],
 ];
@@ -167,18 +167,29 @@ const PY_HEAD = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?python(?:3(?:\.\d+)?)?(?:
 // (re.compile is not the builtin compile, and a word like "commands" in a string is not the module: a name counts where it is
 // imported or called)
 const STARTS_PROCESS = /\bsubprocess\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|fork\w*|posix_spawn\w*|startfile)\b|\bfrom\s+os\s+import\b|\b(?:import|from)\s+(?:pty|commands|asyncio|multiprocessing|ctypes|shlex|pexpect|plumbum|webbrowser|importlib|sh)\b|(?<![.\w])(?:exec|eval|compile|getattr|__import__)\s*\(|\bimportlib\s*\.|\b(?:pty|asyncio|multiprocessing|ctypes|pexpect|webbrowser)\s*\.\s*\w+\s*\(/;
+// The shell reads a body before Python does when its end word is not quoted ($(...) and backticks run), the output can be
+// piped into a shell or a file written and run later in the command, and a line ending in \ goes on: in each case the
+// body is read as before (the first read of C90).
+const PIPE_READ = /^\s*(?:cat|head|tail|wc|grep|egrep|fgrep|cut|sort|uniq|tr|jq)(?:\s[^;&|<>`$\n()]*)?$/;
+const RUNS_SHELL = /(?:^|[;&|(`]|\$\()\s*(?:sudo\s+|env\s+(?:\S+=\S*\s+)*|timeout\s+\S+\s+|xargs\s+(?:-\S+\s+)*)?(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|fish|eval|source|exec|\.)(?=\s|$)/m;
 export function withoutInertPython(command) {
   const c = String(command || ''); let out = '', at = 0;
+  const outside = c.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n\t*\2(?=\n|$)/g, ' ');
+  if (RUNS_SHELL.test(outside)) return c;   // a shell run anywhere in the command: every body is read as before
   const op = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g; let m;
   while ((m = op.exec(c))) {
     const lineStart = c.lastIndexOf('\n', m.index) + 1, lineEnd = c.indexOf('\n', m.index);
     if (lineEnd < 0 || m.index < at) break;
-    if (c.slice(m.index + m[0].length, lineEnd).includes('<<')) return c;   // two bodies on one line: read as before
+    const tail = c.slice(m.index + m[0].length, lineEnd);
+    if (tail.includes('<<')) return c;   // two bodies on one line: read as before
+    if (/\\\s*$/.test(tail)) return c;   // the line goes on past its end: read as before
+    if (tail.includes('|') && !tail.replace(/\|\|/g, ';').split('|').slice(1).every((x) => PIPE_READ.test(x.split(/;|&&/)[0]))) return c;   // its output piped on to more than a read
     const head = c.slice(lineStart, m.index).split(/&&|\|\||;|\|/).pop();
     const end = new RegExp(`^${m[1] ? '\\t*' : ''}${m[3]}$`, 'm'); end.lastIndex = 0;
     const rest = c.slice(lineEnd + 1); const e = end.exec(rest); if (!e) return c;   // no end: read as before
     const body = rest.slice(0, e.index), after = lineEnd + 1 + e.index;
-    if (PY_HEAD.test(head) && !STARTS_PROCESS.test(body)) { out += c.slice(at, lineEnd + 1); at = after; }
+    const shellReadsIt = !m[2] && /\$\(|`/.test(body);   // an unquoted end word: the shell runs $(...) and backticks first
+    if (PY_HEAD.test(head) && !STARTS_PROCESS.test(body) && !shellReadsIt) { out += c.slice(at, lineEnd + 1); at = after; }
     op.lastIndex = after;
   }
   return out + c.slice(at);
