@@ -919,7 +919,7 @@ test('claim: the session that made a change is sent back for it even when anothe
 test('claim: after its one send-back the person reads one short line, and status says that a reason does not end it and a revert does; check --allow says when it kept nothing; the pages say once', () => {
   const d = signed(true); const w = wired(d); wallSent(d, w);
   const o = w.stop(); assert.match(o, /"systemMessage":"Sawbuck: 1 protected file still changed: promptwheel\.config\.json \(\S[^"]* status\)\."/, o);
-  assert.match(sb(d, 'status').out, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it, and no command does'));
+  assert.match(sb(d, 'status').out, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it'));
   const p = mkdtempSync(join(tmpdir(), 'claims-')); git(p, 'init', '-q', '-b', 'main'); put(p, 'package.json', '{"name":"x","version":"1.0.0"}\n'); put(p, 'index.js', 'exports.f = 1\n'); save(p, 'base');
   assert.equal(sb(p, 'contract').code, 0); save(p, 'sign');
   const r = sb(p, 'check', '--allow', 'contract-frozen: my own change'); assert.match(r.out, lit('✎ your reason was not kept: nothing was measured here, so there was nothing for it to accept.'), r.out);
@@ -2246,7 +2246,7 @@ test('claim: a profile exported on one machine imports on another: personal rule
   const run = (h, ...args) => spawnSync(process.execPath, [CLI, 'profile', ...args], { cwd: a, encoding: 'utf8', env: { ...ENV, ...homeOf(h)} });
   const file = join(a, 'p.json'); writeFileSync(file, run(a, 'export').stdout);
   const b = mkdtempSync(join(tmpdir(), 'claims-b-')); put(b, '.claude/CLAUDE.md', '- Reply in at most 3 lines.\n- Use pnpm.\n');
-  assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 command to ask about added/);
+  assert.match(run(b, 'import', file).stdout, /1 rule added .* 1 hold added/);
   const md = readFileSync(join(b, '.claude/CLAUDE.md'), 'utf8'); assert.match(md, /Use pnpm/); assert.match(md, /Never push without asking/); assert.equal((md.match(/at most 3 lines/g) || []).length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(b, '.sawbuck/config.json'), 'utf8')).holds.outward, ['\\bdeploy']);
   assert.match(run(b).stdout, /2 lines in .*CLAUDE\.md|3 lines in .*CLAUDE\.md/); assert.match(run(b).stdout, /15 built in \+ 1 of yours/);
@@ -3231,7 +3231,7 @@ test('claim: a session first seen after a protected change was flagged is not se
   assert.ok(blocked(early.stop()), 'and one that was running when it was flagged');
   const late = wired(d, 's2', ENV, { transcript: true }); late.prompt('something else, after a /clear');
   const o = late.stop(); assert.ok(!blocked(o), `a session first seen after the flag is not sent back: ${o.slice(0, 160)}`);
-  assert.doesNotMatch(o, /still changed/, 'and hears nothing of it (0.2.19)');
+  assert.match(o, /1 protected file still changed: promptwheel\.config\.json/, 'and, since no session showed the line yet, is told once (the first read of 0.2.19)');
   assert.match(sb(d, 'status').out, /still changed: .*promptwheel\.config\.json/, 'status lists it');
   // the state file moved later does not spare a session: the second copy keeps the first time
   const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); st.sessionsBegan = { s0: new Date(Date.now() + 3600e3).toISOString() }; writeFileSync(sp, JSON.stringify(st));
@@ -3265,12 +3265,15 @@ test('claim: a standing protected change is said to the person once, in one shor
   // a Cursor conversation shows the person no line, so its ends do not count as telling them: sent back, then its follow-up
   const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'p' + n, ...extra }) }).stdout || '';
   assert.ok(back(cur({})), 'a Cursor conversation is sent back'); cur({ loop_count: 1 });
+  // Codex's own line is not proven to reach the person (not run end to end): its end counts as telling only its own session
+  const cx = () => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'codex', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'x1', prompt_id: 'p' + n }) }).stdout || '';
+  assert.ok(back(cx()), 'a Codex session is sent back'); assert.match(msg(cx()), /^Sawbuck: 1 protected file still changed: /, 'then its own line'); assert.ok(!said(cx()), 'once in that Codex session');
   { const m = msg(stop()); assert.match(m, /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml \(\S.* status\)\.$/, m); assert.ok(m.length <= 120, `one short line: ${m.length} characters`); }
   quiet('s', 'not again in this session');
   // s0 was running when it was flagged: sent back once, as before, and the person, told already, is not told again there
   assert.ok(back(stop('s0')), 'a session running when it was flagged is still sent back');
   quiet('s0', 'and the person is not told again in it');
-  // a session begun after the flag: C103 spares it, and it says nothing of the change
+  // a session begun after the flag: C103 spares it the send-back, and the person, told already, hears nothing more
   const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl'); prompt('hello', 's2'); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
   quiet('s2', 'a session begun after the flag hears nothing of it', { transcript_path: tx });
   // with no session id: sent back, as before, and not told again
@@ -3282,8 +3285,26 @@ test('claim: a standing protected change is said to the person once, in one shor
   const s = sb(d, 'status').out;
   assert.match(s, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
   assert.match(s, /rule "workflows-frozen"/, 'and its rule');
-  assert.match(s, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it, and no command does'), 'and what ends it');
+  assert.match(s, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it'), 'and what ends it');
+  assert.doesNotMatch(s, /no command does/, 'and no claim that nothing else can (detach --purge does: the first read of 0.2.19)');
   put(d, '.github/workflows/ci.yml', was); assert.doesNotMatch(sb(d, 'status').out, /still changed/, 'put back, it is not listed, before any prompt');
+});
+// the first read of 0.2.19: a change flagged where no line reaches the person (Cursor, GitHub Copilot) left them told
+// nothing anywhere, since a later Claude Code session began after the flag and was spared. C103 spares a session the
+// send-back, not the line: the person is told once, wherever that first can be.
+test('claim: a protected change flagged in Cursor is told once in a later Claude Code session, though that session is not sent back for it', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
+  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  const back = (o) => /"decision":"block"/.test(o), msg = (o) => { try { return JSON.parse(o).systemMessage || ''; } catch { return ''; } };
+  hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'run CI on pull requests too', session_id: 'c1', prompt_id: 'c-p1', cwd: d });
+  put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
+  const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'c-p1', ...extra }) }).stdout || '';
+  assert.ok(back(cur({})), 'Cursor is sent back'); cur({ loop_count: 1 });
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl');
+  hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'something else', session_id: 's2', prompt_id: 's-p1', cwd: d }); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 's-p1', transcript_path: tx });
+  { const o = stop(); assert.ok(!back(o), `a session begun after the flag is not sent back: ${o.slice(0, 160)}`); assert.match(msg(o), /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml /, `and, told nowhere yet, the person is told once: ${o.slice(0, 160)}`); }
+  assert.doesNotMatch(stop(), /still changed/, 'once');
 });
 // 0.2.18, his choice of 2026-12-08 (C71, "The note only"): a person's merged change to a protected file, pulled in a turn,
 // reads as the agent's, and nothing on the remote says who made a commit (next-0.2.18/PLAN-allowed-by-pull.md, HELD). So
