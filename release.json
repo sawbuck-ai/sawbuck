@@ -11,6 +11,7 @@
   ],
   "moving_tag": "v1",
   "notes": "CHANGELOG.md",
+  "sawbuck_timeout": 3000,
   "github_release": {
     "repo": "sawbuck-ai/sawbuck"
   },
