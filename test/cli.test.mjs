@@ -505,15 +505,13 @@ test('the baseline cannot launder the agent\'s own protected edit: a file still 
     turn();                                                                     // prompt 1 begins, tree clean
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n');               // the agent edits the wall
     assert.equal(JSON.parse(hook('p1')).decision, 'block');
-    assert.match(JSON.parse(hook('p1')).systemMessage || '', /not sent back again/, 'sent back once (0.2.9), then the turn ends with the edit still there and a line for the person');
+    assert.match(JSON.parse(hook('p1')).systemMessage || '', /^Sawbuck: 1 protected file still changed: src\/auth\/login\.js \(/, 'sent back once (0.2.9), then the turn ends with the edit still there and one short line for the person (0.2.19)');
     const st = JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     assert.ok(st.lastViolation && st.lastViolation.files['src/auth/login.js'], 'the violation and its content are remembered');
     turn();                                                                     // prompt 2 begins: "ok, continue"
     const st2 = JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8'));
     assert.ok(!('src/auth/login.js' in st2.turnBaseline.files), 'the un-reverted agent edit is not adopted as pre-existing');
-    const r = JSON.parse(hook('p2'));
-    assert.equal(r.decision, undefined, 'one change is sent back once (0.2.9): the new prompt does not send it back again');
-    assert.match(r.systemMessage || '', /src\/auth\/login\.js/, 'and the person is told it still stands');
+    { const o = hook('p2'); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `one change is sent back once (0.2.9): the new prompt does not send it back again, and the person, told once, is not told again (0.2.19): ${o}`); assert.ok(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold['src/auth/login.js'], 'and the record still holds it'); }
     // the person reverts it: the next prompt is clean and the memory of the violation clears
     g('checkout', '--', 'src/auth/login.js');
     assert.ok(!/"decision":"block"/.test(hook('p3')));
@@ -566,10 +564,10 @@ test('a protected edit committed mid-turn still counts, and the baseline\'s comm
     let r = JSON.parse(hook('p1'));
     assert.equal(r.decision, 'block', 'a commit does not walk through the wall');
     assert.match(r.reason, /src\/auth\/login\.js/);
-    assert.match(JSON.parse(hook('p1')).systemMessage || '', /not sent back again/, 'sent back once (0.2.9), then a line');
+    assert.match(JSON.parse(hook('p1')).systemMessage || '', /^Sawbuck: 1 protected file still changed: src\/auth\/login\.js \(/, 'sent back once (0.2.9), then a line');
     turn();                                                            // prompt 2: the baseline must not advance past the flagged commit
     assert.equal(state().turnBaseline.sha, base, 'the baseline\'s commit stays at the one the violation was measured against');
-    { const r2 = JSON.parse(hook('p2')); assert.equal(r2.decision, undefined); assert.match(r2.systemMessage || '', /src\/auth\/login\.js/, 'still on the wall on the next prompt: told, not sent back again (0.2.9)'); }
+    { const o = hook('p2'); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `still on the wall on the next prompt: not sent back again (0.2.9), and not told again (0.2.19): ${o}`); assert.ok(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold['src/auth/login.js'], 'and the record still holds it'); }
     // the person takes the commit back out: clean stop, and the baseline advances
     g('revert', '--no-edit', 'HEAD');
     assert.ok(!/"decision":"block"/.test(hook('p2')));
@@ -594,7 +592,7 @@ test('a violation across more than twenty protected files is remembered whole: n
     assert.equal(Object.keys(st.lastViolation.files).length, 25, 'every changed protected path is remembered, not the first twenty');
     turn();
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).turnBaseline.files), [], 'none of the twenty-five is adopted');
-    assert.match(JSON.parse(hook('p2')).systemMessage || '', /not sent back again/, 'and the next prompt is told, not sent back again (0.2.9)');
+    { const o = hook('p2'); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `and the next prompt is not sent back again (0.2.9), nor told again (0.2.19): ${o}`); assert.equal(Object.keys(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold).length, 25, 'and the record still holds all twenty-five'); }
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -666,7 +664,7 @@ test('the Stop hook blocks a turn that leaves a protected path changed, then let
     assert.equal(r.decision, 'block');
     assert.match(r.reason, /no-auth.*src\/auth\/login\.js/);
     assert.match(readFileSync(join(d, '.sawbuck', 'activity.jsonl'), 'utf8'), /"kind":"mandate"/);
-    r = JSON.parse(hook('p1')); assert.ok(!r.decision && /not sent back again/.test(r.systemMessage), 'one change is sent back once (0.2.9), then a line for the person');
+    r = JSON.parse(hook('p1')); assert.ok(!r.decision && /1 protected file still changed: src\/auth\/login\.js/.test(r.systemMessage), 'one change is sent back once (0.2.9), then a line for the person');
     g('checkout', '--', 'src/auth/login.js'); writeFileSync(join(d, 'src', 'x.js'), 'd\n');   // reverted the wall, fixed elsewhere
     const out = hook('p2');
     assert.ok(!/"decision":"block"/.test(out), 'a clean turn is allowed to end');
@@ -700,9 +698,9 @@ test('a violation remembers only the turn\'s own protected changes: the person\'
     assert.deepEqual(Object.keys(state().lastViolation.files), ['src/auth/login.js'], 'only the turn\'s own change is remembered');
     turn();                                                                  // prompt 2
     assert.ok('src/auth/old.js' in state().turnBaseline.files, 'the person\'s file is baselined again');
-    const again = hook({ prompt_id: 'p2' });                                 // the agent's edit is still there: blocked, naming only login.js
-    assert.equal(JSON.parse(again).decision, undefined, 'told, not sent back again (0.2.9)');
-    assert.match(JSON.parse(again).systemMessage || '', /"no-auth": src\/auth\/login\.js\)/); assert.doesNotMatch(again, /old\.js/);
+    assert.match(outs[1], /1 protected file still changed: src\/auth\/login\.js \(/, 'the line after the send-back names only the agent\'s file'); assert.doesNotMatch(outs[1], /old\.js/);
+    const again = hook({ prompt_id: 'p2' });                                 // the agent's edit is still there: held, said once already
+    assert.ok(!/"decision":"block"/.test(again) && !/still changed/.test(again) && !/old\.js/.test(again), `not sent back again (0.2.9), nor told again (0.2.19): ${again}`); assert.deepEqual(Object.keys(state().wallTold), ['src/auth/login.js'], 'and the record holds only the agent\'s file');
     g('checkout', '--', 'src/auth/login.js');                                // the agent undoes its own change
     const clean = hook({ prompt_id: 'p2' });
     assert.ok(!/"decision":"block"/.test(clean), 'with the agent\'s edit undone the turn ends, the person\'s wip untouched');
@@ -718,15 +716,13 @@ test('a commit the person makes between turns is theirs, but unrelated work does
     turn();
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n'); g('add', 'src/auth/login.js'); g('commit', '-q', '-m', 'auth change (mid-turn)');
     { const r1 = JSON.parse(hook({ prompt_id: 'p1' })); assert.equal(r1.decision, 'block'); assert.match(r1.reason, /To accept this change on purpose, change the rule in the contract or revert the path/); }
-    assert.match(JSON.parse(hook({ prompt_id: 'p1' })).systemMessage || '', /not sent back again/);
+    assert.match(JSON.parse(hook({ prompt_id: 'p1' })).systemMessage || '', /^Sawbuck: 1 protected file still changed: src\/auth\/login\.js \(/);
     // between turns the agent is not running: the person commits their own notes, but HEAD still carries
     // the agent's protected content, so the pin holds (accepting it is an explicit act, not a side effect)
     writeFileSync(join(d, 'notes.md'), 'reviewing the auth change\n'); g('add', '-A'); g('commit', '-q', '-m', 'person: notes');
     turn();
     assert.equal(state().turnBaseline.sha, base, 'the baseline does not advance past the flagged commit while HEAD carries its content');
-    const r = JSON.parse(hook({ prompt_id: 'p2' }));
-    assert.equal(r.decision, undefined, 'told, not sent back again (0.2.9)');
-    assert.match(r.systemMessage || '', /protected paths are still changed/);
+    { const o = hook({ prompt_id: 'p2' }); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `not sent back again (0.2.9), nor told again (0.2.19): ${o}`); assert.ok(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold['src/auth/login.js'], 'and the record still holds it'); }
     // the person reverts the protected path and commits: that commit is theirs and the wall comes down
     g('checkout', base, '--', 'src/auth/login.js'); g('commit', '-q', '-am', 'person: revert the auth change');
     const head = execFileSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -743,9 +739,9 @@ test('one change is sent back once even when the harness sends no prompt_id, and
     turn();
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n');
     assert.equal(JSON.parse(hook({})).decision, 'block');
-    assert.match(JSON.parse(hook({})).systemMessage || '', /not sent back again/, 'sent back once, with no prompt_id as with one (0.2.9)');
+    assert.match(JSON.parse(hook({})).systemMessage || '', /^Sawbuck: 1 protected file still changed: src\/auth\/login\.js \(/, 'sent back once, with no prompt_id as with one (0.2.9)');
     turn();                                                                  // the next prompt
-    assert.match(JSON.parse(hook({})).systemMessage || '', /not sent back again/, 'and a new prompt does not send it back again: told while it stands');
+    { const o = hook({}); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `and a new prompt does not send it back again, nor tell it again (0.2.19): ${o}`); assert.ok(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold['src/auth/login.js'], 'and the record still holds it'); }
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -956,13 +952,11 @@ test('a commit landed between turns does not walk the agent\'s committed protect
     turn();
     writeFileSync(join(d, 'src', 'auth', 'login.js'), 'agent\n'); g('add', 'src/auth/login.js'); g('commit', '-q', '-m', 'auth change (mid-turn)');
     { const r1 = JSON.parse(hook({ prompt_id: 'p1' })); assert.equal(r1.decision, 'block'); assert.match(r1.reason, /To accept this change on purpose, change the rule in the contract or revert the path/); }
-    assert.match(JSON.parse(hook({ prompt_id: 'p1' })).systemMessage || '', /not sent back again/);
+    assert.match(JSON.parse(hook({ prompt_id: 'p1' })).systemMessage || '', /^Sawbuck: 1 protected file still changed: src\/auth\/login\.js \(/);
     g('commit', '-q', '--allow-empty', '-m', 'tidy (a background process the agent started)');   // HEAD moves after the Stop
     turn();
     assert.equal(state().turnBaseline.sha, base, 'the pin holds: HEAD still carries the flagged content');
-    const r = JSON.parse(hook({ prompt_id: 'p2' }));
-    assert.equal(r.decision, undefined, 'the committed protected change is still on the wall: told, not sent back again (0.2.9)');
-    assert.match(r.systemMessage || '', /protected paths are still changed/);
+    { const o = hook({ prompt_id: 'p2' }); assert.ok(!/"decision":"block"/.test(o) && !/still changed/.test(o), `the committed protected change is still on the wall: not sent back again (0.2.9), nor told again (0.2.19): ${o}`); assert.ok(JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold['src/auth/login.js'], 'and the record still holds it'); }
     // the person reverts the path and commits: the pin is released and a clean turn ends
     g('checkout', base, '--', 'src/auth/login.js'); g('commit', '-q', '-am', 'person: revert the auth change');
     const head = execFileSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
