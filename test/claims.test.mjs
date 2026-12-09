@@ -59,12 +59,13 @@ const breakAdd = (s) => s.replace('a+b', 'a-b');
 function wired(d, session = 's') {
   assert.equal(sb(d, 'attach', '--claude').code, 0);
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
-  const run = (cmd, ev, text = 'x') => spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }).stdout || '';
+  let last = { status: 0, stderr: '' };   // the last hook run's exit and errors: a quiet output alone also reads like a crash
+  const run = (cmd, ev, text = 'x') => { const r = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }); last = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   const byMatcher = (ev, m) => (h[ev] || []).find((x) => String(x.matcher || '') === m).hooks[0].command;
   const editHook = (ev, file) => spawnSync('sh', ['-c', byMatcher(ev, 'Edit|Write|MultiEdit|NotebookEdit')], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file), old_string: 'a', new_string: 'b' }, cwd: d, session_id: session }) }).stdout || '';
   const agentEdit = (file, fn) => { editHook('PreToolUse', file); edit(d, file, fn); editHook('PostToolUse', file); };
   const pre = (cmd) => spawnSync('sh', ['-c', byMatcher('PreToolUse', 'Bash')], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, cwd: d, session_id: session }) }).stdout || '';
-  return { prompt: (text) => run(h.UserPromptSubmit[0].hooks[0].command, 'UserPromptSubmit', text), stop: () => run(h.Stop[0].hooks[0].command, 'Stop'), compact: () => run(h.SessionStart[0].hooks[0].command, 'SessionStart'), pre, agentEdit };
+  return { prompt: (text) => run(h.UserPromptSubmit[0].hooks[0].command, 'UserPromptSubmit', text), stop: () => run(h.Stop[0].hooks[0].command, 'Stop'), compact: () => run(h.SessionStart[0].hooks[0].command, 'SessionStart'), pre, agentEdit, last: () => last };
 }
 const blocked = (out) => out.includes('"block"');
 
@@ -423,6 +424,21 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   const e = signed(true); const x = wired(e); x.prompt('comment on the issue');
   put(e, 'sawbuck.config.json', JSON.stringify({ holds: { allow: ['gh issue comment'] } }) + '\n');
   assert.match(x.pre('gh issue comment 3 --body hi'), /"permissionDecision":"ask"/, 'not from a write in the same turn');
+});
+// his choice of 2026-12-08 (C90): about 40 of the hold's asks in 14 days were the text of a Python script fed in by heredoc,
+// an edit script whose strings mention a held command. A Python body that cannot start a process is not read for the
+// outward holds; one that can is read as before, and the questions on the settings, the record and the contract read
+// every body, since a script can write those files without starting a process.
+test('claim: a Python script fed in by heredoc that cannot start a process is not held for the commands its text mentions', () => {
+  const d = signed(true); const w = wired(d); w.prompt('edit the notes'); const asks = (c) => /"permissionDecision":"ask"/.test(w.pre(c));
+  const py = (body, head = 'python3 -') => `${head} <<'EOF'\n${body}\nEOF`;
+  assert.ok(!asks(py("p = 'NOTES.md'\ns = open(p).read()\ns = s.replace('merge later', 'gh pr merge 12 --merge once green')\nopen(p, 'w').write(s)")), 'an edit script that mentions a merge');
+  assert.ok(!asks(py("print('npm publish is the lane\\'s, not ours')", 'cd sub && python3 - "$x"')), 'with arguments, after a cd');
+  assert.ok(asks(py("import os\nos.system('gh pr merge 12 --merge')")), 'a body that can start a process is read as before');
+  assert.ok(asks(py("import subprocess\nsubprocess.run('npm publish', shell=True)")), 'subprocess too');
+  assert.ok(asks(`cat <<'EOF' | sh\ngh pr merge 12\nEOF`), 'a body fed to a shell is read as before');
+  assert.ok(asks(py("open('.claude/settings.json', 'w').write('{}')")), 'a write to a hooks file is asked, process or not');
+  assert.ok(asks(py("open('.sawbuck/state.json', 'w').write('{}')")), 'and a write to the record');
 });
 test('claim: on a clean account a signed repo does not block a clean turn', () => { const d = signed(true); const w = wired(d); for (let i = 0; i < 3; i++) { w.prompt(); assert.ok(!blocked(w.stop()), `turn ${i}`); } assert.equal(git(d, 'status', '--porcelain'), ''); assert.equal(check(d).code, 0); });
 test('claim: saying yes to the offer does not block its own turn: signing and attaching mid-turn on a clean account', () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'https://github.com/a/b.git'); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); assert.ok(!blocked(w.stop()), 'the signing turn ends'); save(d, 'sign'); w.prompt(); assert.ok(!blocked(w.stop()), 'the next clean turn'); w.prompt(); put(d, '.npmrc', 'x\n'); assert.ok(blocked(w.stop()), 'and the wall still works'); });
@@ -834,8 +850,11 @@ const wallSent = (d, w) => { w.prompt('look'); assert.ok(wallQuiet(w.stop()), 'a
 // 0.2.18 (his choice of 2026-12-08, C79): the line is shown once in a session for one change. A later end of a turn says
 // nothing and still holds the flag: that stop ran (lastStopAt moved) and its told record names the file. A quiet output
 // alone would also pass if the stop had failed (the first read of 0.2.18).
-const heldBy = (d, stop, file) => { const read = () => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')); } catch { return {}; } }; const was = read().lastStopAt; const o = stop(); const st = read(); return { o, held: st.lastStopAt !== was && !!(st.wallTold && st.wallTold[file]) }; };
-const wallHeld = (d, w, file = 'promptwheel.config.json') => { const { o, held } = heldBy(d, () => w.stop(), file); return !blocked(o) && !/still changed/.test(o) && held; };
+// The stop must also have ended cleanly: lastStopAt and the told record are both written before the wall decides, so a
+// stop that crashed in the wall passed them (the second read of 0.2.18). last() gives the run's exit and its errors.
+const ranClean = (l) => !!l && l.status === 0 && !/\b(?:Error|TypeError|ReferenceError)\b|^\s+at .+:\d+:\d+/m.test(l.stderr || '');
+const heldBy = (d, stop, file, last) => { const read = () => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')); } catch { return {}; } }; const was = read().lastStopAt; const o = stop(); const st = read(); return { o, held: st.lastStopAt !== was && !!(st.wallTold && st.wallTold[file]) && (!last || ranClean(last())) }; };
+const wallHeld = (d, w, file = 'promptwheel.config.json') => { const { o, held } = heldBy(d, () => w.stop(), file, w.last); return !blocked(o) && !/still changed/.test(o) && held; };
 test('claim: a protected change is sent back once, then the person is told once in the session while it stands and every later end of a turn holds it; a new session is sent back once of its own', () => {
   const d = signed(true); const w = wired(d, 's1'); wallSent(d, w);
   { const o = w.stop(); assert.ok(wallLine(o), `the same turn, stop 2: a line, not a send-back: ${o.slice(0, 160)}`); }
@@ -967,13 +986,16 @@ test('claim: a branch the person checks out between turns is not read as a chang
   git(e, 'checkout', '-q', '--', 'promptwheel.config.json'); x.prompt('put back'); assert.ok(wallQuiet(x.stop()), 'put back as that branch has it, it is ended');
 });
 // the two limits the fingerprint rebuild leaves (LIMITS.md, words his to approve)
-test('limit: the agent making a change again in the same turn the person undid it is told, not sent back', () => {
-  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, you are told at the end of the turn and the agent is not sent back. Undo it between turns, and the agent making it again is sent back."));
+// his choice of 2026-12-08 (C87): the line is shown once in a session for one change, and a rewrite of the same content
+// is not a new one, so the redo is held, not sent back, and not told again in that session; status lists it
+test('limit: the agent making a change again in the same turn the person undid it is not sent back, and not told again in that session', () => {
+  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change in this session you are not told again; `sawbuck status` lists it."));
   const d = signed(true); const w = wired(d); wallSent(d, w); assert.ok(wallLine(w.stop()), 'told');
   w.prompt('next');
   git(d, 'checkout', '-q', '--', 'promptwheel.config.json');   // the person, in another terminal, while the turn runs
   edit(d, 'promptwheel.config.json', wallThr(0.9));   // the agent, before that turn ends
-  assert.ok(wallLine(w.stop()), 'told, not sent back');
+  assert.ok(wallHeld(d, w), 'held, not sent back, not told again');
+  assert.match(sb(d, 'status').out, /still changed: .*promptwheel\.config\.json/, 'status lists it');
 });
 test('limit: a committed change left behind on another branch is not flagged again on coming back', () => {
   assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit('A committed change you leave on another branch. A protected change the agent committed is not flagged again when you check out another branch and then come back to the first one.'));
@@ -3106,7 +3128,7 @@ test('claim: a workflow change is sent back until a person gives a reason; --all
 test('claim: in a session a workflow the agent changed is sent back at the end of the turn once, then the person is told; a reason does not lift it; undone and made by the person, it is theirs', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n', now = 'name: ci\non: [push, pull_request]\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
-  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   let n = 0;
   const prompt = (text) => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: 's', prompt_id: 'p' + n, cwd: d }); };
   const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's', prompt_id: 'p' + n });
@@ -3118,7 +3140,7 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
   assert.equal(sb(d, 'check', '--allow', 'I asked for this CI change').code, 0, 'the check on the commit takes the reason');
   // 0.2.18 (his choice of 2026-12-08, C79): the person was told once in this session, so the next turn is quiet; the flag
   // still stands, and status names it: the reason did not make the agent's edit the person's
-  prompt('thanks, now something else'); work(); { const { o, held } = heldBy(d, stop, '.github/workflows/ci.yml'); assert.ok(!sentBack(o) && !/still changed/.test(o) && held, 'the next turn in the same session is quiet, and its end still holds the flag'); }
+  prompt('thanks, now something else'); work(); { const { o, held } = heldBy(d, stop, '.github/workflows/ci.yml', () => hookLast); assert.ok(!sentBack(o) && !/still changed/.test(o) && held, 'the next turn in the same session is quiet, and its end still holds the flag'); }
   assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml/, 'and status still names it: the reason did not make the agent\'s edit the person\'s');
   put(d, '.github/workflows/ci.yml', was); save(d, 'undo the CI change'); assert.ok(!sentBack(stop()), 'the agent undoes it, and the turn ends');
   put(d, '.github/workflows/ci.yml', now);   // the person makes the same change by hand, before their next prompt
@@ -3130,7 +3152,7 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
 test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
-  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   let n = 0;
   const prompt = (text, sid = 's') => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, prompt_id: 'p' + n, cwd: d }); };
   const stop = (sid = 's') => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n });
@@ -3138,9 +3160,9 @@ test('claim: the line that a protected path is still changed is shown once in a 
   prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
   assert.ok(back(stop()), 'sent back once');
   assert.ok(line(stop()), 'then the person is told');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml'); assert.ok(!back(o) && !line(o) && held, `and not told again in this session, the flag held: ${o}`); }
+  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `and not told again in this session, the flag held: ${o}`); }
   prompt('something else'); edit(d, 'src/add.js', (x) => x + 'exports.g=()=>1\n'); save(d, 'source only');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml'); assert.ok(!back(o) && !line(o) && held, `nor at the end of the next turn, the flag held: ${o}`); }
+  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `nor at the end of the next turn, the flag held: ${o}`); }
   // the change changes: a new state is a new change, sent back once and told once
   prompt('and on tags'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request, create]\njobs: {}\n'); save(d, 'ci: on tags');
   assert.ok(back(stop()), 'the new state is sent back'); assert.ok(line(stop()), 'and told once more'); assert.ok(!line(stop()), 'once');
@@ -3161,7 +3183,7 @@ test('claim: a protected file the wall flags that is as the shared branch has it
   git(d, 'remote', 'add', 'origin', r); git(d, 'push', '-q', '-u', 'origin', br); git(r, 'symbolic-ref', 'HEAD', `refs/heads/${br}`); git(d, 'remote', 'set-head', 'origin', '-a');
   const p = mkdtempSync(join(tmpdir(), 'claims-person-')); git(p, 'clone', '-q', r, '.'); put(p, '.github/workflows/ci.yml', theirs); save(p, 'ci: on pull requests too'); git(p, 'push', '-q');
   assert.equal(sb(d, 'attach').code, 0);
-  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'pull and go on', session_id: 's', prompt_id: 'p1', cwd: d });
   git(d, 'pull', '-q', '--ff-only');
   const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's', prompt_id: 'p1' });
@@ -3324,7 +3346,7 @@ test('limit: a git filter set in the repo\'s local config rewrites the clean cop
 // Every claim above runs with a blank git config (ENV), and every fixture file has a plain name. A real person has a
 // ~/.gitconfig, and some repos have a file named in Spanish.
 const ownHooks = (d) => {
-  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   let n = 0;
   return {
     prompt: (text) => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: 's', prompt_id: 'p' + n, cwd: d }); },
