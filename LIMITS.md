@@ -29,8 +29,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
   to be sent back by. The same for a contract that is deleted before its first commit and left deleted. What
   holds: the check on the commit and on a pull request, which read the contract as it was before the change.
 - **A change the agent makes again in the same turn you undid it.** When you undo a sent-back protected change
-  while the agent's turn is still running, and the agent makes it again before that turn ends, you are told at
-  the end of the turn and the agent is not sent back. Undo it between turns, and the agent making it again is
+  while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change in this session you are not told again; `sawbuck status` lists it. Undo it between turns, and the agent making it again is
   sent back.
 - **A committed change you leave on another branch.** A protected change the agent committed is not flagged
   again when you check out another branch and then come back to the first one.

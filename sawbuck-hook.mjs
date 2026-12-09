@@ -7,7 +7,7 @@ import { shareFinding } from './share.mjs';
 // Zero-dep. Usage (wired as a Stop hook): node sawbuck-hook.mjs --repo <path>
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync, lstatSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -517,11 +517,10 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // then the line waits (the second read of 0.2.9: this exit had skipped it)
     const still = `protected paths are still changed (${desc}).${pulledPerson}`;
     wallLine = capped ? `Sawbuck stopped blocking after 3 tries: ${still}` : wallMax === 0 ? `Sawbuck (set to ask you first, enforce.maxBlocks 0): ${still}` : `Sawbuck: ${still} The agent was sent back for this change${wallMax === 1 ? ' once' : ''}, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).`;
-    // and when the file was last written: a change the person undid and the agent made again within one turn, with no prompt
-    // between to forget it, is told again (LIMITS: "A change the agent makes again in the same turn you undid it"; the first
-    // read of 0.2.18 found it silent)
-    const writtenAt = (f) => { try { return lstatSync(join(repo, f)).mtimeMs; } catch { return 0; } };
-    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}#${writtenAt(f)}`).join('\n');
+    // Not when the file was last written (his choice of 2026-12-08, C87): that told a change undone and made again within
+    // one turn, and also every rewrite of the same content (a stash and pop, a branch round trip, a pull --rebase). The
+    // same-turn redo is held and not told again in that session; status lists it (LIMITS).
+    wallKey = Object.keys(toldNow).sort().map((f) => `${f}=${toldNow[f].flagged}@${toldNow[f].at}`).join('\n');
     { const was = (st.wallShown && typeof st.wallShown === 'object' && !Array.isArray(st.wallShown)) ? st.wallShown : {};
       if (!capped && sessionOf && was[sessionOf] === wallKey) wallLine = ''; }
     if (!fresh && !mine) {
