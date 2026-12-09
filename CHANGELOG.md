@@ -2,6 +2,25 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.2.19 (unreleased): said once, and short
+
+- **A protected file that stays changed is said once, in one short line:** `Sawbuck: 1 protected file still changed:
+  .github/workflows/ci.yml (sawbuck status).` It was about 690 characters, once in each session. Now it is said once
+  for the change, in whichever Claude Code session ends a turn first, and again only if the change changes. A change
+  still standing when you upgrade is said once more. `sawbuck status` lists it while it stands, with its rule, whether
+  the shared branch has it, and what ends it: the file back as it was (for a commit, git revert). A reason does not.
+  Cursor and GitHub Copilot show you no line, so a turn ending there does not count as telling you; a Codex session's
+  line counts only for that session.
+- **A session that began after a protected change was flagged is not sent back for it:** it cannot have made it. A
+  session that was running when it was flagged is still sent back once. When a session began is read from Claude
+  Code's own transcript; with none to read, no session is spared. Cursor and GitHub Copilot show you no line, so there
+  it is still sent back.
+- **An agent sent back for a change it did not make is asked to tell you so in one line.**
+- **Reading Sawbuck's own installed code no longer asks you.** Running its end-of-turn check by hand still does.
+- **One vocabulary:** a passing check says "passed", not "held", and a command that waits for your yes is one Sawbuck
+  "asks you first" about. Config keys (`holds.*`), commands, and the values in `check --json` and `.sawbuck` are
+  unchanged.
+
 ## 0.2.18 (2026-12-09): told once, asked less
 
 - **The line that a protected path is still changed is shown once in a session,** and again if the change changes.
