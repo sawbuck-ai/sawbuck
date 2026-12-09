@@ -1113,6 +1113,14 @@ test('claim: the hold asks before Sawbuck\'s own end-of-turn check is run by han
   assert.doesNotMatch(w.pre('npx -y sawbuck@0.2.9 check'), ask, 'the check itself is not asked');
   assert.match(changelog(), lit("A command that runs Sawbuck's own end-of-turn check by hand is asked too."));
 });
+// the ctxtree session's brief of 2026-12-09: `sed -n` and `grep` on Sawbuck's own installed code in npm's cache were asked
+// as running the end-of-turn check by hand, three times in one evening. A read runs nothing; running it is still asked.
+test('claim: reading Sawbuck\'s own installed code is not asked; running its end-of-turn check by hand still is', () => {
+  const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
+  const f = '~/.npm/_npx/0a1b2c/node_modules/sawbuck/sawbuck-hook.mjs';
+  for (const c of [`sed -n 480,520p ${f}`, `grep -n "still changed" ${f} | head`, `wc -l ${f}`]) assert.doesNotMatch(w.pre(c), ask, c);
+  for (const c of [`node ${f} --repo . --stop`, `grep -n x ${f}; node ${f} --stop`, `cat ${f} | node --input-type=module`]) assert.match(w.pre(c), ask, c);
+});
 test('limit: in Cursor, after the first send-back, Cursor may show nothing more about a standing change', () => {
   assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("Cursor, after the first send-back. Cursor's end of a turn has no line for the person, so after the agent is sent back once for a change, Cursor may show nothing more about it while it stands."));
   const d = signed(true); assert.equal(sb(d, 'attach', '--cursor').code, 0);
