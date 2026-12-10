@@ -135,9 +135,20 @@ export function mergeStep(repo, { yes = false, dryRun = false, out = (s) => proc
 
   try { run(['api', '--method', 'PUT', `repos/${slug}/branches/${encodeURIComponent(branch)}/protection`, '--input', '-'], JSON.stringify(protection)); }
   catch (e) { const err = String((e && (e.stderr || e.message)) || '').trim().split('\n').pop(); return stop(/upgrade to github (pro|team)|github (pro|team)\b/i.test(err) ? `GitHub refused branch protection: ${slug} is private, and that needs GitHub Pro or Team (${err}).` : `GitHub refused the branch protection (${err}).`); }
+  // what GitHub holds, never what was asked for: the live run of 2026-12-10 (C127) got a change answered without an error
+  // and not applied, and the step said auto-merge was on. One more try after a pause, then the truth.
   let settingsSaid = '';
-  try { run(['api', '--method', 'PATCH', `repos/${slug}`, '--input', '-'], JSON.stringify({ allow_auto_merge: true, delete_branch_on_merge: true })); }
-  catch (e) { settingsSaid = String((e && (e.stderr || e.message)) || '').trim().split('\n').pop(); }
+  const holds = (x) => !!(x && x.allow_auto_merge === true && x.delete_branch_on_merge === true);
+  const setSettings = () => { try { return JSON.parse(run(['api', '--method', 'PATCH', `repos/${slug}`, '--input', '-'], JSON.stringify({ allow_auto_merge: true, delete_branch_on_merge: true })) || '{}'); } catch (e) { return { err: String((e && (e.stderr || e.message)) || '').trim().split('\n').pop() }; } };
+  let got = setSettings();
+  if (!got.err && !holds(got)) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    const now = read(`repos/${slug}`);
+    if (!(now.ok && holds(now.data))) got = setSettings();
+    else got = now.data;
+  }
+  if (got.err) settingsSaid = got.err;
+  else if (!holds(got)) settingsSaid = 'GitHub answered, and kept it off';
   if (coNew) { mkdirSync(join(repo, coRel, '..'), { recursive: true }); writeFileSync(join(repo, coRel), coNew); }
   if (cfgChanges) { for (const m of rules) m.knownSafe = true; writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n'); }
   const files = [...(coNew ? [coRel] : []), ...(cfgChanges ? ['promptwheel.config.json'] : [])];
