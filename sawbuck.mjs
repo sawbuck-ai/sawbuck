@@ -292,7 +292,7 @@ if (rest.includes('--help') || rest.includes('-h')) {
 // engine, which refuses the ones it does not know. --claude is what older installs pass: taken, not listed.
 const KNOWN = {
   contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall'],
-  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset'],
+  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
   detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
   doctor: ['--all'],
