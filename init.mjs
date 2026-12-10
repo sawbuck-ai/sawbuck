@@ -121,7 +121,7 @@ function report() {
   if (evidence) { out('\n  investigated this repo:'); for (const l of evidenceLines()) out(l); }
   out('\n  next:  sawbuck attach           # enforce the contract every commit');
   out('         sawbuck check            # verify your uncommitted changes now');
-  out('         sawbuck init --merge     # let pull requests merge on their own once CI and Sawbuck pass');
+  out('         sawbuck contract --full  # the pull request check; then sawbuck init --merge lets pull requests merge on their own');
 }
 
 function runWizard() {

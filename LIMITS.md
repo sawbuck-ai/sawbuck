@@ -120,9 +120,11 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 ## Pull requests that merge on their own
 
 - **GitHub Free and private repositories.** GitHub Free has no branch protection for private repositories, so `sawbuck init --merge` works on a public repository or a paid plan, and changes nothing elsewhere.
-- **The required checks are the ones a recent pull request ran and passed.** A CI job renamed or added later is not required until `sawbuck init --merge` runs again, and a job renamed blocks merges until then. With no pull request yet, only Sawbuck's check is required. It reads the first 100 check runs of that pull request.
+- **The required checks are the ones recent pull requests all passed:** up to three whose runs had all finished. A job that ran on only some of them (a path filter, say) is not required. A CI job renamed or added later is not required until `sawbuck init --merge` runs again, and a job renamed blocks merges until then. Where CI exists and no recent pull request has passed it, nothing is set. It reads the first 100 check runs of each pull request.
+- **A required check is bound to the app that last reported it.** The step sends the check names (the form framework's merge gate set on real repositories), and GitHub binds each to the app that recently reported it, so a check a branch bound to one app on purpose is bound again. A check a ruleset requires is left to the ruleset.
 - **The known-safe edits are read by indentation, not as YAML.** What the reader cannot place (an anchor, a flow mapping over several lines, a plain value over several lines) goes to you, and so does any edit outside its list.
-- **Rulesets are not read.** The step sets the branch's classic protection. Rulesets the repository has keep applying beside it.
+- **Rulesets are read only for their required checks.** The step sets the branch's classic protection and does not repeat a check a ruleset requires; everything else in a ruleset keeps applying beside it.
+- **A drafted reason is for the commit and the tree it was written on:** what is uncommitted, untracked files included, but not changes inside a submodule's own working tree. At the prompt, Ctrl-D on a line that holds the draft deletes a character, as in any terminal; Ctrl-C leaves without a reason.
 
 ## Not run
 

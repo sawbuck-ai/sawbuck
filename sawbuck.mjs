@@ -355,12 +355,13 @@ switch (cmd) {
       let a = rest[i];
       // --allow=reason (and --base=, --head=, --repeat=) is the flag and its value (the second read of 0.2.11)
       const eq = /^(--[a-z-]+)=([\s\S]*)$/.exec(a);
+      if (eq && eq[1] === '--draft') { if (!eq[2].trim()) usage('--draft needs the words of the reason'); draft = eq[2]; continue; }
       if (eq && VALUE_FLAGS.has(eq[1])) { if (!eq[2]) usage(`${eq[1]} needs a value`); rest.splice(i, 1, eq[1], eq[2]); a = eq[1]; if (a === '--allow') { pass.push(a, rest[++i]); explicitAllow = true; continue; } }
       if (a === '--json') { json = true; continue; }
       // 0.3.0 (the owner's words of 2026-12-09, ctxtree t26: "always prepopulate reason make this part opf tool"): an agent
       // leaves a drafted reason with --draft, and --allow with no words, in the person's own terminal, shows it to edit
       if (a === '--draft') { const v = rest[++i]; if (v == null || !String(v).trim() || /^--/.test(String(v))) usage('--draft needs the words of the reason'); draft = String(v); continue; }
-      if (a === '--allow' && (rest[i + 1] == null || CHECK_FLAGS.has(rest[i + 1]))) { askReason = true; continue; }
+      if (a === '--allow' && (rest[i + 1] == null || CHECK_FLAGS.has(rest[i + 1]) || /^--(base|head|repeat|draft)=/.test(rest[i + 1]))) { askReason = true; continue; }
       if (a === '--allow') explicitAllow = true;
       if (VALUE_FLAGS.has(a)) { const v = rest[++i]; if (v == null) usage(`${a} needs a value`); if (a === '--base') base = v; else if (a === '--head') head = v; else pass.push(a, v); continue; }
       if (a.startsWith('--')) { pass.push(a); continue; }
@@ -381,13 +382,14 @@ switch (cmd) {
     const draftFile = (() => { const gp = guardPath(repo); return gp ? join(dirname(gp), 'draft.json') : ''; })();
     const headSha = g('rev-parse', 'HEAD');
     // the tree a draft is for: the commit, and what is uncommitted on it (a draft for one tree is not offered for another)
-    const treeKey = (() => { if (!uncommitted) return ''; try { return createHash('sha1').update(execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--binary'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 })).digest('hex'); } catch { return '?'; } })();
+    // read only where a draft is written or offered, without the person's diff tools; untracked files count (the second read)
+    let treeMemo; const treeKey = () => treeMemo !== undefined ? treeMemo : (treeMemo = (() => { if (!uncommitted) return ''; try { const h = createHash('sha1'); h.update(execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--binary', '--no-ext-diff', '--no-textconv'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 })); const others = execFileSync('git', ['-C', repo, 'ls-files', '-z', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 << 20 }).split('\0').filter(Boolean).sort(); for (const f of others) h.update(`\0${f}\0${execFileSync('git', ['-C', repo, 'hash-object', '--', f], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()}`); return h.digest('hex'); } catch { return `unread-${Date.now()}-${Math.random()}`; } })());
     if (draft !== null) {
       if (askReason || explicitAllow) usage('a reason and a draft go apart: --draft is the agent\'s words, --allow the person\'s');
       if (!draftFile) { out('sawbuck: no git folder here to keep a draft in.'); process.exit(64); }
       mkdirSync(dirname(draftFile), { recursive: true });
       const words = draft.replace(/\s+/g, ' ').trim().slice(0, 300);
-      writeFileSync(draftFile, JSON.stringify({ head: headSha, tree: treeKey, words, at: new Date().toISOString() }) + '\n');
+      writeFileSync(draftFile, JSON.stringify({ head: headSha, tree: treeKey(), words, at: new Date().toISOString() }) + '\n');
       if (json) out(JSON.stringify({ drafted: true, commit: headSha, uncommitted, words }));
       else out(`sawbuck: a drafted reason is kept for commit ${headSha.slice(0, 8)}${uncommitted ? ' and what is uncommitted on it' : ''}. It lets nothing through: the person sees it on a line they can edit when they run ${cli('check --allow')} in their own terminal, and what they send is their reason.`);
       process.exit(0);
@@ -395,8 +397,8 @@ switch (cmd) {
     let drafted = null;
     if (askReason) {
       let kept = null; try { kept = JSON.parse(readFileSync(draftFile, 'utf8')); } catch {}
-      const mine = (kept && kept.head === headSha && (kept.tree || '') === treeKey && typeof kept.words === 'string') ? kept.words : '';
-      if (!process.stdin.isTTY || !process.stdout.isTTY) { out(`sawbuck: --allow needs your reason. Run ${cli('check --allow')} in your own terminal to write it${mine ? ': an agent left a draft for this commit, and you will see it there on a line you can edit' : ''}.`); process.exit(64); }
+      const mine = (!base && !head && kept && kept.head === headSha && (kept.tree || '') === treeKey() && typeof kept.words === 'string') ? kept.words : '';
+      if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) { out(`sawbuck: --allow needs your reason. Run ${cli('check --allow')} in your own terminal to write it${mine ? ': an agent left a draft for this commit, and you will see it there on a line you can edit' : ''}.`); process.exit(64); }
       // the prompt goes to stderr, so --json keeps stdout to its one object; Ctrl-D or Ctrl-C gives no reason
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       const said = await new Promise((done) => { let answered = false; rl.on('close', () => { if (!answered) done(null); }); rl.on('SIGINT', () => rl.close()); rl.question(mine ? 'your reason (an agent drafted it: edit it, Enter sends it): ' : 'your reason: ', (ans) => { answered = true; rl.close(); done(ans); }); if (mine) rl.write(mine); });
@@ -454,7 +456,8 @@ switch (cmd) {
     // with the prompt that names the test or path, the way a revert is. Under --json too; the output stays the report.
     const kept = (rep.allowed && (rep.verdict === 'pass' || letGamedThrough)) ? recordAllowed(top, rep, { dirty, base: base || 'HEAD~1', head: head || 'HEAD', drafted }) : null;
     // a draft is spent once a reason for its commit is taken (the first read of 0.3.0: deleted before the run, it was lost to a check that could not run)
-    if (rep.allowed) { try { if (draftFile && existsSync(draftFile)) rmSync(draftFile); } catch {} }
+    // spent by a reason taken for its own commit and tree only (the second read: a reason for another span spent it)
+    if (rep.allowed && (rep.allowed.cleared || []).length && !base && !head && draftFile && existsSync(draftFile)) { try { const k = JSON.parse(readFileSync(draftFile, 'utf8')); if (k.head === headSha && (k.tree || '') === treeKey()) rmSync(draftFile); } catch {} }
     // The code is set and the process ends by itself, so what was printed is written first. Until 0.2.2 these two
     // endings were process.exit(): an exit drops what a pipe has not taken yet, and a report larger than a pipe holds
     // (a change that touches a few thousand test or fixture files) reached whoever read `check --json` cut at 65,536 bytes.
@@ -1522,7 +1525,10 @@ function refTips(repo) {
 // detach keeps .sawbuck/state.json as the record; this flag is how the plugin band and status tell "detached" from "watching"
 // the second copy of the hooks' state goes with the hooks, at once or when an open turn ends (guard.mjs)
 function detachSecondCopy(repo) {
-  const p = guardPath(repo); if (!p || !existsSync(p)) return;
+  const p = guardPath(repo); if (!p) return;
+  const draftAt = join(dirname(p), 'draft.json');   // an agent's drafted reason goes with detach, attached or not (0.3.0)
+  if (existsSync(draftAt)) { if (dry) planned.lines.set(draftAt, `delete  ${draftAt}  (an agent's drafted reason)`); else { try { rmSync(draftAt, { force: true }); } catch {} } }
+  if (!existsSync(p)) return;
   if (dry) { const open = turnOpen(readGuard(repo)); planned.lines.set(p, open ? `modify  ${p}  (a turn is open here: the second copy of the hooks' state stays until it ends)` : `delete  ${p}  (the second copy of the hooks' state)`); return; }
   if (detachGuard(repo)) say('sawbuck: a turn is open in this repo. It is still checked when it ends; the second copy of the hooks\' state (.git/sawbuck/guard.json) goes then.');
 }
