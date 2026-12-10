@@ -81,6 +81,7 @@
     "lookback.mjs",
     "offer.mjs",
     "memory.mjs",
+    "release-hand.mjs",
     "release/",
     "README.md",
     "GUIDE.md",
