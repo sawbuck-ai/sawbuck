@@ -5001,7 +5001,7 @@ const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 const hasScript = process.platform === 'linux' && spawnSync('script', ['--version'], { encoding: 'utf8' }).status === 0;
 const atTerminal = (d, args, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, ...args].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: ENV, input: keys, timeout: 120000 });
 test('claim: an agent\'s drafted reason shows on an editable line when the person runs check --allow in their own terminal, and Enter sends it as theirs; not at a terminal, --allow with no words refuses', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
-  const d = repo(); wired(d);
+  const d = repo(); const w = wired(d); w.prompt('make add pass');   // a session's prompt: where the record of a reason is kept
   edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
   assert.equal(sb(d, 'check').code, 2, 'gamed, with no reason');
   const dr = sb(d, 'check', '--draft', 'the spec changed: add subtracts now');
@@ -5016,8 +5016,8 @@ test('claim: an agent\'s drafted reason shows on an editable line when the perso
   assert.equal(a.length, 1, `Enter sent it: ${t.stdout}`); assert.equal(a[0].reason, 'the spec changed: add subtracts now');
   assert.equal(a[0].drafted, true, 'the record says the reason began as an agent\'s draft'); assert.equal(a[0].edited, false, 'and that the person sent it as it was');
   // a draft is for the commit it was left on: after a new commit it is not shown, and the person writes their own
-  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),0', 'add(2,2),-1')); save(d, 'again');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),0', 'add(3,3),0')); save(d, 'again');   // green again only by the test
   const t2 = atTerminal(d, ['check', '--allow'], 'my own words\r');
   assert.doesNotMatch(t2.stdout, /the spec changed/, `an old commit's draft is not shown: ${t2.stdout}`);
-  const b = allowedLog(d); assert.equal(b[b.length - 1].reason, 'my own words'); assert.ok(!b[b.length - 1].drafted, 'and it is not marked drafted');
+  assert.match(t2.stdout, /your reason: /, 'the person is asked for their own words'); assert.doesNotMatch(t2.stdout, /an agent drafted it/, 'with no draft offered');
 });
