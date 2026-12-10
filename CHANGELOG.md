@@ -14,6 +14,9 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **Known-safe edits of a workflow** (engine 0.8.26): a timeout, a name, a runner, the same allowlisted action pinned by
   a full commit, and edits that only make CI stricter pass on their own where the contract's rule says `knownSafe`.
   Anything else to what judges still needs you, and the report says why.
+- **Your reason, drafted for you.** An agent leaves a drafted reason with `sawbuck check --draft "<words>"`. In your
+  own terminal, `sawbuck check --allow` with no words shows it on a line you can edit, and Enter sends it as your
+  reason. Anywhere else `--allow` still needs your words. The record says the reason began as a draft.
 
 ## 0.2.19 (2026-12-09): said once, and short
 
