@@ -5,12 +5,13 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 ## 0.3.0 (unreleased): pull requests that merge on their own
 
 - **`sawbuck init --merge`** lets pull requests merge on their own once CI and Sawbuck pass. Through gh, with `--yes`:
-  - it turns on auto-merge;
-  - the default branch needs a pull request, a code owner's review, the checks its last commit ran, and Sawbuck's;
-  - CODEOWNERS names you for what judges;
+  - it turns on auto-merge, and a merged branch is deleted;
+  - the default branch needs a pull request, a code owner's review, the CI checks a recent pull request passed, and
+    Sawbuck's (its workflow must be here);
+  - where there is no CODEOWNERS, one names you for what judges;
   - the contract's workflow rule lets its known-safe edits through.
-  It never makes a branch's protection weaker, and where it cannot do the whole step it changes nothing. `--dry-run`
-  lists it first.
+  It never makes a branch's protection weaker, and sets it before anything else, so where GitHub refuses it nothing
+  else changes. `--dry-run` lists it first. An agent running it is asked about first.
 - **Known-safe edits of a workflow** (engine 0.8.26): a timeout, a name, a runner, the same allowlisted action pinned by
   a full commit, and edits that only make CI stricter pass on their own where the contract's rule says `knownSafe`.
   Anything else to what judges still needs you, and the report says why.

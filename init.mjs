@@ -38,6 +38,7 @@ if (!repo) { process.stderr.write(`sawbuck: ${process.cwd()} is not a git reposi
 const yes = has('--yes') || has('-y');
 // 0.3.0: the merge step alone, for a repository that has its contract (the owner's C117: part of sawbuck init)
 if (has('--merge')) { const { mergeStep } = await import('./merge.mjs'); process.exit(mergeStep(repo, { yes, dryRun: has('--dry-run') })); }
+if (has('--dry-run')) { process.stderr.write('sawbuck: --dry-run is for init --merge (it lists the merge step and changes nothing); init itself takes --wizard to look before it writes\n'); process.exit(64); }
 const forceWizard = has('--wizard');
 const investigate = !has('--no-investigate');
 const force = has('--force');
