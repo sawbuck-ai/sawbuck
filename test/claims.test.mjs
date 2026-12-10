@@ -5197,3 +5197,29 @@ test('claim: sawbuck release --help and sawbuck pause --help say what they do, a
   const p = sb(d, 'pause', '--help'); assert.equal(p.code, 0, p.out); assert.match(p.out, /sawbuck pause until/);
   const all = sb(d, 'help', '--all'); assert.match(all.out, /sawbuck release/); assert.match(all.out, /sawbuck pause until/);
 });
+
+// The second read of 0.4.0: forms of a tag push the hold missed, the release.json of the repository the push goes to
+// (git -C, cd), and ordinary commands it began to ask about (a `push` that is not git's, the hook's name in a grep, a
+// copy out of the record).
+test('claim: the hold asks before every form of a version tag pushed by hand, in the repository the push goes to, and not before a command that only mentions a push, the hook or the record (the second read of 0.4.0)', () => {
+  const ask = /"permissionDecision":"ask"/;
+  const nested = (d, name, withRelease) => {
+    const s = join(d, name); mkdirSync(s); execFileSync('git', ['init', '-q'], { cwd: s });
+    if (withRelease) writeFileSync(join(s, 'release.json'), '{"name":"y","tag":"v{version}","preflight":[]}\n');
+  };
+  const d = repo(true); put(d, 'release.json', '{"name":"x","tag":"v{version}","preflight":[]}\n'); save(d, 'a release path'); nested(d, 'toolN', false);
+  const w = wired(d);
+  for (const c of ['git push origin HEAD:refs/tags/v1.2.3', 'git push origin "refs/tags/v1.2.3"', "git push origin 'v1.2.3'", 'git push origin :refs/tags/v1.2.3', 'git push origin v1.2',
+    'git push origin tag v1.2.3', 'git push --follow-tags', 'bash -c "git push origin v1.2.3"', 'git push origin +v1.2.3',
+    'cp /tmp/y ~/.sawbuck/release/req-1.json', 'cat /tmp/y > ~/.sawbuck/release/req-1.json', 'find ~/.sawbuck/release -delete', 'find ~/.sawbuck/release -exec rm {} +',
+    'echo {} | npx -y sawbuck release hook', 'CLAUDECODE= npx -y sawbuck release hook < ev.json', 'node /x/sawbuck.mjs release hook < ev.json', "npx -y 'sawbuck' release hook", 'npx --yes sawbuck@latest release  hook'])
+    assert.match(w.pre(c), ask, `asked: ${c}`);
+  for (const c of ['git stash push -m "bump to v1.2.3 later"', 'git tag -a v1.2.3 -m "ready to push v1.2.3"', 'echo "next: git push --tags"', 'git push origin v1-docs', 'git push origin release-v1.2.3', 'git push origin feature/v1.2.3-notes',
+    'grep -rn "sawbuck release hook" docs/', "grep -c 'sawbuck release hook' ~/.claude/settings.json",
+    'find ~/.sawbuck/release -name "*.md"', 'cp ~/.sawbuck/release/receipts/r.md /tmp/', 'cat ~/.sawbuck/release/req-1.json > /tmp/y', 'less ~/.sawbuck/release/req-1.json',
+    'git -C toolN push --tags'])
+    assert.doesNotMatch(w.pre(c), ask, `not asked: ${c}`);
+  const d2 = repo(true); nested(d2, 'toolR', true); const w2 = wired(d2);
+  for (const c of ['git -C toolR push origin v1.2.3', 'cd toolR && git push origin v1.2.3', `git -C ${join(d2, 'toolR')} push --tags`]) assert.match(w2.pre(c), ask, `asked where the push goes to a release path: ${c}`);
+  assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a repository with no release.json is not asked');
+});
