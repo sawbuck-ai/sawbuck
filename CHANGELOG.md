@@ -6,8 +6,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 
 - **`sawbuck init --merge`** lets pull requests merge on their own once CI and Sawbuck pass. Through gh, with `--yes`:
   - it turns on auto-merge, and a merged branch is deleted;
-  - the default branch needs a pull request, a code owner's review, the CI checks a recent pull request passed, and
-    Sawbuck's (its workflow must be here);
+  - the default branch needs a pull request, a code owner's review, the CI checks recent pull requests all passed,
+    and Sawbuck's (its workflow must be here); where CI exists and none has passed it yet, nothing is set;
   - where there is no CODEOWNERS, one names you for what judges;
   - the contract's workflow rule lets its known-safe edits through.
   It never makes a branch's protection weaker, and sets it before anything else, so where GitHub refuses it nothing

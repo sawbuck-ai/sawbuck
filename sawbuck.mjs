@@ -160,8 +160,8 @@ Usage:
                             a pipe/CI (or --yes). An existing config needs --force.
   sawbuck init --merge [--yes | --dry-run]
                             Let pull requests merge on their own once CI and Sawbuck pass, through gh:
-                            auto-merge on, the default branch protected (a pull request, the checks a
-                            recent pull request passed, Sawbuck's, a code owner's review), CODEOWNERS
+                            auto-merge on, the default branch protected (a pull request, the checks
+                            recent pull requests all passed, Sawbuck's, a code owner's review), CODEOWNERS
                             written where there is none. It never weakens a protection.
   sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
