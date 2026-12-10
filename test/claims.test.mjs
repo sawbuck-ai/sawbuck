@@ -5179,3 +5179,15 @@ test('claim: the hold asks before a write to the release lane\'s record, its hoo
   const d2 = repo(true); const w2 = wired(d2, 's2');
   assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a version tag where there is no release path is a plain push');
 });
+
+// 0.4.0, the first read of the release part: a receipt went nowhere, since the command line passed the lane no `hand`.
+// Where runwatch is installed it goes to the repository's session, as the Python lane does; elsewhere it stays in
+// ~/.sawbuck/release/receipts, and nothing fails.
+test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', async () => {
+  const { handReceipt } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
+  const t = mkdtempSync(join(tmpdir(), 'claims-rw-')); mkdirSync(join(t, 'bin'));
+  writeFileSync(join(t, 'bin', 'runwatch'), `#!/bin/sh\necho "$@" >> ${join(t, 'calls.txt')}\n`, { mode: 0o755 });
+  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }), true, 'handed');
+  assert.equal(readFileSync(join(t, 'calls.txt'), 'utf8').trim(), 'handoff sawbuck-public /r/receipt.md');
+  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }), false, 'no runwatch: not handed, no error');
+});
