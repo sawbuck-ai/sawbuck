@@ -57,10 +57,13 @@ export function held(store, now = Date.now() / 1000) {
  * there holds here too. Only that file is read. One that cannot be read holds as well: a pause is not guessed away. */
 export function heldElsewhere(env = process.env, now = Date.now() / 1000) {
   const p = join(env.HOME || env.USERPROFILE || homedir(), '.local', 'state', 'release-lane', 'paused.json');
-  let text; try { text = readFileSync(p, 'utf8'); } catch { return null; }
+  let text; try { text = readFileSync(p, 'utf8'); } catch (e) {   // only a file that is not there is no pause (the second read of 0.4.0: one
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;   // with no permission, or a folder, let the tag go)
+    return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`;
+  }
   let d; try { d = JSON.parse(text); } catch { return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`; }
   if (!d || typeof d.until !== 'number' || now >= d.until) return null;
-  return `releases are paused until ${when(d.until)} in the release lane on this machine, in the owner's words "${d.said ?? ''}" (${p}): nothing is tagged or published before then`;
+  return `releases are paused until ${when(d.until)} in the release lane on this machine, in the owner's words "${d.said ?? ''}" (${p}): nothing is tagged or published before then; it ends at its time, or with "hold off" typed by you in a session where the release lane's hook runs, or release-lane hold off in a terminal of your own`;
 }
 
 /** Is the prompt hook in Claude Code's settings (the owner's file)? */

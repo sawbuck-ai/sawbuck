@@ -12,7 +12,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { atTheHook, answerRows, chose, typed } from './yes.mjs';
-import { save, stateOf, codeOf, held, howToSayYes, hookWired } from './state.mjs';
+import { save, stateOf, codeOf, held, heldElsewhere, howToSayYes, hookWired } from './state.mjs';
 import { writePaused } from './pause.mjs';
 import { groupLoad, groupCode, recordGroupYes } from './groups.mjs';
 
@@ -112,9 +112,10 @@ export async function hook(store, text, opts = {}) {
   const via = { by: "the prompt hook, from the owner's own message", session: ev.session_id, transcript: ev.transcript_path, line: first, how, ...(row ? { row } : {}) };
   try {
     if (h) {
-      if (!held(store, now())) return say('releases were not paused', `the owner's message said '${offLine}', and releases were not paused.`);
+      const other = heldElsewhere(opts.env ?? process.env);   // the release lane's own pause still holds the tag (the second read of 0.4.0)
+      if (!held(store, now())) return say(other ? `Sawbuck's releases were not paused; ${other}` : 'releases were not paused', `the owner's message said '${offLine}', and Sawbuck's releases were not paused.${other ? ` ${other}.` : ''}`);
       store.put('hold', 0, {}); writePaused(store, opts);
-      return say('releases are no longer paused: you ended the pause', 'the owner ended the pause of releases with their own message.');
+      return say(other ? `your pause of Sawbuck's releases is ended; ${other}` : 'releases are no longer paused: you ended the pause', `the owner ended the pause of releases with their own message.${other ? ` ${other}.` : ''}`);
     }
     const [, actWord, target, codeWord, words] = m; const act = actWord.toLowerCase(); const code = codeWord.toLowerCase();
     if (target.toUpperCase().startsWith('S')) {   // a release group: its one yes, kept for every member

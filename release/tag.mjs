@@ -28,7 +28,7 @@ export function tag(store, id, opts = {}) {
   const r = load(store, id, cli); const repo = r.repo; const i = r.id; const again = cli(`release request ${repo}`);
   if (r.withdrawn) throw new Error(`request ${i} was withdrawn: ask again (${again})`);
   if (supersededBy(r, store)) throw new Error(`request ${i} is ${stateOf(r, store, opts)}`);
-  const pause = held(store) ?? heldElsewhere(env); if (pause) throw new Error(pause);
+  const pause = held(store) ?? (rehearsal ? null : heldElsewhere(env)); if (pause) throw new Error(pause);   // a rehearsal goes on under the other lane's pause, as there
   if (r.tagged) throw new Error(`request ${i} was tagged already (${r.tag}): a version is released once`);
   if (r.replaced) throw new Error(`request ${i} was replaced by request ${r.replaced.by} (its group's step): that one is tagged`);
   if (!r.ok || !r.approved) throw new Error(`request ${i} has no yes from the owner: nothing is tagged`);

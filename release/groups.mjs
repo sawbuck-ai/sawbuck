@@ -167,7 +167,7 @@ function runStep(store, x, st, mb, opts) {
 export function tagGroup(store, i, opts = {}) {
   const { cli = plainCli, rehearsal = false } = opts; const x = groupLoad(store, i, cli); const said = [];
   if (!x.approved) throw new Error(`release group S${x.id} has no yes from the owner: nothing is tagged`);
-  const pause = held(store) ?? heldElsewhere(opts.env); if (pause) throw new Error(pause);
+  const pause = held(store) ?? (rehearsal ? null : heldElsewhere(opts.env)); if (pause) throw new Error(pause);
   delete x.stopped;
   for (const [k, m] of x.members.entries()) {
     let ok;

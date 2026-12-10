@@ -167,9 +167,10 @@ export async function pauseCommand(args, io = {}) {
   const env = io.env ?? process.env; const out = io.out ?? ((l) => process.stdout.write(`${l}\n`)); const err = io.err ?? ((l) => process.stderr.write(`${l}\n`));
   const store = io.store ?? openStore(defaultDir(env)); const opts = { ...io, env, store };
   try {
-    if (args.length === 1 && args[0] === 'off') { out(`sawbuck pause: ${pauseOff(store, opts)}`); return 0; }
+    if (args.length === 1 && args[0] === 'off') { const wasOn = Boolean(held(store)); const said = pauseOff(store, opts); const other = heldElsewhere(env);
+      out(`sawbuck pause: ${other ? `${wasOn ? 'your pause of Sawbuck\'s releases is ended' : 'Sawbuck\'s releases were not paused'}; ${other}` : said}`); return 0; }
     if (args.length === 4 && args[0] === 'until' && args[2] === '--said') { out(`sawbuck pause: ${pause(store, args[1], args[3], opts)}`); return 0; }
-    if (!args.length) { out(`sawbuck pause: ${held(store) ?? 'releases are not paused'}`); return 0; }
+    if (!args.length) { out(`sawbuck pause: ${held(store) ?? heldElsewhere(env) ?? 'releases are not paused'}`); return 0; }
     err('sawbuck pause: pause until "YYYY-MM-DD HH:MM" --said "the owner\'s words", or pause off'); return 64;
   } catch (e) { err(`sawbuck pause: ${e.message}`); return 1; }
 }

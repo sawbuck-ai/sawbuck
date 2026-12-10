@@ -308,6 +308,7 @@ test("the release lane's own pause on this machine (its paused.json) holds Sawbu
 test("the release lane's pause file that cannot be read (no permission, or a folder) holds the tag; its pause says how it ends; a rehearsal goes on under it", () => {
   const { R, s, r } = asked(); approve(s, r.id, 'go', opts());
   const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
+  rmSync(p, { recursive: true, force: true });   // the test before leaves its file
   mkdirSync(p); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); rmSync(p, { recursive: true });
   if (process.getuid?.() !== 0) { writeFileSync(p, '{}'); chmodSync(p, 0); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); chmodSync(p, 0o644); }
   assert.equal(R.remoteTags(), '');
