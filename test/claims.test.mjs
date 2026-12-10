@@ -5173,7 +5173,8 @@ test('claim: the hold asks before a write to the release lane\'s record, its hoo
     assert.match(w.pre(c), ask, `asked: ${c}`);
   for (const c of ['cat ~/.sawbuck/release/req-3.json', 'ls ~/.sawbuck/release', 'npx -y sawbuck release status', 'git push origin main', 'git push'])
     assert.doesNotMatch(w.pre(c), ask, `not asked: ${c}`);
-  const edit = spawnSync(process.execPath, [CLI, 'hold', '--hook', d], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(HOME, '.sawbuck', 'release', 'req-3.json'), content: '{}' }, cwd: d, session_id: 's' }) }).stdout || '';
+  const edit = spawnSync(process.execPath, [CLI, 'undo', '--hook', d], { cwd: d,   // edit tools are wired to the undo hook
+    encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(HOME, '.sawbuck', 'release', 'req-3.json'), content: '{}' }, cwd: d, session_id: 's' }) }).stdout || '';
   assert.match(edit, ask, 'the Write tool on the record is asked too');
   const d2 = repo(true); const w2 = wired(d2, 's2');
   assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a version tag where there is no release path is a plain push');
