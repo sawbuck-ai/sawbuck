@@ -3,7 +3,7 @@
 //
 // Until a time, kept in his words, nothing is tagged or published (tag.mjs and after.mjs read it); requests, yeses and
 // checks after release go on. Any session may write a pause down or make it longer, since it only stops; shortening
-// or ending it is the owner's (from a terminal, or `hold off` typed in the session, taken at the hook). The pause is
+// or ending it is the owner's (from a terminal, or `pause off` or `hold off` typed in the session, taken at the hook). The pause is
 // also written as paused.json beside the store, {until, said, at} or {}, the file other machines and the sites' gates
 // read; `onPause` (optional) is told each change, for the install's switch to turn auto-merge off and on.
 import { writeFileSync, renameSync, mkdirSync } from 'node:fs';
@@ -48,10 +48,10 @@ export function pause(store, until, said, opts = {}) {
   return held(store);
 }
 
-/** End the pause early: the owner's own act, never a session's (it types `hold off` in the session instead). */
+/** End the pause early: the owner's own act, never a session's (the owner types `pause off` or `hold off` in the session instead). */
 export function pauseOff(store, opts = {}) {
   const { env = process.env } = opts;
-  if (inSession(env)) throw new Error("ending the pause early is the owner's own act: `hold off` typed in the session, or in a terminal of their own: sawbuck pause off");
+  if (inSession(env)) throw new Error("ending the pause early is the owner's own act: `pause off` typed in the session, or in a terminal of their own: sawbuck pause off");
   store.put('hold', 0, {});
   writePaused(store, opts);
   return 'releases are not paused';

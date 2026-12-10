@@ -15,7 +15,7 @@ import { join, dirname, relative, resolve as absolute } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { git, sh, request, resolveRepo, tagTaken } from './request.mjs';
 import { readManifest, tagFor, versionReads, shipsFiles } from './checks.mjs';
-import { held } from './state.mjs';
+import { held, heldElsewhere } from './state.mjs';
 import { recordYes, sessionTranscript } from './approve.mjs';
 import { answerRows, chose, promptRows } from './yes.mjs';
 import { tag } from './tag.mjs';
@@ -100,7 +100,7 @@ export function autoChecks(store, repo, m, version, opts = {}) {
   const r = rule(store); const name = m.name;
   add('automatic releases are on', r && !r.all_off, r ? (r.all_off?.why ?? '') : `never allowed: ${(opts.cli ?? plainCli)('release auto ask')}, then the owner's choice`);
   if (r?.off?.[name]) add(`automatic releases are on for ${name}`, false, r.off[name].why);
-  const pause = held(store); add('releases are not paused', !pause, pause ?? '');
+  const pause = held(store) ?? heldElsewhere(opts.env); add('releases are not paused', !pause, pause ?? '');
   const last = lastReleased(repo, m, version, env); const nv = vparts(version); const lv = last ? vparts(last) : null;
   if (!lv) add('a release before this one', false, 'a first release comes to the owner');
   else {

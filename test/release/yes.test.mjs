@@ -96,6 +96,16 @@ test("an answer runwatch's autopilot pressed is not the owner's yes; one it did 
   assert.equal(typed({ how: 'answer', transcript: p, row: 'u-toolu_owner', question: Q, line: YES }, env), true);
 });
 
+// Reason: the dialog's record of who answered is a string that starts with "user"; anything else there (a list like
+// ["user_x"], an object, a number) is not that record, and must not read as the owner's by being turned into text
+// (found by the Sawbuck session's first read of the port, 2026-12-10: String(["user_x"]) is "user_x").
+test("an answer whose source is not a plain string is not the owner's", () => {
+  const p = transcript();
+  for (const source of [['user_x'], { toString: 'user' }, 7, null]) add(p, { type: 'user', uuid: `s${++n}`, isSidechain: false, permissionDecision: { source }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: 'answered' }] }, toolUseResult: { answers: { [Q]: YES } } });
+  assert.equal(answerRows(p).filter((r) => chose(r, Q, YES)).length, 0);
+  assert.deepEqual(answerRows(p).map((r) => r.source), ['', '', '', '']);
+});
+
 test('a transcript that is missing or holds broken lines reads as no rows, never as a yes', () => {
   assert.deepEqual(promptRows('/nonexistent/x.jsonl'), []);
   const p = transcript(); appendFileSync(p, '{not json\n');

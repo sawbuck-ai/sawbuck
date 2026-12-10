@@ -52,6 +52,17 @@ export function held(store, now = Date.now() / 1000) {
   return `releases are paused until ${when(h.until)}, in the owner's words "${h.said}": nothing is tagged or published before then`;
 }
 
+/** The pause of the release lane this part was ported from, where its file exists on this machine
+ * (~/.local/state/release-lane/paused.json: {until, said}, or {} for none): while both run side by side, a pause set
+ * there holds here too. Only that file is read. One that cannot be read holds as well: a pause is not guessed away. */
+export function heldElsewhere(env = process.env, now = Date.now() / 1000) {
+  const p = join(env.HOME || env.USERPROFILE || homedir(), '.local', 'state', 'release-lane', 'paused.json');
+  let text; try { text = readFileSync(p, 'utf8'); } catch { return null; }
+  let d; try { d = JSON.parse(text); } catch { return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`; }
+  if (!d || typeof d.until !== 'number' || now >= d.until) return null;
+  return `releases are paused until ${when(d.until)} in the release lane on this machine, in the owner's words "${d.said ?? ''}" (${p}): nothing is tagged or published before then`;
+}
+
 /** Is the prompt hook in Claude Code's settings (the owner's file)? */
 export function hookWired(settings = join(process.env.HOME || process.env.USERPROFILE || homedir(), '.claude', 'settings.json')) {
   let s; try { s = JSON.parse(readFileSync(settings, 'utf8')); } catch { return false; }

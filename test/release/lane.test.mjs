@@ -84,3 +84,12 @@ test('ask: the dialog as JSON; a request that did not pass is refused', async ()
   K.write(R.d, { scratch: 'x' }); await run(['request', R.d], { store: s });
   assert.equal((await run(['ask', '2'], { store: s })).rc, 1);
 });
+
+// Reason: one release is not asked twice: a request a newer one overtook is refused at the question, as it is at the
+// tag (runwatch 1.4.0 was put to the owner twice, 2026-12-08).
+test('ask: a request a newer one overtook is refused, with what replaced it', async () => {
+  const R = K.repo(); const s = K.store(); await run(['request', R.d], { store: s });
+  const r = s.get('req', 1); const id = s.reserve('req'); s.put('req', id, { ...r, id, version: '1.3.0', tag: 'v1.3.0', tagged: Date.now() / 1000 });
+  const a = await run(['ask', '1'], { store: s });
+  assert.equal(a.rc, 1); assert.match(a.err, /replaced by 1\.3\.0/);
+});

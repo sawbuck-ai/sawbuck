@@ -23,7 +23,7 @@ import { askOf, approve, approveAnswered, hook, load } from './approve.mjs';
 import { tag, check } from './tag.mjs';
 import { after, again, withdraw } from './after.mjs';
 import { pause, pauseOff } from './pause.mjs';
-import { stateOf, held, when } from './state.mjs';
+import { stateOf, held, heldElsewhere, supersededBy, when } from './state.mjs';
 import { shipsFiles } from './checks.mjs';
 import { autoAsk, autoAllow, autoOff, autoOn, autoRun, autoAll } from './auto.mjs';
 import { trustSet, trustLeft, TRUST_HOURS } from './trust.mjs';
@@ -85,7 +85,7 @@ export async function release(args, io = {}) {
       case 'ask': {
         if (!a.length || a.length > 4) break;
         const qs = a.map((i) => {
-          if (/^S\d+$/i.test(i)) { const x = groupLoad(store, i, cli); if (!x.ok) throw new Error(`release group ${i} has a release whose checks before release did not pass: there is nothing to approve`); if (x.approved) throw new Error(`release group ${i} is approved already`); return askGroupOf(store, x).dialog; } const r = load(store, i, cli); if (!r.ok) throw new Error(`release request ${i} did not pass its checks before release: there is nothing to approve`); if (r.tagged || r.withdrawn) throw new Error(`request ${i} is ${r.tagged ? 'tagged' : 'withdrawn'} already`); return askOf(r).dialog; });
+          if (/^S\d+$/i.test(i)) { const x = groupLoad(store, i, cli); if (!x.ok) throw new Error(`release group ${i} has a release whose checks before release did not pass: there is nothing to approve`); if (x.approved) throw new Error(`release group ${i} is approved already`); return askGroupOf(store, x).dialog; } const r = load(store, i, cli); if (supersededBy(r, store)) throw new Error(`request ${i} is ${stateOf(r, store, opts)}`); if (!r.ok) throw new Error(`release request ${i} did not pass its checks before release: there is nothing to approve`); if (r.tagged || r.withdrawn) throw new Error(`request ${i} is ${r.tagged ? 'tagged' : 'withdrawn'} already`); return askOf(r).dialog; });
         out(JSON.stringify({ questions: qs }, null, 1)); return 0;
       }
       case 'approve': {
@@ -114,7 +114,7 @@ export async function release(args, io = {}) {
       case 'withdraw': { const [[id, extra], f] = flags(a, ['--said']); if (!id || extra) break; const o = withdraw(store, id, f.said ?? '', opts); out(o.said); out(`  ${o.state}`); return 0; }
       case 'status': {
         if (a.length > 1) break;
-        const h = held(store); if (h) out(`${h}\n`);
+        const h = held(store) ?? heldElsewhere(env); if (h) out(`${h}\n`);
         if (a.length === 1) { (/^S\d+$/i.test(a[0]) ? groupShow(store, groupLoad(store, a[0], cli), opts) : show(load(store, a[0], cli), store, opts)).forEach((l) => out(l)); return 0; }
         for (const x of store.every('set').reverse().slice(0, 5)) { groupShow(store, x, opts).forEach((l) => out(l)); out(''); }
         const rs = store.every('req').reverse().slice(0, 20);

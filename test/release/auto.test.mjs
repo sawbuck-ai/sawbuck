@@ -3,8 +3,8 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
 import { after } from '../../release/after.mjs';
@@ -175,4 +175,26 @@ test('a rehearsal that does not go through stops the automatic release, and noth
   K.write(R.d, { 'local-only': '' });
   const o = autoOne(allowed(), R.d, opts());
   assert.equal(o.released, false); assert.match(o.said.at(-1), /the rehearsal did not go through/); assert.ok(!R.remoteTags().includes('v1.2.4'));
+});
+
+// Reason: a publish that waits for the owner's approval of a protected environment has not failed, so it does not turn
+// automatic releases off for the tool (the path Sawbuck's first read found: after asked nobody, and said FAILED).
+test('an automatic release whose publish waits on a protected environment is waiting: automatic releases stay on', () => {
+  const R = tool({ manifest: { after: [{ what: 'served', run: K.js("process.exit(require('fs').existsSync(require('path').join(process.env.SAWBUCK_RELEASE_REPO, 'served')) ? 0 : 1)") }] } });
+  const GHW = join(K.T, 'gh-waiting.mjs'); writeFileSync(GHW, "process.stdout.write(process.argv.includes('list') ? JSON.stringify([{ status: 'waiting', workflowName: 'publish', url: 'https://example.invalid/runs/2' }]) : '');\n");
+  const s = allowed(); const o = autoOne(s, R.d, opts({ gh: [process.execPath, GHW] }));
+  assert.equal(o.released, true); assert.equal(o.after.waiting, true);
+  assert.equal(s.get('auto', 0).off?.[R.name], undefined);
+});
+
+// Reason: an automatic release is the one nobody watches: a pause set in the lane this was ported from, where its file
+// is on this machine, stops it as Sawbuck's own pause does.
+test("the release lane's own pause on this machine fails the automatic check 'releases are not paused', in its words", () => {
+  const R = tool(); const s = allowed(); const paused = (o) => autoChecks(s, R.d, readManifest(R.d), '1.2.4', opts()).find((c) => c.what === 'releases are not paused');
+  assert.equal(paused().ok, true);
+  const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'pu on 3pm lock' }));
+  try { assert.equal(paused().ok, false); assert.match(paused().said, /in the release lane on this machine, in the owner's words "pu on 3pm lock"/); }
+  finally { rmSync(p, { force: true }); }
+  assert.equal(paused().ok, true);
 });

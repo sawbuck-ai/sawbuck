@@ -5,13 +5,16 @@
 // still in the transcript as the owner's own act, releases not paused, the request not overtaken, the tag free here
 // and on the remote, and never twice. A tag the remote refuses is taken back here. A repository whose release.json
 // names its own release command has that command run once instead, with SAWBUCK_RELEASE_REQUEST, _VERSION, _BRANCH
-// and _CHECK (the line that asks whether the request may go) in its environment; it is never run in a rehearsal.
+// and _CHECK (the line that asks whether the request may go) in its environment, and the names commands written for
+// the lane this was ported from read: RL_REQUEST, and RL_LANE (a command that reaches `sawbuck release`, so
+// `$RL_LANE check $RL_REQUEST` asks the same). It is never run in a rehearsal. A pause set in that lane, where its
+// file is on this machine, holds the tag too (state.mjs heldElsewhere).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, tagTaken } from './request.mjs';
 import { readManifest } from './checks.mjs';
-import { save, stateOf, held, supersededBy } from './state.mjs';
+import { save, stateOf, held, heldElsewhere, supersededBy } from './state.mjs';
 import { load, yesHolds } from './approve.mjs';
 
 const plainCli = (a) => `sawbuck ${a}`;
@@ -25,7 +28,7 @@ export function tag(store, id, opts = {}) {
   const r = load(store, id, cli); const repo = r.repo; const i = r.id; const again = cli(`release request ${repo}`);
   if (r.withdrawn) throw new Error(`request ${i} was withdrawn: ask again (${again})`);
   if (supersededBy(r, store)) throw new Error(`request ${i} is ${stateOf(r, store, opts)}`);
-  const pause = held(store); if (pause) throw new Error(pause);
+  const pause = held(store) ?? heldElsewhere(env); if (pause) throw new Error(pause);
   if (r.tagged) throw new Error(`request ${i} was tagged already (${r.tag}): a version is released once`);
   if (r.replaced) throw new Error(`request ${i} was replaced by request ${r.replaced.by} (its group's step): that one is tagged`);
   if (!r.ok || !r.approved) throw new Error(`request ${i} has no yes from the owner: nothing is tagged`);
@@ -48,7 +51,7 @@ export function tag(store, id, opts = {}) {
     mkdirSync(logs, { recursive: true });
     const log = join(logs, `${String(r.name).replace(/[^A-Za-z0-9.]+/g, '-')}-${r.version}-release-${stamp()}.log`);
     const p = spawnSync(cmd, { shell: true, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 4 * 3600_000, maxBuffer: 256 << 20, windowsHide: true,
-      env: { ...env, SAWBUCK_RELEASE_REQUEST: String(i), SAWBUCK_RELEASE_VERSION: r.version, SAWBUCK_RELEASE_BRANCH: r.from_branch ?? '', SAWBUCK_RELEASE_CHECK: cli(`release check ${i}`) } });
+      env: { ...env, RL_REQUEST: String(i), RL_LANE: cli('release'), SAWBUCK_RELEASE_REQUEST: String(i), SAWBUCK_RELEASE_VERSION: r.version, SAWBUCK_RELEASE_BRANCH: r.from_branch ?? '', SAWBUCK_RELEASE_CHECK: cli(`release check ${i}`) } });
     const rc = p.error?.code === 'ETIMEDOUT' ? 124 : p.status ?? 1;
     writeFileSync(log, `$ ${cmd}\n(in ${repo}, exit ${rc})\n\n${p.stdout ?? ''}${p.stderr ?? ''}${rc === 124 ? '\nstill running after 4 hours: stopped' : ''}`);
     (r.release_runs ??= []).push({ rc, log, at: Date.now() / 1000 }); save(store, r, opts);
@@ -74,7 +77,7 @@ export function check(store, id, opts = {}) {
   const r = store.get('req', id);
   if (!r) return { ok: false, said: `no request ${id}` };
   let bad = r.withdrawn ? 'withdrawn' : r.tagged ? 'released already' : !r.ok ? 'its checks before release did not pass' : !r.approved ? 'no yes from the owner'
-    : (Date.now() / 1000 - r.approved.at) / 3600 > yesHours ? 'the yes is too old' : held(store);
+    : (Date.now() / 1000 - r.approved.at) / 3600 > yesHours ? 'the yes is too old' : held(store) ?? heldElsewhere(env);
   if (!bad) { try { yesHolds(r, 'released'); } catch (e) { bad = e.message; } }
   if (!bad) {
     const head = git(r.repo, ['rev-parse', 'HEAD'], env).out;

@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
@@ -167,4 +167,55 @@ test('withdraw: a session cannot without the owner\'s word; the owner\'s takes t
   after(s3, id3, opts());
   assert.throws(() => withdraw(s3, id3, 'oops', opts()), /its tag stays/);
   assert.match(R3.remoteTags(), /v1\.2\.3/);
+});
+
+// A stand-in gh: `run list` prints what gh-list.json holds and `run view` what gh-log.txt holds (exit 1 when the file is
+// not there); every call is kept.
+const GH = join(K.T, 'gh.mjs'); const GHLIST = join(K.T, 'gh-list.json'); const GHLOG = join(K.T, 'gh-log.txt'); const GHSAID = join(K.T, 'gh-said');
+writeFileSync(GH, `import { readFileSync, appendFileSync, existsSync } from 'node:fs';
+const a = process.argv.slice(2); appendFileSync(${JSON.stringify(GHSAID)}, a.join(' ') + '\\n');
+const f = a.includes('list') ? ${JSON.stringify(GHLIST)} : ${JSON.stringify(GHLOG)};
+if (!existsSync(f)) process.exit(1);
+process.stdout.write(readFileSync(f, 'utf8'));
+`);
+const gh = [process.execPath, GH];
+const unserved = () => released({ after: [{ what: 'the registry serves {version}', run: FLAG('served-{version}') }] });
+
+// Reason: a publish that waits for the owner's approval of a protected environment has not failed, whoever calls after:
+// with no hook passed, GitHub is asked through gh (promptwheel 0.8.23, 2026-12-06: a FAILED receipt while it waited).
+test('with no hook passed, gh is asked for runs that wait on a protected environment: waiting, no FAILED receipt', () => {
+  const { s, id } = unserved();
+  writeFileSync(GHLIST, JSON.stringify([{ status: 'completed', workflowName: 'ci', url: 'u0' }, { status: 'waiting', workflowName: 'publish', url: 'https://example.invalid/runs/1' }]));
+  const o = after(s, id, opts({ gh }));
+  assert.equal(o.waiting, true); assert.equal(o.ok, false); assert.equal(o.receipt, undefined); assert.equal(s.get('req', id).receipt, undefined);
+  assert.deepEqual(s.get('req', id).waiting.map((w) => [w.workflow, w.url]), [['publish', 'https://example.invalid/runs/1']]);
+  assert.match(o.state, /waits for the owner's approval of a protected environment/);
+  assert.match(readFileSync(GHSAID, 'utf8'), /^run list --branch v1\.2\.3 --json status,workflowName,url --limit 20$/m);
+  writeFileSync(GHLIST, '[]');   // no run waits any more: the failed check is a failure, said in a receipt
+  const o2 = after(s, id, opts({ gh })); assert.equal(o2.waiting, undefined); assert.match(receipt(o2), /TAGGED, and a check after release FAILED/);
+});
+
+// Reason: no gh, a gh that fails, or an answer that is not JSON is no waiting run: the failure is said as before.
+test('a gh that cannot answer is no waiting run: the failed check is a failure', () => {
+  for (const list of [null, 'not json']) {
+    const { s, id } = unserved(); rmSync(GHLIST, { force: true }); if (list) writeFileSync(GHLIST, list);
+    const o = after(s, id, opts({ gh })); assert.equal(o.waiting, undefined); assert.match(receipt(o), /FAILED/);
+  }
+  const { s, id } = unserved(); assert.match(receipt(after(s, id, opts({ gh: join(K.T, 'no-such-gh') }))), /FAILED/);
+});
+
+// Reason: when npm itself refused the publish workflow, the receipt says so in npm's words and names the owner's step
+// (ctxtree 0.2.13 and promptwheel 0.8.23, 2026-12-07: the trusted publisher was never set, or had lapsed unused).
+test("npm refused the publish workflow: its words are in the receipt, with the owner's step and again; another failure adds nothing", () => {
+  const { s, id } = unserved();
+  writeFileSync(GHLIST, JSON.stringify([{ databaseId: 7, conclusion: 'success', status: 'completed' }, { databaseId: 9, conclusion: 'failure', status: 'completed' }, { databaseId: 11, conclusion: 'failure', status: 'completed' }]));
+  writeFileSync(GHLOG, 'publish\tnpm publish\tnpm error code E403\npublish\tnpm publish\tnpm error OIDC permission denied: the trusted publisher does not allow this workflow\nmore\n');
+  const t = receipt(after(s, id, opts({ gh })));
+  assert.match(t, /## npm refused the workflow/); assert.match(t, /npm said: `OIDC permission denied: the trusted publisher does not allow this workflow`/);
+  assert.match(t, /sawbuck release trust /); assert.match(t, new RegExp(`sawbuck release again ${id}`));
+  assert.match(readFileSync(GHSAID, 'utf8'), /^run view 9 --log-failed$/m); assert.doesNotMatch(readFileSync(GHSAID, 'utf8'), /^run view 11 /m);
+  const b = unserved(); writeFileSync(GHLOG, 'build\tnpm test\t3 tests failed\n');
+  assert.doesNotMatch(receipt(after(b.s, b.id, opts({ gh }))), /npm refused/);
+  const c = unserved(); writeFileSync(GHLOG, 'publish\tnpm publish\tnpm error code E401\nnpm error E401 Unable to authenticate, your authentication token seems to be invalid.\n');
+  assert.match(receipt(after(c.s, c.id, opts({ gh }))), /npm said: `E401 Unable to authenticate, your authentication token seems to be invalid\.`/);
 });

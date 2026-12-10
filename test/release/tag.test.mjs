@@ -3,8 +3,8 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { writeFileSync, rmSync, readFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
 import { askOf, approve, approveAnswered, hook } from '../../release/approve.mjs';
@@ -263,4 +263,41 @@ test('at the hook: a withdraw line is recorded for a tagged request, and refused
   approve(s, r.id, 'go', opts()); tag(s, r.id, opts());
   t.user(line); assert.match((await hooked(s, t, line)).systemMessage, /recorded: withdraw v1\.2\.3/);
   assert.equal(s.get('req', r.id).withdraw_yes.said, 'the workflow is wrong');
+});
+
+// Reason: repositories' release commands were written for the lane this was ported from and read its names
+// (mcp-tools-release-run.sh asks `$RL_LANE check $RL_REQUEST` before it acts): both are passed, beside Sawbuck's own.
+test("the repository's own release command finds RL_REQUEST and RL_LANE in its environment, RL_LANE a command that reaches sawbuck release", () => {
+  const { R, s, r } = asked({ release: K.js("require('fs').writeFileSync('env-seen.json', JSON.stringify({ q: process.env.RL_REQUEST, l: process.env.RL_LANE, sq: process.env.SAWBUCK_RELEASE_REQUEST, c: process.env.SAWBUCK_RELEASE_CHECK }))") });
+  approve(s, r.id, 'go', opts()); tag(s, r.id, opts({ cli: (a) => `npx -y sawbuck@0.4.0 ${a}` }));
+  assert.deepEqual(JSON.parse(readFileSync(join(R.d, 'env-seen.json'), 'utf8')), { q: String(r.id), l: 'npx -y sawbuck@0.4.0 release', sq: String(r.id), c: `npx -y sawbuck@0.4.0 release check ${r.id}` });
+});
+
+// Reason: the command is `sawbuck pause off`, so the owner types `pause off` as readily as `hold off`: both end the
+// pause, and only as the whole first line of their own message.
+test("'pause off' typed in the session ends the pause as 'hold off' does; before its row is on disk it is not taken", async () => {
+  const s = K.store(); const now = Date.now() / 1000; s.put('hold', 0, { until: now + 7200, said: 'until 3pm', at: now });
+  const t = K.transcript(); t.user('an earlier message');
+  assert.match((await hooked(s, t, 'pause off')).systemMessage, /does not show 'pause off' as your message yet/);
+  assert.ok(s.get('hold', 0));
+  assert.equal(await hooked(s, t, 'pause offline mode for now'), null);
+  t.user('Sawbuck pause off.'); assert.match((await hooked(s, t, 'Sawbuck pause off.')).systemMessage, /no longer paused/);
+  assert.equal(s.get('hold', 0), null);
+});
+
+// Reason: while the lane this was ported from still runs beside Sawbuck on a machine, a pause set in it holds here
+// too: its file is read where it exists, and only that file. One that cannot be read holds as well: a pause is not
+// guessed away.
+test("the release lane's own pause on this machine (its paused.json) holds Sawbuck's tag and check; no file, or one that says no pause, changes nothing", () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'go', opts());
+  const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
+  assert.equal(check(s, r.id, opts()).ok, true);
+  writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'pu on 3pm lock', at: Date.now() / 1000 }));
+  assert.throws(() => tag(s, r.id, opts()), /releases are paused until .* in the release lane on this machine, in the owner's words "pu on 3pm lock"/);
+  assert.equal(check(s, r.id, opts()).ok, false); assert.match(check(s, r.id, opts()).said, /pu on 3pm lock/);
+  writeFileSync(p, '{"until": 17'); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/);
+  assert.equal(R.remoteTags(), '');
+  writeFileSync(p, '{}'); assert.equal(check(s, r.id, opts()).ok, true);
+  writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 - 5, said: 'over' })); tag(s, r.id, opts());
+  assert.match(R.remoteTags(), /v1\.2\.3/);
 });

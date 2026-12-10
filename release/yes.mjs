@@ -78,7 +78,7 @@ export function answerRows(path, env = process.env) {
     if (d.type !== 'user' || !tr || typeof tr !== 'object' || !tr.answers || typeof tr.answers !== 'object' || Array.isArray(tr.answers)) continue;
     const notes = Object.values(tr.annotations ?? {}).filter((v) => v && typeof v === 'object' && v.notes).map((v) => String(v.notes)).join('; ');
     const c = d?.message?.content; const tid = Array.isArray(c) ? c.find((x) => x?.type === 'tool_result')?.tool_use_id ?? null : null;
-    rows.push({ uuid: d.uuid ?? null, tid, auto: runwatchAnswered(tid, env), answers: tr.answers, source: String(d?.permissionDecision?.source ?? ''), side: Boolean(d.isSidechain), notes });
+    rows.push({ uuid: d.uuid ?? null, tid, auto: runwatchAnswered(tid, env), answers: tr.answers, source: typeof d?.permissionDecision?.source === 'string' ? d.permissionDecision.source : '', side: Boolean(d.isSidechain), notes });   // a string only: String(['user_x']) is 'user_x'
   }
   return rows;
 }

@@ -18,7 +18,7 @@ import { groupLoad, groupCode, recordGroupYes } from './groups.mjs';
 
 const plainCli = (a) => `sawbuck ${a}`;
 export const YES_LINE = /^(approve|withdraw)\s+(S?\d+)\s+([0-9a-f]{4})\s*:\s*(\S.*?)\s*$/i;
-export const HOLD_OFF = /^(sawbuck\s+)?hold\s+off\.?$/i;
+export const HOLD_OFF = /^(?:sawbuck\s+)?((?:hold|pause)\s+off)\.?$/i;
 /** Inside a Claude Code session (its Bash tool sets CLAUDECODE). */
 export const inSession = (env = process.env) => Boolean(env.CLAUDECODE);
 
@@ -97,22 +97,22 @@ export function yesHolds(r, what) {
  * event (JSON text), returns what to print (an object) or null when the message is none of these first lines:
  *   approve 3 4baa: <words>    a yes for a request (its number and its commit's first 4 characters)
  *   withdraw 3 4baa: <why>     the yes for `withdraw`, which a session then runs
- *   hold off                   ends the pause of releases
+ *   hold off | pause off       ends the pause of releases
  */
 export async function hook(store, text, opts = {}) {
   const { cli = plainCli, waitMs = 1000, now = () => Date.now() / 1000 } = opts;
   let ev; try { ev = JSON.parse(text || '{}'); } catch { return null; }
   const first = String(ev?.prompt ?? '').trim().split('\n', 1)[0].trim();
-  const m = YES_LINE.exec(first); const h = HOLD_OFF.test(first);
+  const m = YES_LINE.exec(first); const off = HOLD_OFF.exec(first); const h = Boolean(off); const offLine = off ? off[1].toLowerCase().replace(/\s+/, ' ') : '';
   if (!m && !h) return null;
   const say = (you, agent) => ({ systemMessage: `sawbuck release: ${you}`, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `sawbuck release: ${agent}` } });
   const [how, row] = await atTheHook(ev.transcript_path, first, waitMs);
   if (!how) return say(`not recorded: ${row}`, `a line '${first}' reached Sawbuck's hook and was not taken: ${row}.`);
-  if (h && how === 'pending') return say("not taken yet: the session's transcript does not show 'hold off' as your message yet: send it again", "the owner's 'hold off' reached Sawbuck's hook before its row was on disk; nothing was changed.");
+  if (h && how === 'pending') return say(`not taken yet: the session's transcript does not show '${offLine}' as your message yet: send it again`, `the owner's '${offLine}' reached Sawbuck's hook before its row was on disk; nothing was changed.`);
   const via = { by: "the prompt hook, from the owner's own message", session: ev.session_id, transcript: ev.transcript_path, line: first, how, ...(row ? { row } : {}) };
   try {
     if (h) {
-      if (!held(store, now())) return say('releases were not paused', "the owner's message said 'hold off', and releases were not paused.");
+      if (!held(store, now())) return say('releases were not paused', `the owner's message said '${offLine}', and releases were not paused.`);
       store.put('hold', 0, {}); writePaused(store, opts);
       return say('releases are no longer paused: you ended the pause', 'the owner ended the pause of releases with their own message.');
     }

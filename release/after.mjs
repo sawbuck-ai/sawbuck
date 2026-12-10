@@ -12,16 +12,18 @@
 //  - again: a fault outside the repository (a registry's form, a service down): the same tag publishes again, on a yes
 //    that still holds (a new one is the owner's).
 //  - withdraw: a fault in it: the owner takes the tag back, here and on the remote, with their reason.
-// Left for later pieces: npm's trusted-publishing setting and its refusal, the GitHub release, automatic releases.
+// GitHub is asked through gh (opts.gh, a command or a command and its first arguments) for runs of the tag that wait,
+// and, after a failure, for npm's own words when it refused the publish workflow. No gh, or no answer: neither is said.
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git, sh } from './request.mjs';
 import { readManifest } from './checks.mjs';
-import { save, stateOf, held, supersededBy, when, publishedButNotServed, howToSayYes, codeOf, hookWired } from './state.mjs';
+import { save, stateOf, held, heldElsewhere, supersededBy, when, publishedButNotServed, howToSayYes, codeOf, hookWired } from './state.mjs';
 import { load, yesHolds, inSession } from './approve.mjs';
 import { typed } from './yes.mjs';
-import { npmName, trustLeft, trustValidated } from './trust.mjs';
+import { npmName, trustLeft, trustValidated, TRUST_HOURS } from './trust.mjs';
 import { post } from './post.mjs';
 
 const plainCli = (a) => `sawbuck ${a}`;
@@ -32,6 +34,31 @@ const BYTES = 'the registry serves the bytes the checks before release ran again
 
 function receiptHead(r, title, asks) {
   return `---\nhandoff: ${r.session}\nfrom: sawbuck\nasks: ${asks}\n---\n# ${r.name} ${r.version}: ${title}\n\nSawbuck's receipt for release request ${r.id}, written ${when(now())}. Nothing in it is private.\n\n`;
+}
+
+/** gh with an argument array, in the repository: its output, or null when it could not run or ended with an error. */
+function ghSays(r, args, opts, timeoutS = 60) {
+  const { env = process.env, gh = 'gh' } = opts; const [cmd, ...pre] = Array.isArray(gh) ? gh : [gh];
+  const p = spawnSync(cmd, [...pre, ...args], { cwd: r.repo, env, encoding: 'utf8', timeout: timeoutS * 1000, maxBuffer: 64 << 20, windowsHide: true });
+  return p.status === 0 ? p.stdout ?? '' : null;
+}
+
+/** GitHub Actions runs for the release's tag that wait on a protected environment (the owner as its required reviewer):
+ * [[workflow, url]]. A publish waiting there has not failed; it waits for the owner (promptwheel 0.8.23, 2026-12-06:
+ * its checks after release ran out of time and wrote a FAILED receipt while the publish waited for his approval). */
+export function waitingRunsGh(r, opts = {}) {
+  try { return JSON.parse(ghSays(r, ['run', 'list', '--branch', r.tag, '--json', 'status,workflowName,url', '--limit', '20'], opts) || '[]').filter((x) => x?.status === 'waiting').map((x) => [x.workflowName ?? '?', x.url ?? '']); } catch { return []; }
+}
+
+/** npm's own words when it refused the publish workflow, or '': OIDC permission denied (its trusted publisher does not
+ * allow this publish: never set, or lapsed) or E401 (no setting). ctxtree 0.2.13 and promptwheel 0.8.23, 2026-12-07. */
+export function npmRefused(r, opts = {}) {
+  let ids; try { ids = JSON.parse(ghSays(r, ['run', 'list', '--branch', r.tag, '--json', 'databaseId,conclusion', '--limit', '5'], opts) || '[]').filter((x) => x?.conclusion === 'failure').map((x) => x.databaseId).slice(0, 1); } catch { ids = []; }
+  for (const id of ids) {
+    const m = /(OIDC permission denied[^\n]*|E401[^\n]*Unable to authenticate[^\n]*)/.exec(ghSays(r, ['run', 'view', String(id), '--log-failed'], opts, 120) ?? '');
+    if (m) return m[1].trim().slice(0, 160);
+  }
+  return '';
 }
 
 /** Learnt from a failure: when a failed check after release turned a tool off and the same tag later passes every check,
@@ -47,9 +74,11 @@ export function autoLearned(store, req) {
 
 /** Run the checks after release and write the receipt. Returns {ok, receipt, state, waiting, superseded}.
  * opts: env, cli, pollS (60), capHours (3), receipts (the folder), hand(session, path), waitingRuns(r) -> [[workflow,
- * url]], integrity (the command that prints the registry's integrity for the version: npm view by default). */
+ * url]] (GitHub through gh when left out), gh, integrity (the command that prints the registry's integrity for the
+ * version: npm view by default). */
 export function after(store, id, opts = {}) {
-  const { env = process.env, cli = plainCli, pollS = 60, capHours = 3, hand, waitingRuns } = opts;
+  const { env = process.env, cli = plainCli, pollS = 60, capHours = 3, hand } = opts;
+  const waitingRuns = opts.waitingRuns ?? ((x) => waitingRunsGh(x, opts));
   const receipts = opts.receipts ?? join(store.dir, 'receipts');
   const r = load(store, id, cli);
   if (!r.tagged) throw new Error(`request ${r.id} is not tagged: there is nothing to check after`);
@@ -110,11 +139,12 @@ export function after(store, id, opts = {}) {
     }
     r.after_ok = r.after_ok && Object.values(done).every((x) => x.ok);
   }
-  if (!r.after_ok && waitingRuns) {
+  if (!r.after_ok) {
     const wr = waitingRuns(r) ?? [];
     if (wr.length) { r.waiting = wr.map(([workflow, url]) => ({ workflow, url, at: now() })); save(store, r, opts); return { ok: false, waiting: true, state: stateOf(r, store, opts) }; }
   }
   mkdirSync(receipts, { recursive: true }); const p = join(receipts, `receipt-release-${r.name}-${r.version}.md`);
+  const refused = r.after_ok ? '' : npmRefused(r, opts); const pkgName = npmName(r.repo);
   const txt = receiptHead(r, r.after_ok ? 'released, every check after release passed' : 'TAGGED, and a check after release FAILED', r.after_ok ? 'none' : r.session)
     + `- **What:** ${r.name} ${r.version}, the tag \`${r.tag}\` on commit ${r.commit} (${r.remote}/${r.branch})\n`
     + `- **The owner's yes** (${when(r.approved.at)}): "${r.approved.said}"\n- **Tagged and pushed:** ${when(r.tagged)}, by Sawbuck\n\n`
@@ -124,6 +154,7 @@ export function after(store, id, opts = {}) {
     + (r.after_ok ? '' : publishedButNotServed(r)
       ? `\n## What now\n\n- The publish ran and passed; a registry does not serve the version yet. If it waits there as a staged version, approve it, then \`${cli(`release after ${r.id}`)}\`. Again would run a publish that already passed.\n`
       : `\n## What now\n\n- The fault is outside the repository (a registry's form, a service): \`${cli(`release again ${r.id}`)}\` publishes the same tag again${m.again ? '' : ' (release.json names no "again" command yet)'}.\n- The fault is in the repository: the owner's \`${cli(`release withdraw ${r.id} --said "..."`)}\` takes the tag back, or the next version number.\n`)
+    + (refused ? `\n## npm refused the workflow\n\n- npm said: \`${refused}\`. Its trusted publisher for ${pkgName ?? 'the package'} does not allow this publish: never set, or set and unused for ${TRUST_HOURS} h, when npm closes it. The owner sets it at npm (their login and 2FA) and \`${cli(`release trust ${pkgName ?? 'PACKAGE'}`)}\` records it; then \`${cli(`release again ${r.id}`)}\`.\n` : '')
     + (r.again?.length ? r.again.map((a) => `\n- publish run again ${when(a.at)}: ${a.ok ? 'started' : 'not started'}`).join('') + '\n' : '')
     + (!r.after_ok && m.way_back?.length ? `\n## The way back, if this release has to go\n\n${m.way_back.map((w) => `- ${fill(w, r)}`).join('\n')}\n` : '');
   writeFileSync(p, txt); r.receipt = p; save(store, r, opts); hand?.(r.session, p);
@@ -144,7 +175,7 @@ export function again(store, id, opts = {}) {
   if (supersededBy(r, store)) throw new Error(`request ${i} is ${stateOf(r, store, opts)}`);
   if (!r.receipt) throw new Error(`release request ${i} has had no checks after release yet: ${cli(`release after ${i}`)}`);
   if (r.after_ok) throw new Error(`release request ${i} is released: every check after release passed`);
-  const pause = held(store); if (pause) throw new Error(pause);
+  const pause = held(store) ?? heldElsewhere(env); if (pause) throw new Error(pause);
   if (!m.again) throw new Error('release.json names no "again" (the command that starts the publish on the same tag, e.g. gh workflow run publish.yml --ref {tag})');
   const age = (now() - r.approved.at) / 3600;
   if (age > yesHours) throw new Error(`the yes is ${Math.round(age)} hours old (it keeps ${yesHours}): the owner gives it again, ${cli(`release approve ${i} --said "..."`)}`);

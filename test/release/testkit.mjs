@@ -13,6 +13,7 @@ export function kit(prefix) {
   const HOME = join(T, 'home'); mkdirSync(HOME);
   writeFileSync(join(HOME, '.gitconfig'), '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n');
   const ENV = { ...process.env, HOME, USERPROFILE: HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(HOME, '.gitconfig') };
+  delete ENV.GH_TOKEN; delete ENV.GITHUB_TOKEN; ENV.GH_HOST = 'gh.invalid';   // no case reaches GitHub: a real gh is given no login and no host of ours
   delete ENV.CLAUDECODE; delete ENV.CLAUDE_CODE_SESSION_ID;   // the cases stand for the owner at a terminal, unless they say otherwise
   const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   let n = 0;
