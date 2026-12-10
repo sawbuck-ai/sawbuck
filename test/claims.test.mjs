@@ -4916,3 +4916,78 @@ test('claim: with two rules of one name, the last decides the ask: a shadowed en
   const wf = JSON.parse(readFileSync(join(e, 'promptwheel.config.json'), 'utf8')).mandates.filter((m) => m.name === 'workflows-frozen');
   assert.equal(wf.at(-1).onEdit, 'ask', 'the rule in force is set'); assert.equal(wf[0].onEdit, undefined, 'the shadowed one is left alone');
 });
+
+// 0.3.0, the one install's v1 (framework PACKAGING.md; the owner's C116 "v1 first", C117 "Part of sawbuck init", C119
+// "Stricter only", C120 "Require it everywhere"): `sawbuck init --merge` lets pull requests merge on their own once CI and
+// Sawbuck pass, through gh, with the person's yes. It turns auto-merge on, requires a pull request, the repo's own CI
+// checks, Sawbuck's check and a code owner's review, writes CODEOWNERS for what judges, and lets the contract's workflow
+// rule through its known-safe edits. It never makes a branch's protection weaker than it was. These run against a gh
+// stand-in that answers from a canned GitHub and records every call.
+const ghWorld = (over = {}) => {
+  const t = mkdtempSync(join(tmpdir(), 'claims-gh-')); mkdirSync(join(t, 'bin'));
+  const world = { auth: true, get: {
+    'repos/o/r': { permissions: { admin: true }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' } },
+    'user': { login: 'o', plan: { name: 'free' } },
+    'repos/o/r/commits/main/check-runs?per_page=100': { check_runs: [{ name: 'test (ubuntu-latest)' }, { name: 'test (macos-latest)' }, { name: 'test (ubuntu-latest)' }] },
+    'repos/o/r/collaborators?permission=push&per_page=100': [{ login: 'o' }],
+  }, ...over };
+  for (const [k, v] of Object.entries(over.get || {})) world.get[k] = v;
+  writeFileSync(join(t, 'world.json'), JSON.stringify(world));
+  writeFileSync(join(t, 'bin', 'gh'), `#!/usr/bin/env node
+const fs = require('fs'); const w = JSON.parse(fs.readFileSync(${JSON.stringify(join(t, 'world.json'))}, 'utf8'));
+const a = process.argv.slice(2); let body = ''; try { if (a.includes('--input')) body = fs.readFileSync(0, 'utf8'); } catch {}
+fs.appendFileSync(${JSON.stringify(join(t, 'calls.jsonl'))}, JSON.stringify({ args: a, body }) + '\\n');
+if (a[0] === 'auth' && a[1] === 'status') process.exit(w.auth ? 0 : 1);
+if (a[0] !== 'api') process.exit(2);
+const mi = a.indexOf('--method'); const method = mi > -1 ? a[mi + 1] : 'GET';
+const path = a.filter((x, i) => i > 0 && !x.startsWith('-') && a[i - 1] !== '--method' && a[i - 1] !== '--input')[0];
+if (method === 'GET') { if (path in w.get) { process.stdout.write(JSON.stringify(w.get[path])); process.exit(0); } process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
+process.stdout.write('{}');
+`, { mode: 0o755 });
+  const calls = () => { try { return readFileSync(join(t, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  const writes = () => calls().filter((c) => c.args[0] === 'api' && c.args.includes('--method')).map((c) => ({ method: c.args[c.args.indexOf('--method') + 1], path: c.args.find((x, i) => i > 0 && !x.startsWith('-') && c.args[i - 1] !== '--method' && c.args[i - 1] !== '--input'), body: c.body ? JSON.parse(c.body) : null }));
+  return { env: { ...ENV, PATH: `${join(t, 'bin')}:${ENV.PATH || process.env.PATH}` }, calls, writes };
+};
+const merging = (d, gh, ...flags) => spawnSync(process.execPath, [CLI, 'init', '--merge', ...flags], { cwd: d, encoding: 'utf8', env: gh.env });
+const onGitHub = () => { const d = signed(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); return d; };
+
+test('claim: init --merge turns on auto-merge and protects the default branch with a pull request, the repo\'s CI checks, Sawbuck\'s check and a code owner\'s review; writes CODEOWNERS; lets the workflow rule through its known-safe edits', () => {
+  const d = onGitHub(); const gh = ghWorld();
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const w = gh.writes();
+  const repoSet = w.find((x) => x.method === 'PATCH' && x.path === 'repos/o/r');
+  assert.deepEqual(repoSet && repoSet.body, { allow_auto_merge: true, delete_branch_on_merge: true }, 'auto-merge on, a merged branch deleted');
+  const prot = w.find((x) => x.method === 'PUT' && x.path === 'repos/o/r/branches/main/protection');
+  assert.ok(prot, `the default branch is protected: ${JSON.stringify(w)}`);
+  assert.deepEqual([...prot.body.required_status_checks.contexts].sort(), ['contract', 'test (macos-latest)', 'test (ubuntu-latest)'], 'the checks the last commit ran, once each, and Sawbuck\'s');
+  assert.equal(prot.body.required_pull_request_reviews.require_code_owner_reviews, true, 'a code owner\'s review, everywhere (C120)');
+  assert.equal(prot.body.enforce_admins, false, 'an admin can still merge, the only way in a one-person repo');
+  const co = readFileSync(join(d, '.github', 'CODEOWNERS'), 'utf8');
+  for (const p of ['/.github/workflows/', '/promptwheel.config.json', '/sawbuck.config.json', '/.github/CODEOWNERS']) assert.match(co, new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} @o$`, 'm'), `CODEOWNERS names ${p}`);
+  const cfg = JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'));
+  assert.equal(cfg.mandates.find((m) => m.name === 'workflows-frozen').knownSafe, true, 'the workflow rule lets its known-safe edits through');
+  assert.match(r.stdout, /you merge a change to what judges yourself, since GitHub doesn't count your own review/, 'said plainly in a one-person repo (C120)');
+  assert.match(r.stdout, /git add \.github\/CODEOWNERS promptwheel\.config\.json/, 'and what to commit');
+});
+
+test('claim: init --merge never makes a branch\'s protection weaker: what it already asked stays, and the checks are added to it', () => {
+  const d = onGitHub();
+  const gh = ghWorld({ get: { 'repos/o/r/branches/main/protection': { required_status_checks: { strict: true, contexts: ['lint'] }, enforce_admins: { enabled: true }, required_pull_request_reviews: { required_approving_review_count: 2, dismiss_stale_reviews: true, require_code_owner_reviews: false }, required_linear_history: { enabled: true }, allow_force_pushes: { enabled: false } } } });
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const prot = gh.writes().find((x) => x.method === 'PUT' && x.path === 'repos/o/r/branches/main/protection').body;
+  assert.deepEqual([...prot.required_status_checks.contexts].sort(), ['contract', 'lint', 'test (macos-latest)', 'test (ubuntu-latest)'], 'its own check kept, the new ones added');
+  assert.equal(prot.required_status_checks.strict, true, 'up to date before merging, kept');
+  assert.equal(prot.enforce_admins, true, 'admins included, kept');
+  assert.equal(prot.required_pull_request_reviews.required_approving_review_count, 2, 'two approvals, kept');
+  assert.equal(prot.required_pull_request_reviews.dismiss_stale_reviews, true, 'kept');
+  assert.equal(prot.required_pull_request_reviews.require_code_owner_reviews, true, 'and a code owner\'s review added');
+  assert.equal(prot.required_linear_history, true, 'kept');
+});
+
+test('claim: init --merge changes nothing on GitHub or in the repo where it cannot do the whole step: a private repository on GitHub Free, no admin, gh not signed in; and --dry-run only lists it', () => {
+  const nothing = (d, gh, r, why) => { assert.notEqual(r.status, 0, `${why}: exits non-zero: ${r.stdout}`); assert.deepEqual(gh.writes(), [], `${why}: nothing written on GitHub`); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), `${why}: no CODEOWNERS`); assert.ok(!JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).mandates.some((m) => m.knownSafe), `${why}: the contract unchanged`); };
+  { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: true }, private: true, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'private on Free'); assert.match(r.stdout, /GitHub Free has no branch protection for private repositories/); }
+  { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: false }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'no admin'); assert.match(r.stdout, /admin/); }
+  { const d = onGitHub(); const gh = ghWorld({ auth: false }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'gh not signed in'); assert.match(r.stdout, /gh auth login/); }
+  { const d = onGitHub(); const gh = ghWorld(); const r = merging(d, gh, '--dry-run'); assert.equal(r.status, 0, r.stdout + r.stderr); assert.deepEqual(gh.writes(), [], 'a dry run writes nothing on GitHub'); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), 'nor in the repo'); assert.match(r.stdout, /auto-merge/); assert.match(r.stdout, /test \(ubuntu-latest\)/); }
+});
