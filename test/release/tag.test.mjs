@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync, readFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, rmSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
@@ -300,4 +300,19 @@ test("the release lane's own pause on this machine (its paused.json) holds Sawbu
   writeFileSync(p, '{}'); assert.equal(check(s, r.id, opts()).ok, true);
   writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 - 5, said: 'over' })); tag(s, r.id, opts());
   assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason (the second read of 0.4.0): a pause file that cannot be read for its permissions, or that is a folder, let the
+// tag go; a rehearsal stopped under the other lane's pause, though that lane's rehearsals go on in a pause; and the
+// pause did not say how it ends.
+test("the release lane's pause file that cannot be read (no permission, or a folder) holds the tag; its pause says how it ends; a rehearsal goes on under it", () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'go', opts());
+  const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
+  mkdirSync(p); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); rmSync(p, { recursive: true });
+  if (process.getuid?.() !== 0) { writeFileSync(p, '{}'); chmodSync(p, 0); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); chmodSync(p, 0o644); }
+  assert.equal(R.remoteTags(), '');
+  writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'pu on 3pm lock' }));
+  assert.throws(() => tag(s, r.id, opts()), /it ends at its time, or with "hold off" typed by you in a session where the release lane's hook runs, or release-lane hold off in a terminal of your own/);
+  tag(s, r.id, opts({ rehearsal: true })); assert.match(R.remoteTags(), /v1\.2\.3/, "a rehearsal goes on under the release lane's pause, as it does there");
+  rmSync(p);
 });

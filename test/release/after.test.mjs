@@ -219,3 +219,11 @@ test("npm refused the publish workflow: its words are in the receipt, with the o
   const c = unserved(); writeFileSync(GHLOG, 'publish\tnpm publish\tnpm error code E401\nnpm error E401 Unable to authenticate, your authentication token seems to be invalid.\n');
   assert.match(receipt(after(c.s, c.id, opts({ gh }))), /npm said: `E401 Unable to authenticate, your authentication token seems to be invalid\.`/);
 });
+
+// Reason (the second read of 0.4.0): an after-check got only SAWBUCK_RELEASE_REPO, though the lane's own name for the
+// repository is RL_REPO, as the release command gets both.
+test('an after-check gets the repository as RL_REPO too, as the Python lane gives it', () => {
+  const flag = K.js("process.exit(require('fs').existsSync(require('path').join(process.env.RL_REPO || '/nowhere', 'release.json')) ? 0 : 1)");
+  const { s, id } = released({ after: [{ what: 'RL_REPO is the repository', run: flag }] });
+  const o = after(s, id, opts()); assert.equal(o.ok, true, receipt(o));
+});

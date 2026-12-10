@@ -3,7 +3,8 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { kit } from './testkit.mjs';
 import { release, pauseCommand } from '../../release/lane.mjs';
 
@@ -92,4 +93,17 @@ test('ask: a request a newer one overtook is refused, with what replaced it', as
   const r = s.get('req', 1); const id = s.reserve('req'); s.put('req', id, { ...r, id, version: '1.3.0', tag: 'v1.3.0', tagged: Date.now() / 1000 });
   const a = await run(['ask', '1'], { store: s });
   assert.equal(a.rc, 1); assert.match(a.err, /replaced by 1\.3\.0/);
+});
+
+// Reason (the second read of 0.4.0): while the release lane's own pause held Sawbuck's tag, `sawbuck pause` and
+// `sawbuck pause off` said releases were not paused.
+test("sawbuck pause and pause off name the release lane's own pause where it holds the tag", async () => {
+  const s = K.store(); const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'pu on 3pm lock' }));
+  try {
+    assert.match((await run([], { store: s }, true)).out, /releases are paused until .* in the release lane on this machine, in the owner's words "pu on 3pm lock"/);
+    const off = await run(['off'], { store: s }, true);
+    assert.equal(off.rc, 0); assert.match(off.out, /Sawbuck's releases were not paused; releases are paused until .* in the release lane on this machine/);
+  } finally { rmSync(p); }
+  assert.match((await run([], { store: s }, true)).out, /releases are not paused/);
 });
