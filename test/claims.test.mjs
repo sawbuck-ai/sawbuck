@@ -5223,3 +5223,22 @@ test('claim: the hold asks before every form of a version tag pushed by hand, in
   for (const c of ['git -C toolR push origin v1.2.3', 'cd toolR && git push origin v1.2.3', `git -C ${join(d2, 'toolR')} push --tags`]) assert.match(w2.pre(c), ask, `asked where the push goes to a release path: ${c}`);
   assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a repository with no release.json is not asked');
 });
+
+// The second read of 0.4.0: a receipt that reached no session was not said (the Python lane says it), and a runwatch that
+// does not stop when it is told to kept the release waiting until it chose to exit.
+test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', async () => {
+  const { handAndSay } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
+  const t = mkdtempSync(join(tmpdir(), 'claims-rw2-')); mkdirSync(join(t, 'bin'));
+  const said = []; const out = (l) => said.push(l);
+  writeFileSync(join(t, 'bin', 'runwatch'), '#!/bin/sh\necho "3 open sessions go by tool, so it fits none of them"\nexit 3\n', { mode: 0o755 });
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out), false, 'not handed');
+  assert.match(said.join('\n'), /the receipt reached no session: 3 open sessions go by tool, so it fits none of them \(\/r\/receipt\.md\): pass it on/);
+  writeFileSync(join(t, 'bin', 'runwatch'), "#!/bin/sh\ntrap '' TERM\nsleep 30\n", { mode: 0o755 });
+  const t0 = Date.now(); said.length = 0;
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out, { timeoutMs: 1500 }), false);
+  assert.ok(Date.now() - t0 < 10000, `cut at its time, not when runwatch chose to exit (${Date.now() - t0} ms)`);
+  assert.match(said.join('\n'), /the receipt reached no session: runwatch did not answer in 1 s \(\/r\/receipt\.md\): pass it on/);
+  said.length = 0;
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }, out), false, 'no runwatch');
+  assert.deepEqual(said, [], 'where runwatch is not installed nothing is said: the receipt\'s path is printed by the lane');
+});
