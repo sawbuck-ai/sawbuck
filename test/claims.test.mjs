@@ -4930,7 +4930,8 @@ const ghWorld = (over = {}) => {
     'user': { login: 'o', plan: { name: 'free' } },
     'repos/o/r/commits/main/check-runs?per_page=100': { check_runs: [{ name: 'test (ubuntu-latest)' }, { name: 'test (macos-latest)' }, { name: 'test (ubuntu-latest)' }] },
     'repos/o/r/collaborators?permission=push&per_page=100': [{ login: 'o' }],
-  }, ...over };
+  } };
+  if ('auth' in over) world.auth = over.auth;
   for (const [k, v] of Object.entries(over.get || {})) world.get[k] = v;
   writeFileSync(join(t, 'world.json'), JSON.stringify(world));
   writeFileSync(join(t, 'bin', 'gh'), `#!/usr/bin/env node
