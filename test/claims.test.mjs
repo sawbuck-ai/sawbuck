@@ -4972,7 +4972,7 @@ test('claim: init --merge turns on auto-merge and protects the default branch wi
   const cfg = JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'));
   assert.equal(cfg.mandates.find((m) => m.name === 'workflows-frozen').knownSafe, true, 'the workflow rule lets its known-safe edits through');
   assert.match(r.stdout, /you merge a change to what judges yourself, since GitHub doesn't count your own review/, 'said plainly in a one-person repo (C120)');
-  assert.match(r.stdout, /git add \.github\/CODEOWNERS promptwheel\.config\.json/, 'and what to commit');
+  assert.match(r.stdout, /goes in through a pull request.*\.github\/CODEOWNERS promptwheel\.config\.json/, 'and what to commit, through a pull request now the branch is protected');
 });
 
 test('claim: init --merge never makes a branch\'s protection weaker: what it already asked stays, and the checks are added to it', () => {
@@ -5038,7 +5038,7 @@ const ghWorld2 = (over = {}) => {
 const withPrCheck = (d, commentOnly = false) => { put(d, '.github/workflows/sawbuck.yml', `name: Sawbuck\non: pull_request\njobs:\n  contract:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: promptwheel-ai/promptwheel@${'a'.repeat(40)}\n${commentOnly ? '        with: { comment-only: true }\n' : ''}`); save(d, 'the pull request check'); };
 test('claim: init --merge requires only checks that run on a pull request: the CI checks a recent pull request passed, and Sawbuck\'s only where its workflow is here', () => {
   { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
-    const prot = gh.writes().find((x) => x.method === 'PUT').body; const names = (prot.required_status_checks.checks || []).map((c) => c.context).sort();
+    const prot = gh.writes().find((x) => x.method === 'PUT').body; const names = [...(prot.required_status_checks.contexts || [])].sort();
     assert.deepEqual(names, ['contract', 'test (ubuntu-latest)'], `a push-only job, a tag job and one that fails on a pull request are not required: ${JSON.stringify(names)}`); }
   { const d = onGitHub(); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0); assert.deepEqual(gh.writes(), [], 'no pull request check here: nothing set'); assert.match(r.stdout, /contract --full/, 'and it says how to add the check'); }
   { const d = onGitHub(); withPrCheck(d, true); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /comment-only/, 'a comment-only check never blocks a merge, and it says so'); }
@@ -5142,7 +5142,7 @@ test('claim: a draft is offered only where the person sees it, for the tree it w
     const t2 = atTerminal(d, ['check', '--allow'], '\r');
     assert.match(t2.stdout, /the spec changed/, `the same tree again: offered: ${t2.stdout}`);
     assert.ok(!existsSync(log), 'the person\'s diff tool is not run for it');
-    assert.ok(!existsSync(draftFile), 'taken, it is spent');
+    assert.ok(existsSync(draftFile), 'a reason that let nothing through (the working tree needed none) leaves it');
   }
   // a reason for another span leaves the draft for this commit
   assert.equal(sb(d, 'check', '--draft', 'for this commit').code, 0);
