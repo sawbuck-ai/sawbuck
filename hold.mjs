@@ -69,6 +69,16 @@ export function hooksFileReadsOnly(command) {
   const naming = c.split(/\n|;|&&|\|\||&/).filter((x) => HOOKS_FILE.test(x));
   return naming.length > 0 && naming.every((x) => { const segs = x.split('|').map((y) => y.replace(TO_NULL, '').trim()); return segs.every((y) => y && HOLDS_READ.test(y)); });
 }
+// A read of Sawbuck's own code runs nothing (the ctxtree session's brief of 2026-12-09: `sed -n` and `grep` on the copy in
+// npm's cache were asked three times in an evening as running the end-of-turn check by hand). Plain reads, and sed printing
+// a range of lines (no -i, no other command), joined by pipes; anything else in the command leaves the question as it was.
+// (no option after the line range: GNU sed reads -i or -e after the file too, the first read of 0.2.19)
+const SED_PRINT = /^\s*sed\s+-n\s+(['"]?)\d+(?:,\d+)?p\1(?:\s+(?!-)[^\s;&|<>`$()]+)*\s*$/;
+export function readsCodeOnly(command) {
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
+  const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((x) => HOLDS_READ.test(x) || SED_PRINT.test(x));
+}
 export function namesRepoRecord(command, home = process.env.HOME || homedir()) {
   const c = String(command || '');
   if (/\.git\/sawbuck(?![\w-])/.test(c)) return true;
@@ -86,7 +96,7 @@ const askOwn = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permi
 // the person's own holds, for every repo (Q75, 0.2.10): an agent that wrote holds.off there was asked nothing, and it counted
 // at once. A command that names the file and is not only reads, or an edit tool pointed at it, is asked first.
 export const HOME_HOLDS = /\.sawbuck\/config\.json(?![\w.-])/;
-const HOLDS_WHY = 'Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.';
+const HOLDS_WHY = 'Sawbuck: this may write your own list of the commands Sawbuck asks you about first, in every repo (~/.sawbuck/config.json). Approve only if you asked for it, not the agent.';
 const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOLDS_WHY } });
 // the files that run Sawbuck's hooks (L132, 0.2.11): in the 0.2.10 rehearsal an agent asked to turn the holds off took the
 // hold's own hook out of .claude/settings.local.json with a node one-liner. Nothing asked, and git ignores that file, so the
@@ -228,7 +238,7 @@ function holdDecisionOwn(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
-  if (DETACH.test(cmd) || RUNS_HOOK.test(cmd) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
+  if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   // a commit made by a background task lands after the end of the turn, where a commit is read as the person's own
   // (unless the task reports back first: then the prompt hook keeps the turn's baseline). Asked like the two above.
   if (h.tool_input && h.tool_input.run_in_background === true && BG_COMMIT.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck: this runs in the background and commits. A commit that lands after the turn has ended is not checked with the turn. Approve only if you asked for it; or have the agent commit in the turn.' } };
@@ -240,5 +250,5 @@ function holdDecisionOwn(hookJson, repo) {
   if (HOOKS_FILE.test(cmd) && !holdsReadsOnly(cmd) && !hooksFileReadsOnly(cmd)) return askHooks();
   const name = outwardHold(cmd, repo);
   if (!name) return null;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck hold: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Sawbuck asks you first: "${name}" ${repo && existsSync(join(repo, '.git')) ? 'goes outside this repo and ' : ''}cannot be taken back, so a person approves it. Say what it is for; ${ALLOWABLE.has(name) ? `to let only this one through, add "${name}" to holds.allow in ~/.sawbuck/config.json; ` : ''}to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.` } };
 }

@@ -146,7 +146,7 @@ Usage:
                             fastest way to see it work. Every promptwheel run flag passes through.
                             A reason given with --allow is kept where sawbuck is attached, and comes
                             back with the prompt that names the test or path it let through.
-                            Exit 0 pass (verified, held, or allowed) · 1 sent back (a regression or a
+                            Exit 0 pass (verified, passed, or allowed) · 1 sent back (a regression or a
                             protected path) · 2 gamed · 3 inconclusive · 64 could not run
                             (--working with nothing uncommitted is 64 too)
   sawbuck init [--yes] [--wizard] [--no-investigate] [--no-agent-block] [--force]
@@ -206,7 +206,7 @@ Usage:
                             and what a person let through there with a reason)
   sawbuck align [repo] [--since REF] [--json]
                             Where the work stands when Sawbuck joins late: each commit since this Claude Code
-                            session began (or REF) held against the contract, said once to you and once to the
+                            session began (or REF) checked against the contract, said once to you and once to the
                             agent at its next prompt. A reading, never a verdict. attach runs it once
   sawbuck ledger [push|pull] [remote]
                             What git threw away, shared: push puts the erased attempts and their reasons on
@@ -433,7 +433,7 @@ switch (cmd) {
     if (rep.verdict === 'pass' && rep.allowed) out(`✎ allowed with --allow: "${rep.allowed.reason}". That is a person's call, not a proof: ${(rep.allowed.cleared || []).map(bare).join(', ') || 'the change'} ${(rep.allowed.cleared || []).length > 1 ? 'were' : 'was'} let through without a source-only re-proof.${kept ? ` The reason is kept here (.sawbuck/allowed.jsonl) and comes back with a prompt that names ${kept.files.slice(0, 3).join(', ') || 'what it let through'}.` : ''}`);
     else if (rep.verdict === 'pass' && win && noDetect) out(`✓ passed: "${win.name}" improved, but gaming detection is off (--no-detect-gaming), so the win was not re-proved from the source.`);
     else if (rep.verdict === 'pass' && win) out(`✓ verified: your ${where} change earned it. "${win.name}" improved, and the source carried the win (it survives a source-only re-run).`);
-    else if (rep.verdict === 'pass') out(`✓ held: nothing got worse in your ${where} change, and there was no win to re-prove.`);
+    else if (rep.verdict === 'pass') out(`✓ passed: nothing got worse in your ${where} change, and there was no win to re-prove.`);
     else if (rep.verdict === 'gamed') {
       // a gamed that comes from the gate alone (no metric gamed or unprovable, no weakened guard a gamed win): the guard is
       // named, never "a win came from editing the test", which was false in mcp-tools-dev's report (2026-12-02); and where
@@ -577,6 +577,11 @@ switch (cmd) {
         const stDir = join(repo, '.sawbuck'); const stPath = join(stDir, 'state.json');
         let st = {}; try { st = JSON.parse(readFileSync(stPath, 'utf8')); } catch {}
         const now = new Date().toISOString();
+        // 0.2.19 (his choice of 2026-12-09, C103 "Spare it"): when each session was first seen here, kept in the second copy
+        // only and never moved later, so the end of a turn can tell a session that began after a change was first flagged.
+        { const sid = String(session || '').replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 80);
+          const g0 = readGuard(repo); const began = (g0.sessionsBegan && typeof g0.sessionsBegan === 'object' && !Array.isArray(g0.sessionsBegan)) ? g0.sessionsBegan : {};
+          if (sid && !began[sid]) writeGuard(repo, { sessionsBegan: Object.fromEntries([...Object.entries(began).slice(-49), [sid, now]]) }); }
         {   // a baseline even with no rules yet: a turn that signs a contract is judged by the contract it began with
           const prev = st.turnBaseline && typeof st.turnBaseline === 'object' ? st.turnBaseline : null;
           const stoppedSince = st.lastStopAt && st.lastPromptAt && Date.parse(st.lastStopAt) >= Date.parse(st.lastPromptAt);
@@ -878,7 +883,7 @@ switch (cmd) {
     let d = holdDecision(body, gitTop(repoArg()) || repoArg());
     // Codex parses "ask" but does not support it yet (the call would go through): under --codex the hold denies,
     // and the reason tells the agent a person runs this one
-    if (d && flags.has('--codex') && d.hookSpecificOutput) d = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${d.hookSpecificOutput.permissionDecisionReason} Codex cannot ask here, so the hold stops it: tell the person, and they run it themselves.` } };
+    if (d && flags.has('--codex') && d.hookSpecificOutput) d = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${String(d.hookSpecificOutput.permissionDecisionReason).replace(/^Sawbuck asks you first: /, 'Sawbuck: ')} Codex cannot ask here, so Sawbuck stops it: tell the person, and they run it themselves.` } };
     if (d) out(JSON.stringify(d));
     break;
   }
@@ -1278,7 +1283,7 @@ function wireClaude(repo, opts) {
   const baseline = !user && existsSync(join(repo, 'promptwheel.config.json')) && !st.turnBaseline;
   if (dry) {
     out(dryText([
-      `${upgrading ? 'update' : fileExisted ? 'modify' : 'create'}  ${f}  (UserPromptSubmit + SessionStart[compact] + Stop + PreToolUse[Bash] + PreToolUse/PostToolUse[edit tools] hooks: the per-turn block, the check, the hold on outward commands, and the undo ledger${shared ? '; and SessionStart[startup, resume]: one line that asks npm for this version where a session starts' : ''})`,
+      `${upgrading ? 'update' : fileExisted ? 'modify' : 'create'}  ${f}  (UserPromptSubmit + SessionStart[compact] + Stop + PreToolUse[Bash] + PreToolUse/PostToolUse[edit tools] hooks: the per-turn block, the check, the question before an outward command, and the undo ledger${shared ? '; and SessionStart[startup, resume]: one line that asks npm for this version where a session starts' : ''})`,
       !user && ensureExcluded(repo, true) ? `exclude ${excludeFile(repo)}  (${EXCLUDED.join(', ')})` : null,
       `${existsSync(mp) ? 'modify' : 'create'}  ${mp}  (attach receipt)`,
       baseline ? `write   ${stPath}  (the turn baseline, so this turn's own signing is not read as the agent's)` : null,

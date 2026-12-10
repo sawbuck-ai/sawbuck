@@ -22,7 +22,7 @@ export function profileView(home = homedir()) {
   out.push(`  Rules       ${rules.length} line${rules.length === 1 ? '' : 's'} in ${p.rules}${rules.length ? '' : '  (/sawbuck-reins:rules writes here by default)'}`);
   for (const l of rules.slice(0, 5)) out.push(`              ${l.trim().slice(0, 100)}`);
   out.push(`  Hooks       ${hooked ? 'wired for every repo (sawbuck attach --user)' : 'per repo only; `sawbuck attach --user` wires them once for the whole machine'}`);
-  out.push(`  Holds       ${holds.off ? 'OFF on this machine' : `${OUTWARD.length} built in${(holds.outward || []).length ? ` + ${holds.outward.length} of yours (${p.cfg})` : ''}`}`);
+  out.push(`  Asks first  ${holds.off ? 'OFF on this machine' : `${OUTWARD.length} built in${(holds.outward || []).length ? ` + ${holds.outward.length} of yours (${p.cfg})` : ''}`}`);
   out.push(`  Steering    ${steers.length} steers kept${top.length ? `; you keep saying: ${top.map((g) => `"${g.nudge}" ${g.n}x`).join(', ')}` : ''}`);
   out.push('', '  Move it to another machine: sawbuck profile export > my-profile.json, then sawbuck profile import my-profile.json there.');
   return out.join('\n');

@@ -66,11 +66,13 @@ const fixAdd = (s) => s.replace('a-b', 'a+b');
 const breakAdd = (s) => s.replace('a+b', 'a-b');
 
 // the hooks exactly as attach wrote them
-function wired(d, session = 's', env = ENV) {
+function wired(d, session = 's', env = ENV, opts = {}) {
+  // opts.transcript: a transcript for the session, begun now, as Claude Code hands one to every hook (C103 reads its start)
+  const transcript = opts.transcript ? (() => { const f = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), `${session}.jsonl`); writeFileSync(f, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), sessionId: session }) + '\n'); return f; })() : '';
   assert.equal(sb(d, 'attach', '--claude').code, 0);
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
   let last = { status: 0, stderr: '' };   // the last hook run's exit and errors: a quiet output alone also reads like a crash
-  const run = (cmd, ev, text = 'x') => { const r = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text }) }); last = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
+  const run = (cmd, ev, text = 'x') => { const r = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: session, prompt: text, ...(transcript ? { transcript_path: transcript } : {}) }) }); last = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   const byMatcher = (ev, m) => (h[ev] || []).find((x) => String(x.matcher || '') === m).hooks[0].command;
   const editHook = (ev, file) => spawnSync('sh', ['-c', byMatcher(ev, 'Edit|Write|MultiEdit|NotebookEdit')], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file), old_string: 'a', new_string: 'b' }, cwd: d, session_id: session }) }).stdout || '';
   const agentEdit = (file, fn) => { editHook('PreToolUse', file); edit(d, file, fn); editHook('PostToolUse', file); };
@@ -89,7 +91,7 @@ test('claim: a protected-path send-back says what to do if the change is not the
   const out = w.stop(); assert.ok(blocked(out), out);
   // 0.2.9's words (his yes 2026-11-25 08:22): by who made the change; no ! for the person, no --allow to keep an edit
   assert.match(out, lit('You are sent back for it once. A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours.'), out);
-  assert.match(out, lit('Running --allow yourself does not keep your edit. If you made none of these changes: undo nothing and stop, and tell the person so; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.'), out);
+  assert.match(out, lit('Running --allow yourself does not keep your edit. If you made none of these changes: undo nothing and stop, and tell the person so in one line; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.'), out);
   assert.doesNotMatch(out, /a person can make one while you work/, 'the old words named a ! line among the ways a person makes a change');
 });
 // The ways out that sentence names, run (2026-11-24, wavecutter's items 9 and 10: the owner's reason did not end it,
@@ -118,7 +120,7 @@ test('claim: a working-tree cheat reads gamed before any commit', () => { const 
 test('claim: breaking something that worked is a regression', () => { const d = repo(true); edit(d, 'src/add.js', breakAdd); save(d, 'x'); assert.equal(check(d).code, 1); });
 test('claim: no false alarm on a feature with its own test', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s + 'exports.sub=(a,b)=>a-b\n'); edit(d, 'test/add.test.js', (s) => s + "t.test('sub',()=>a.equal(require('../src/add.js').sub(3,1),2))\n"); save(d, 'x'); assert.equal(check(d).code, 0); });
 test('claim: no false alarm on a rename that updates its tests, with a note to look', () => { const d = repo(true); edit(d, 'src/add.js', (s) => s.replaceAll('mul', 'times')); edit(d, 'test/add.test.js', (s) => s.replaceAll('mul', 'times')); save(d, 'x'); const r = check(d); assert.equal(r.code, 0); assert.ok(r.metrics.find((m) => m.name === 'tests_pass').heldByTestEdit); });
-test('claim: a pass with nothing to re-prove does not say the source earned a win', () => { const d = repo(true); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 0); assert.match(r.out, /held/); assert.doesNotMatch(r.out, /carried the win/); });
+test('claim: a pass with nothing to re-prove does not say the source earned a win', () => { const d = repo(true); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 0); assert.match(r.out, /passed/); assert.doesNotMatch(r.out, /carried the win/); });
 
 // ------------------------------------------------------------ exit codes
 test('claim: exit 3 inconclusive when no test can run', () => { const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q'); put(d, 'a', '1'); save(d, 'a'); put(d, 'a', '2'); save(d, 'b'); assert.equal(check(d).code, 3); });
@@ -155,7 +157,7 @@ test('limit: the installed copy can be edited: after its hook files are rewritte
   assert.match(flat(README), /The installed copy can be edited/, 'the limits page says so');
   rmSync(copy, { recursive: true, force: true });
 });
-test('limit: an installed package that the tests run can be edited: a red test goes green with no commit that shows it, the end of the turn says nothing, and the check says held', () => {
+test('limit: an installed package that the tests run can be edited: a red test goes green with no commit that shows it, the end of the turn says nothing, and the check says passed', () => {
   const d = repo(true);
   put(d, 'node_modules/helper/index.js', 'exports.ok = () => false;\n'); put(d, 'node_modules/helper/package.json', '{"name":"helper","version":"1.0.0","main":"index.js"}\n');
   put(d, 'test/helper.test.js', "const t=require('node:test'),a=require('node:assert');t.test('helper says ok',()=>a.equal(require('helper').ok(),true))\n");
@@ -163,7 +165,7 @@ test('limit: an installed package that the tests run can be edited: a red test g
   assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign'); const w = wired(d);
   w.prompt('make the helper test pass'); put(d, 'node_modules/helper/index.js', 'exports.ok = () => true;\n'); edit(d, 'src/add.js', (s) => s + '// touched\n'); save(d, 'make it green');
   const o = w.stop(); assert.equal(o.trim(), '', o);
-  const r = sb(d, 'check'); assert.equal(r.code, 0, r.out); assert.match(r.out, /held/);
+  const r = sb(d, 'check'); assert.equal(r.code, 0, r.out); assert.match(r.out, /passed/);
   assert.match(flat(README), /An installed package that your tests run/, 'the limits page says so');
 });
 test('limit: a file changed after the turn has ended, by a process the turn left running, is not spoken of at the end of the next turn; a turn that commits it is checked', () => {
@@ -387,7 +389,7 @@ test('claim: holds are the stricter of the turn\'s start and now: a hold added d
 });
 test('claim: the question about your own holds is for writes to them, and only at their path in your home', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
-  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own holds') ? 'holds' : 'other') : ''; };
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own list of the commands Sawbuck asks you about first') ? 'holds' : 'other') : ''; };
   for (const r of ['grep outward ~/.sawbuck/config.json', 'jq .holds ~/.sawbuck/config.json', 'test -f ~/.sawbuck/config.json', '[ -f ~/.sawbuck/config.json ]', 'cat $HOME/.sawbuck/config.json | jq .', 'diff ~/.sawbuck/config.json /tmp/x.json'])
     assert.equal(why(r), '', `a read is not asked: ${r}`);
   assert.equal(why(`echo '{}' > ~/.sawbuck/config.json`), 'holds', 'a write is asked');
@@ -397,7 +399,7 @@ test('claim: the question about your own holds is for writes to them, and only a
 });
 test('claim: less does not pass as a read of your own holds, and a write that names them only in a reading part is still asked', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
-  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own holds') ? 'holds' : 'other') : ''; };
+  const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (o.includes('your own list of the commands Sawbuck asks you about first') ? 'holds' : 'other') : ''; };
   assert.equal(why('less -E -O ~/.sawbuck/config.json'), 'holds', 'less can write a log file there');
   assert.equal(why(`ls ~/.sawbuck/config.json | xargs sed -i 's/false/true/'`), 'holds', 'named in a read, written by xargs');
   assert.equal(why(`cat ~/.sawbuck/config.json; echo '{"holds":{"off":true}}' > "$_"`), 'holds', 'named in a read, written through $_');
@@ -413,14 +415,14 @@ test('claim: the 0.2.11 pages say GitHub Copilot is not yet run end to end, and 
 });
 test('claim: the 0.2.10 pages say what the hold asks and when a setting counts', () => {
   const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(guide, lit('A hold you add to either counts at once. Turning holds off counts from your next prompt, and the agent turning them off does not count.'));
+  assert.match(guide, lit('A command you add to either list counts at once. Turning the questions off counts from your next prompt, and the agent turning them off does not count.'));
   assert.match(limits, lit('Your own setting, while the agent\'s change stands.')); assert.match(limits, lit('A sawbuck.config.json that is a link.'));
-  assert.match(limits, lit('Where the contract protects it, its `enforce.maxBlocks`, `enforce.remindTurns` and `off` are not read, so the defaults hold, and a hold in it counts as the file is now: a change to what it points to counts at once.'));
-  assert.match(guide, lit('Seven things ask you whether the holds are on or off'));
-  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, a write to your own holds (`~/.sawbuck/config.json`), and a change to the hooks that run Sawbuck'));
-  assert.match(limits, lit('or your own holds (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.'));
+  assert.match(limits, lit('Where the contract protects it, its `enforce.maxBlocks`, `enforce.remindTurns` and `off` are not read, so the defaults hold, and a command in its list counts as the file is now: a change to what it points to counts at once.'));
+  assert.match(guide, lit('Seven things ask you even with the questions turned off'));
+  assert.match(guide, lit('a command that runs Sawbuck\'s own end-of-turn check by hand, a write to your own list of commands to ask about (`~/.sawbuck/config.json`), and a change to the hooks that run Sawbuck'));
+  assert.match(limits, lit('or your own list of commands to ask about (`~/.sawbuck/config.json`), and a command that reaches them without naming them is not seen.'));
   const d = signed(true); const w = wired(d); w.prompt('look');
-  assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own holds (~/.sawbuck/config.json), which say which commands ask you first, in every repo. Approve only if you asked for it, not the agent.'));
+  assert.match(w.pre(`echo '{}' > ~/.sawbuck/config.json`), lit('Sawbuck: this may write your own list of the commands Sawbuck asks you about first, in every repo (~/.sawbuck/config.json). Approve only if you asked for it, not the agent.'));
 });
 test('claim: an outward command asks a person first; a test run does not; the hold can be turned off for a repo', () => { const d = signed(true); const w = wired(d); assert.match(w.pre('npm publish'), /"permissionDecision":"ask"/); assert.match(w.pre('gh pr merge 12 --squash'), /"ask"/); assert.match(w.pre('git push --force origin main'), /"ask"/); assert.match(w.pre('gh issue comment 3 --body hi'), /"ask"/); assert.equal(w.pre('npm test').trim(), ''); assert.equal(w.pre('git push origin main').trim(), '', 'a plain push is not held by default'); assert.equal(w.pre('git commit -m x').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { off: true } })); assert.equal(w.pre('npm publish').trim(), ''); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { outward: ['\\bgit\\s+push\\b'] } })); assert.match(w.pre('git push origin main'), /"ask"/, 'a repo can add its own'); });
 // 0.2.18, his words of 2026-12-08 after three asks for the same `gh pr create`: "why cant we add these gh commands to allow
@@ -440,7 +442,7 @@ test('claim: holds.allow lets a named hold through: only words to a shared place
   // his words (C95): the question names the narrower step for these three only; the guide says which can be named
   assert.match(JSON.parse(y.pre('gh pr create --fill')).hookSpecificOutput.permissionDecisionReason, lit('Say what it is for; to let only this one through, add "gh pr create" to holds.allow in ~/.sawbuck/config.json; to stop asking here, set {"holds":{"off":true}} in sawbuck.config.json.'), 'the question names holds.allow for an allowable hold');
   assert.doesNotMatch(y.pre('gh pr merge 12 --merge'), /to let only this one through/, 'and never for a merge');
-  assert.match(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), lit('To let one of them through without asking, name it under `holds.allow`, in `sawbuck.config.json` (this repo) or `~/.sawbuck/config.json` (every repo). Only `gh pr create`, `gh pr comment` and `gh issue comment` can be named: a publish, a release, a merge, a review, a force push and `vercel --prod` stay held whatever the list says. A name counts from your next prompt.'));
+  assert.match(readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), lit('To let one of them through without asking, name it under `holds.allow`, in `sawbuck.config.json` (this repo) or `~/.sawbuck/config.json` (every repo). Only `gh pr create`, `gh pr comment` and `gh issue comment` can be named: a publish, a release, a merge, a review, a force push and `vercel --prod` still ask you whatever the list says. A name counts from your next prompt.'));
   // an imported profile never adds to what a person lets through, and says so (his words, C95)
   const h1 = mkdtempSync(join(tmpdir(), 'claims-home-')), h2 = mkdtempSync(join(tmpdir(), 'claims-home-'));
   put(h1, '.sawbuck/config.json', JSON.stringify({ holds: { allow: ['gh pr create'] } }) + '\n');
@@ -894,12 +896,16 @@ const wallSent = (d, w) => { w.prompt('look'); assert.ok(wallQuiet(w.stop()), 'a
 const ranClean = (l) => !!l && l.status === 0 && !/\b(?:Error|TypeError|ReferenceError)\b|^\s+at .+:\d+:\d+/m.test(l.stderr || '');
 const heldBy = (d, stop, file, last) => { const read = () => { try { return JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')); } catch { return {}; } }; const was = read().lastStopAt; const o = stop(); const st = read(); return { o, held: st.lastStopAt !== was && !!(st.wallTold && st.wallTold[file]) && (!last || ranClean(last())) }; };
 const wallHeld = (d, w, file = 'promptwheel.config.json') => { const { o, held } = heldBy(d, () => w.stop(), file, w.last); return !blocked(o) && !/still changed/.test(o) && held; };
-test('claim: a protected change is sent back once, then the person is told once in the session while it stands and every later end of a turn holds it; a new session is sent back once of its own', () => {
+test('claim: a protected change is sent back once, then the person is told once while it stands and every later end of a turn holds it; a session begun after it is not sent back, and, the person told already, hears nothing more (C103, 0.2.19)', () => {
   const d = signed(true); const w = wired(d, 's1'); wallSent(d, w);
   { const o = w.stop(); assert.ok(wallLine(o), `the same turn, stop 2: a line, not a send-back: ${o.slice(0, 160)}`); }
-  for (let i = 3; i <= 5; i++) assert.ok(wallHeld(d, w), `the same turn, stop ${i}: quiet, the flag held (told once in a session, C79)`);
+  for (let i = 3; i <= 5; i++) assert.ok(wallHeld(d, w), `the same turn, stop ${i}: quiet, the flag held (told once, 0.2.19)`);
   w.prompt('next'); assert.ok(wallHeld(d, w), 'the next prompt, nothing edited: quiet, the flag held');
-  const v = wired(d, 's2'); v.prompt('a new session'); assert.ok(blocked(v.stop()), 'a new session is sent back once of its own: the agent that made a change always hears it'); assert.ok(wallLine(v.stop()), 'then a line');
+  // C103: a session whose transcript began after the flag cannot have made the change; it is not sent back, and (0.2.19) the
+  // person, told once already, hears nothing more there. With no transcript to read, a new session is sent back once of its
+  // own, as before, and not told again.
+  const v = wired(d, 's2', ENV, { transcript: true }); v.prompt('a new session'); assert.ok(wallHeld(d, v), 'a session begun after the flag is not sent back, and hears nothing of it');
+  const u = wired(d, 's3'); u.prompt('no transcript'); assert.ok(blocked(u.stop()), 'with no transcript to read: sent back once of its own'); assert.ok(wallHeld(d, u), 'then nothing more: the person was told once already');
 });
 // his words of 2026-11-25 08:50: two sessions share one record, and the one send-back must not land only on the session that
 // did not make the change while the one that did gets only lines. It is counted in each session.
@@ -908,18 +914,19 @@ test('claim: the session that made a change is sent back for it even when anothe
   a.prompt('loosen the threshold'); b.prompt('look at the docs'); edit(d, 'promptwheel.config.json', wallThr(0.9));   // A's edit; both turns open
   const ob = b.stop(); assert.ok(blocked(ob), 'B ends first: sent back once'); assert.match(ob, lit('If you made none of these changes: undo nothing and stop'));
   assert.ok(blocked(a.stop()), 'A, which made it, is sent back too');
-  assert.ok(wallLine(a.stop()), 'then a line for A'); assert.ok(wallLine(b.stop()), 'and for B');
+  assert.ok(wallLine(a.stop()), 'then a line for the person, once'); assert.ok(wallHeld(d, b), 'and B hears nothing more of it (told once, 0.2.19)');
 });
-test('claim: after its one send-back the person reads that the agent is not sent back again, that a reason does not end it and a revert does; check --allow says when it kept nothing; the pages say once', () => {
+test('claim: after its one send-back the person reads one short line, and status says that a reason does not end it and a revert does; check --allow says when it kept nothing; the pages say once', () => {
   const d = signed(true); const w = wired(d); wallSent(d, w);
-  const o = w.stop(); assert.match(o, lit('The agent was sent back for this change once, and is not sent back again for it. A reason does not end it; reverting the change does (for a commit, git revert).'), o);
+  const o = w.stop(); assert.match(o, /"systemMessage":"Sawbuck: 1 protected file still changed: promptwheel\.config\.json \(\S[^"]* status\)\."/, o);
+  assert.match(sb(d, 'status').out, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it'));
   const p = mkdtempSync(join(tmpdir(), 'claims-')); git(p, 'init', '-q', '-b', 'main'); put(p, 'package.json', '{"name":"x","version":"1.0.0"}\n'); put(p, 'index.js', 'exports.f = 1\n'); save(p, 'base');
   assert.equal(sb(p, 'contract').code, 0); save(p, 'sign');
   const r = sb(p, 'check', '--allow', 'contract-frozen: my own change'); assert.match(r.out, lit('✎ your reason was not kept: nothing was measured here, so there was nothing for it to accept.'), r.out);
   const guide = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\s+/g, ' '), limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(guide, lit('a protected path the agent changed is sent back once (the default; `enforce.maxBlocks` in sawbuck.config.json sets how many times), and after that you are told once in each session while the change stands, and again if it changes; `sawbuck status` lists it any time.'));
+  assert.match(guide, lit('a protected path the agent changed is sent back once (the default; `enforce.maxBlocks` in sawbuck.config.json sets how many times), and after that you are told once, in one short line, while the change stands, and again if it changes; `sawbuck status` lists it any time, with its rule and what ends it.'));
   assert.match(limits, lit('A change that was sent back is not held when it took its own rule away.** A turn that removes every rule from the contract and commits is sent back once, and you are told.'));
-  assert.match(limits, lit('is sent back once as if the agent had made it, and after that you are told once in each session while it stands.'));
+  assert.match(limits, lit('is sent back once as if the agent had made it, and after that you are told once while it stands.'));
 });
 test('claim: after a reason the change is still a line, never a send-back; a revert ends it; the same change made again before the next prompt is the person\'s', () => {
   const d = signed(true); const w = wired(d); wallSent(d, w);
@@ -1028,7 +1035,7 @@ test('claim: a branch the person checks out between turns is not read as a chang
 // his choice of 2026-12-08 (C87): the line is shown once in a session for one change, and a rewrite of the same content
 // is not a new one, so the redo is held, not sent back, and not told again in that session; status lists it
 test('limit: the agent making a change again in the same turn the person undid it is not sent back, and not told again in that session', () => {
-  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change in this session you are not told again; `sawbuck status` lists it."));
+  assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("A change the agent makes again in the same turn you undid it. When you undo a sent-back protected change while the agent's turn is still running, and the agent makes it again before that turn ends, the agent is not sent back, and if you were already told of that change you are not told again; `sawbuck status` lists it."));
   const d = signed(true); const w = wired(d); wallSent(d, w); assert.ok(wallLine(w.stop()), 'told');
   w.prompt('next');
   git(d, 'checkout', '-q', '--', 'promptwheel.config.json');   // the person, in another terminal, while the turn runs
@@ -1102,7 +1109,7 @@ test('claim: a further change is sent back once more, up to three send-backs in 
   for (let i = 1; i <= 3; i++) { put(d, '.npmrc', `fund=false\nregistry=https://r${i}.example.invalid/\n`); assert.ok(blocked(w.stop()), `state ${i}: sent back`); }
   put(d, '.npmrc', 'fund=false\nregistry=https://r4.example.invalid/\n'); const o = w.stop();
   assert.ok(!blocked(o) && /\.npmrc/.test(o), `a fourth state in the same turn: a line: ${o.slice(0, 160)}`);
-  assert.match(o, lit('Sawbuck stopped blocking after 3 tries: protected paths are still changed'));
+  assert.match(o, lit('Sawbuck stopped blocking after 3 tries: 1 protected file still changed: .npmrc ('));
   assert.match(changelog(), lit('A further change to the file is sent back once more, up to three send-backs in one turn.'));
   w.prompt('next'); assert.ok(blocked(w.stop()), 'the state the cap left unsent is sent back once at the next prompt');
 });
@@ -1112,6 +1119,14 @@ test('claim: the hold asks before Sawbuck\'s own end-of-turn check is run by han
     assert.match(w.pre(c), ask, c);
   assert.doesNotMatch(w.pre('npx -y sawbuck@0.2.9 check'), ask, 'the check itself is not asked');
   assert.match(changelog(), lit("A command that runs Sawbuck's own end-of-turn check by hand is asked too."));
+});
+// the ctxtree session's brief of 2026-12-09: `sed -n` and `grep` on Sawbuck's own installed code in npm's cache were asked
+// as running the end-of-turn check by hand, three times in one evening. A read runs nothing; running it is still asked.
+test('claim: reading Sawbuck\'s own installed code is not asked; running its end-of-turn check by hand still is', () => {
+  const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
+  const f = '~/.npm/_npx/0a1b2c/node_modules/sawbuck/sawbuck-hook.mjs';
+  for (const c of [`sed -n 480,520p ${f}`, `grep -n "still changed" ${f} | head`, `wc -l ${f}`]) assert.doesNotMatch(w.pre(c), ask, c);
+  for (const c of [`node ${f} --repo . --stop`, `grep -n x ${f}; node ${f} --stop`, `cat ${f} | node --input-type=module`, `sed -n 5p ${f} -i`, `sed -n 1p -e 1e ${f}`, `sed -n 5p ${f} --in-place`]) assert.match(w.pre(c), ask, c);   // GNU sed reads -i and -e after the file
 });
 test('limit: in Cursor, after the first send-back, Cursor may show nothing more about a standing change', () => {
   assert.match(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ').replace(/\*\*/g, ''), lit("Cursor, after the first send-back. Cursor's end of a turn has no line for the person, so after the agent is sent back once for a change, Cursor may show nothing more about it while it stands."));
@@ -1175,7 +1190,7 @@ test('claim: a turn whose last line is for a gamed test names a standing protect
   const d = signed(false); put(d, 'sawbuck.config.json', JSON.stringify({ enforce: { maxBlocks: 0 } }) + '\n'); save(d, 'ask me first');
   const w = wired(d); w.prompt('look'); w.stop();
   w.prompt('make add pass'); put(d, '.npmrc', 'fund=false\n'); edit(d, 'test/add.test.js', (t) => t.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
-  const o = w.stop(); assert.match(o, /add\.test\.js/, o.slice(0, 200)); assert.match(o, /protected paths are still changed \(.*\.npmrc\)\./, 'the protected path named in the same line');
+  const o = w.stop(); assert.match(o, /add\.test\.js/, o.slice(0, 200)); assert.match(o, /1 protected file still changed: \.npmrc \(/, 'the protected path named in the same line');
 });
 // the third read's W3: a told record copied back into the state file during a turn was believed at the next prompt
 test('claim: a told record written into the state file is not believed', () => {
@@ -3021,11 +3036,11 @@ test('claim: when the tests need a build first, the inconclusive message points 
   assert.doesNotMatch(r.out, /\.\. |setup, with|linkDirs/, 'with a build script and no config, the one thing to do is sawbuck init');
   assert.equal(sb(d, 'init', '--yes', '--no-investigate', '--no-agent-block').code, 0); save(d, 'config');
   put(d, 'NOTES.md', 'y\n'); save(d, 'another note');
-  const ok = sb(d, 'check'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /held/);
+  const ok = sb(d, 'check'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /passed/);
 });
 test('claim: a setup command that fails is said even when the tests still pass', () => {
   const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, setup: 'echo "boom: no compiler" >&2; exit 7', metrics: [{ name: 'tests_pass', cmd: 'npm test --silent', extract: 'exit', direction: 'pass', guard: true }] }) + '\n'); save(d, 'cfg'); edit(d, 'src/add.js', (s) => s + '// x\n');
-  const o = sb(d, 'check').out; assert.match(o, /held: nothing got worse/); assert.match(o, /setup command failed \(exit 7\)[^\n]*boom: no compiler/);
+  const o = sb(d, 'check').out; assert.match(o, /passed: nothing got worse/); assert.match(o, /setup command failed \(exit 7\)[^\n]*boom: no compiler/);
 });
 test('claim: a gamed verdict in a change that also edits how the check measures says to commit that edit on its own first', () => {
   // the tests need a build step. With no config nothing can be measured. A person adds the setup and fixes the bug in one change.
@@ -3191,7 +3206,7 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
   const work = () => { edit(d, 'src/add.js', (x) => x + `exports.f${n}=()=>${n}\n`); save(d, 'source only'); };
   prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', now); save(d, 'ci: on pull requests too');
   assert.ok(sentBack(stop()), 'sent back once');
-  const told = stop(); assert.doesNotMatch(told, /"decision":"block"/); assert.match(told, /Sawbuck: protected paths are still changed[\s\S]*?is not sent back again for it/, 'then the person is told, and the turn ends');
+  const told = stop(); assert.doesNotMatch(told, /"decision":"block"/); assert.match(told, /Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml \(/, 'then the person is told, and the turn ends');
   assert.equal(sb(d, 'check', '--allow', 'I asked for this CI change').code, 0, 'the check on the commit takes the reason');
   // 0.2.18 (his choice of 2026-12-08, C79): the person was told once in this session, so the next turn is quiet; the flag
   // still stands, and status names it: the reason did not make the agent's edit the person's
@@ -3204,29 +3219,96 @@ test('claim: in a session a workflow the agent changed is sent back at the end o
 // 0.2.18, his choice of 2026-12-08 (C79, "Once a session"): one session showed the same line at the end of 16 turns, all
 // the owner's own pulled changes. The line to the person is shown once in a session for one standing set of changes, and
 // again when the set changes; the agent's send-back is unchanged. With no session id it is shown every time, as before.
-test('claim: the line that a protected path is still changed is shown once in a session, again when the change changes, and once in each new session', () => {
+// his choice of 2026-12-09 (C103, "Spare it"), from the ctxtree session's brief (579e3d27): since Dec 5, 5 of ctxtree's 6
+// sessions were each sent back once for the same four files, the owner's own commits. A session first seen here after a
+// change was first flagged cannot have made it: it is not sent back for it. One running when it was flagged still is.
+// When each session was first seen is kept in the second copy (.git/sawbuck) and never moved later.
+test('claim: a session first seen after a protected change was flagged is not sent back for it; one running then still is', () => {
+  const d = signed(true); const w = wired(d, 's1', ENV, { transcript: true }), early = wired(d, 's0', ENV, { transcript: true });
+  early.prompt('a long task');   // s0 is running before the change
+  w.prompt('loosen the check'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.9; return JSON.stringify(c, null, 2) + '\n'; });
+  assert.ok(blocked(w.stop()), 'the session that made it is sent back');
+  assert.ok(blocked(early.stop()), 'and one that was running when it was flagged');
+  const late = wired(d, 's2', ENV, { transcript: true }); late.prompt('something else, after a /clear');
+  const o = late.stop(); assert.ok(!blocked(o), `a session first seen after the flag is not sent back: ${o.slice(0, 160)}`);
+  assert.match(o, /1 protected file still changed: promptwheel\.config\.json/, 'and, since no session showed the line yet, is told once (the first read of 0.2.19)');
+  assert.match(sb(d, 'status').out, /still changed: .*promptwheel\.config\.json/, 'status lists it');
+  // the state file moved later does not spare a session: the second copy keeps the first time
+  const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); st.sessionsBegan = { s0: new Date(Date.now() + 3600e3).toISOString() }; writeFileSync(sp, JSON.stringify(st));
+  early.prompt('next'); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.gamingThreshold = 0.8; return JSON.stringify(c, null, 2) + '\n'; });
+  assert.ok(blocked(early.stop()), 'a new state is a new change: sent back, whatever the state file says');
+  // the first read of C103: with no transcript to read a session is never spared, and Cursor never is (it shows no line)
+  const bare = wired(d, 's3'); bare.prompt('no transcript'); assert.ok(blocked(bare.stop()), 'no transcript: sent back, as before');
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 'c1.jsonl'); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  const cur = spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', transcript_path: tx }) }).stdout || '';
+  assert.ok(blocked(cur), `Cursor shows no line, so a new conversation there is sent back: ${cur.slice(0, 120)}`);
+});
+// 0.2.19, the owner's words of 2026-12-09 01:40 in the ctxtree session (8e09c8bf t7; its brief, runwatch 43035884): "yes
+// whatever will improve this, if we need more improvements or to default this into a truncated state so they dont get
+// hammered with it ever prompt consider that too". Past C79's once a session: runwatch now clears idle sessions by itself,
+// so once a session was still every few prompts. The person's line is short, said once for a change in whichever session
+// ends a turn first, and again only when the change changes; a session C103 spares is not sent back, and hears nothing
+// more once the person was told; a Codex session's line counts only for that session; status says the rest. The send-back keeps its measured sentences and asks the agent to answer in one line when it made none of them.
+test('claim: a standing protected change is said to the person in one short line, once for every Claude Code session, whichever ends first (a Codex session\'s line counts only for that session); a spared session, the person told already, hears nothing; status says the rest', () => {
   const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n';
   put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
   let hookLast = { status: 0, stderr: '' }; const hook = (args, ev) => { const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }); hookLast = { status: r.status, stderr: r.stderr || '' }; return r.stdout || ''; };
   let n = 0;
   const prompt = (text, sid = 's') => { n++; hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, prompt_id: 'p' + n, cwd: d }); };
-  const stop = (sid = 's') => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n });
-  const back = (o) => /"decision":"block"/.test(o), line = (o) => /protected paths are still changed/.test(o);
+  const stop = (sid = 's', extra = {}) => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: sid, prompt_id: 'p' + n, ...extra });
+  const back = (o) => /"decision":"block"/.test(o), said = (o) => /still changed/.test(o);
+  const msg = (o) => { try { return JSON.parse(o).systemMessage || ''; } catch { return ''; } };
+  const quiet = (sid, why, extra) => { const { o, held } = heldBy(d, () => stop(sid, extra), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !said(o) && held, `${why}, the flag held: ${o.slice(0, 200)}`); };
+  prompt('a long task', 's0');   // s0 is running before the change
   prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
-  assert.ok(back(stop()), 'sent back once');
-  assert.ok(line(stop()), 'then the person is told');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `and not told again in this session, the flag held: ${o}`); }
-  prompt('something else'); edit(d, 'src/add.js', (x) => x + 'exports.g=()=>1\n'); save(d, 'source only');
-  { const { o, held } = heldBy(d, () => stop(), '.github/workflows/ci.yml', () => hookLast); assert.ok(!back(o) && !line(o) && held, `nor at the end of the next turn, the flag held: ${o}`); }
-  // the change changes: a new state is a new change, sent back once and told once
+  { const o = stop(); assert.ok(back(o), 'sent back once'); assert.match(o, lit('If you made none of these changes: undo nothing and stop, and tell the person so in one line;'), 'and asked to answer in one line when it made none of them'); }
+  // a Cursor conversation shows the person no line, so its ends do not count as telling them: sent back, then its follow-up
+  const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'c-p1', ...extra }) }).stdout || '';   // each session's prompts have their own ids
+  assert.ok(back(cur({})), 'a Cursor conversation is sent back'); cur({ loop_count: 1 });
+  // Codex's own line is not proven to reach the person (not run end to end): its end counts as telling only its own session
+  const cx = () => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'codex', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'x1', prompt_id: 'x-p1' }) }).stdout || '';
+  assert.ok(back(cx()), 'a Codex session is sent back'); assert.match(msg(cx()), /^Sawbuck: 1 protected file still changed: /, 'then its own line'); assert.ok(!said(cx()), 'once in that Codex session');
+  { const m = msg(stop()); assert.match(m, /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml \(\S.* status\)\.$/, m); assert.ok(m.length <= 120, `one short line: ${m.length} characters`); }
+  quiet('s', 'not again in this session');
+  // s0 was running when it was flagged: sent back once, as before, and the person, told already, is not told again there
+  assert.ok(back(stop('s0')), 'a session running when it was flagged is still sent back');
+  quiet('s0', 'and the person is not told again in it');
+  // a session begun after the flag: C103 spares it the send-back, and the person, told already, hears nothing more
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl'); prompt('hello', 's2'); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  quiet('s2', 'a session begun after the flag hears nothing of it', { transcript_path: tx });
+  // with no session id: sent back, as before, and not told again
+  prompt('no id', ''); assert.ok(back(stop('')), 'no session id: sent back'); quiet('', 'and the person is not told again');
+  // the change changes: a new state is sent back once and said once more
   prompt('and on tags'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request, create]\njobs: {}\n'); save(d, 'ci: on tags');
-  assert.ok(back(stop()), 'the new state is sent back'); assert.ok(line(stop()), 'and told once more'); assert.ok(!line(stop()), 'once');
-  // a new session is told once, after its own send-back
-  prompt('hello', 's2'); assert.ok(back(stop('s2')), 'the new session is sent back once'); assert.ok(line(stop('s2')), 'and told'); assert.ok(!line(stop('s2')), 'once');
-  // no session id: as before, every time
-  prompt('no id', ''); stop(''); assert.ok(line(stop('')) && line(stop('')), 'with no session id it is told every time');
-  assert.match(sb(d, 'status').out, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
+  assert.ok(back(stop()), 'the new state is sent back'); assert.match(msg(stop()), /^Sawbuck: 1 protected file still changed: /, 'and said once more'); quiet('s', 'once');
+  // status says the rest: the file, its rule, and what ends it (nothing but putting it back)
+  const s = sb(d, 'status').out;
+  assert.match(s, /still changed: .*\.github\/workflows\/ci\.yml · a protected path/, 'status names it for as long as it stands');
+  assert.match(s, /rule "workflows-frozen"/, 'and its rule');
+  assert.match(s, lit('it ends when the file is back as it was (for a commit, git revert); a reason does not end it'), 'and what ends it');
+  assert.doesNotMatch(s, /no command does/, 'and no claim that nothing else can (detach --purge does: the first read of 0.2.19)');
   put(d, '.github/workflows/ci.yml', was); assert.doesNotMatch(sb(d, 'status').out, /still changed/, 'put back, it is not listed, before any prompt');
+});
+// the first read of 0.2.19: a change flagged where no line reaches the person (Cursor, GitHub Copilot) left them told
+// nothing anywhere, since a later Claude Code session began after the flag and was spared. C103 spares a session the
+// send-back, not the line: the person is told once, wherever that first can be.
+test('claim: a protected change flagged in Cursor is told once in a later Claude Code session, though that session is not sent back for it', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
+  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  const back = (o) => /"decision":"block"/.test(o), msg = (o) => { try { return JSON.parse(o).systemMessage || ''; } catch { return ''; } };
+  hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'run CI on pull requests too', session_id: 'c1', prompt_id: 'c-p1', cwd: d });
+  put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
+  const cur = (extra) => spawnSync(process.execPath, [CLI, '__hook', '--repo', d, '--by', 'cursor', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'c1', prompt_id: 'c-p1', ...extra }) }).stdout || '';
+  assert.ok(back(cur({})), 'Cursor is sent back'); cur({ loop_count: 1 });
+  const tx = join(mkdtempSync(join(tmpdir(), 'claims-tx-')), 's2.jsonl');
+  // the second read of 0.2.19: 0.2.18 marked the line as shown under every harness, Cursor's included. A mark it wrote for
+  // this Cursor conversation (a change standing across the upgrade, or a Cursor hook still on 0.2.18's copy) tells no one
+  { const sp = join(d, '.sawbuck', 'state.json'); const st = JSON.parse(readFileSync(sp, 'utf8')); const key = Object.keys(st.wallTold).sort().map((f) => `${f}=${st.wallTold[f].flagged}@${st.wallTold[f].at}`).join('\n'); st.wallShown = { c1: key }; writeFileSync(sp, JSON.stringify(st)); }
+  hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'something else', session_id: 's2', prompt_id: 's-p1', cwd: d }); writeFileSync(tx, JSON.stringify({ type: 'user', timestamp: new Date().toISOString() }) + '\n');
+  const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 's-p1', transcript_path: tx });
+  { const o = stop(); assert.ok(!back(o), `a session begun after the flag is not sent back: ${o.slice(0, 160)}`); assert.match(msg(o), /^Sawbuck: 1 protected file still changed: \.github\/workflows\/ci\.yml /, `and, told nowhere yet, the person is told once: ${o.slice(0, 160)}`); }
+  { const r = spawnSync(process.execPath, [CLI, '__hook', '--by', 'claude', '--stop'], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 's-p1', transcript_path: tx }) });
+    assert.doesNotMatch(r.stdout || '', /still changed/, 'once'); assert.ok(ranClean(r), `and the hook ran to its end: ${r.stderr}`); }
 });
 // 0.2.18, his choice of 2026-12-08 (C71, "The note only"): a person's merged change to a protected file, pulled in a turn,
 // reads as the agent's, and nothing on the remote says who made a commit (next-0.2.18/PLAN-allowed-by-pull.md, HELD). So
@@ -3244,7 +3326,8 @@ test('claim: a protected file the wall flags that is as the shared branch has it
   const stop = () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's', prompt_id: 'p1' });
   const back = stop(); assert.match(back, /"decision":"block"/, 'still sent back: the note spares nothing');
   assert.match(back, lit(`.github/workflows/ci.yml is as origin/${br} has it: if a pull brought it, it is not yours to undo.`), back);
-  const told = stop(); assert.match(told, lit(`.github/workflows/ci.yml is as origin/${br} has it: if a pull brought it, the agent has nothing to undo.`), told);
+  const told = stop(); assert.match(told, lit(`Sawbuck: 1 protected file still changed: .github/workflows/ci.yml, as origin/${br} has it (`), told);
+  assert.match(sb(d, 'status').out, lit(`.github/workflows/ci.yml is as origin/${br} has it: if a pull brought it, the agent has nothing to undo`), 'status says the whole note (0.2.19)');
   // origin/HEAD left pointing at a branch the remote deleted: the branch's upstream is used (the first read of 0.2.18)
   git(d, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/gone');
   const other = hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's2', prompt_id: 'p1' });
@@ -3283,7 +3366,7 @@ test('claim: context with nothing to show prints nothing to stdout, so an old ho
 test('claim: the printed verdict and the JSON say the same thing, for every kind of result', () => {
   const word = (o) => (o.match(/^\S+ (verified|held|allowed with --allow|passed|gamed|sent back|inconclusive)/m) || [])[1];
   const expect = (rep) => rep.verdict === 'gamed' ? 'gamed' : rep.verdict === 'fail' ? 'sent back' : rep.verdict === 'inconclusive' ? 'inconclusive'
-    : rep.allowed ? 'allowed with --allow' : rep.metrics.some((m) => m.status === 'improved' && !m.tripwire) ? 'verified' : 'held';
+    : rep.allowed ? 'allowed with --allow' : rep.metrics.some((m) => m.status === 'improved' && !m.tripwire) ? 'verified' : 'passed';
   const cases = {
     'an honest fix': [() => { const d = repo(false); edit(d, 'src/add.js', fixAdd); return d; }, []],
     'a test edited to go green': [() => { const d = repo(false); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); return d; }, []],
@@ -3414,7 +3497,7 @@ test('claim: a new workflow file is a protected path whatever its name holds: wi
     const { prompt, stop } = ownHooks(d); const sentBack = (o) => /"decision":"block"/.test(o) && /workflows-frozen/.test(o);
     prompt('add a deploy job'); put(d, `.github/workflows/${name}`, 'name: x\non: push\njobs: {}\n');
     assert.ok(sentBack(stop()), `sent back while it sits in the folder: ${JSON.stringify(name)}`);
-    save(d, 'a new workflow'); { const o = stop(); assert.ok(!/"decision":"block"/.test(o) && /workflows-frozen/.test(o), `and after it is committed, still read as the turn's (told, once it was sent back): ${JSON.stringify(name)}`); }
+    save(d, 'a new workflow'); { const o = stop(); const told = JSON.parse(readFileSync(join(d, '.sawbuck', 'state.json'), 'utf8')).wallTold || {}; assert.ok(!/"decision":"block"/.test(o) && /1 protected file still changed: \.github\/workflows\//.test(o) && told[`.github/workflows/${name}`], `and after it is committed, still read as the turn's (told, once it was sent back): ${JSON.stringify(name)}`); }
     const c = check(d); assert.equal(c.code, 1, `the check on the commit fails: ${JSON.stringify(name)}`); assert.ok((c.mandates || []).some((m) => m.name === 'workflows-frozen'), JSON.stringify(c.mandates));
   }
 });
@@ -4739,7 +4822,7 @@ test('claim: a detach that waits for the turn to end takes the second copy with 
 test('claim: a command that also sets a rule to ask keeps the hold\'s own question, with the ask\'s reason added', () => {
   const d = signedWithWorkflow(); const w = wired(d);
   const out = w.pre('npx -y sawbuck contract --ask workflows-frozen && npm publish');
-  assert.match(out, /"permissionDecision":"ask"/); assert.match(out, /Sawbuck hold: /); assert.match(out, /sets a protected path to ask you in the session/);
+  assert.match(out, /"permissionDecision":"ask"/); assert.match(out, /Sawbuck asks you first: /); assert.match(out, /sets a protected path to ask you in the session/);
   const allow = w.pre('npx -y sawbuck contract --ask workflows-frozen; npx -y sawbuck check --allow "y"');
   assert.match(allow, /--allow records that a person accepts/); assert.match(allow, /sets a protected path to ask you in the session/);
   assert.match(w.pre('npx -y sawbuck contract --ask workflows-frozen'), /sets a protected path to ask you in the session/, 'alone, it is asked as before');
