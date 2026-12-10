@@ -4934,6 +4934,7 @@ const ghWorld = (over = {}) => {
   if ('auth' in over) world.auth = over.auth;
   if (over.fail) world.fail = over.fail;
   if (over.refuse) world.refuse = over.refuse;
+  if (over.respond) world.respond = over.respond;
   for (const [k, v] of Object.entries(over.get || {})) world.get[k] = v;
   writeFileSync(join(t, 'world.json'), JSON.stringify(world));
   writeFileSync(join(t, 'bin', 'gh'), `#!/usr/bin/env node
@@ -4947,7 +4948,7 @@ const path = a.filter((x, i) => i > 0 && !x.startsWith('-') && a[i - 1] !== '--m
 if (method === 'GET' && w.fail && path in w.fail) { process.stderr.write(w.fail[path] + '\\n'); process.exit(1); }
 if (method !== 'GET' && w.refuse && w.refuse[method]) { process.stderr.write(w.refuse[method] + '\\n'); process.exit(1); }
 if (method === 'GET') { if (path in w.get) { process.stdout.write(JSON.stringify(w.get[path])); process.exit(0); } process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
-process.stdout.write('{}');
+process.stdout.write(JSON.stringify((w.respond && w.respond[method]) || (method === 'PATCH' ? { allow_auto_merge: true, delete_branch_on_merge: true } : {})));
 `, { mode: 0o755 });
   const calls = () => { try { return readFileSync(join(t, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
   const writes = () => calls().filter((c) => c.args[0] === 'api' && c.args.includes('--method')).map((c) => ({ method: c.args[c.args.indexOf('--method') + 1], path: c.args.find((x, i) => i > 0 && !x.startsWith('-') && c.args[i - 1] !== '--method' && c.args[i - 1] !== '--input'), body: c.body ? JSON.parse(c.body) : null }));
@@ -5149,4 +5150,14 @@ test('claim: a draft is offered only where the person sees it, for the tree it w
   sb(d, 'check', '--base', 'HEAD~1', '--head', 'HEAD~1', '--allow', 'not this one');
   assert.ok(existsSync(draftFile), 'a reason for another span does not spend this commit\'s draft');
   assert.equal(sb(d, 'check', '--draft=the spec changed again').code, 0, '--draft= is --draft');
+});
+// the live run of 2026-12-10 (the owner's C127, a throwaway repository): GitHub answered the settings change without an
+// error and did not apply it, and the step said "auto-merge is on". It says what GitHub holds, never what it asked for.
+test('claim: init --merge says auto-merge is on only when GitHub holds it on', () => {
+  const d = onGitHub(); withPrCheck(d);
+  const gh = ghWorld2({ respond: { PATCH: { allow_auto_merge: false, delete_branch_on_merge: false } } });
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout, /auto-merge is on/, `not claimed: ${r.stdout}`);
+  assert.match(r.stdout, /auto-merge could not be turned on/, 'and it says so');
+  assert.equal(gh.writes().filter((x) => x.method === 'PATCH').length, 2, 'after one more try');
 });
