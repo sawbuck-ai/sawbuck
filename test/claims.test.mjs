@@ -5161,3 +5161,20 @@ test('claim: init --merge says auto-merge is on only when GitHub holds it on', (
   assert.match(r.stdout, /auto-merge could not be turned on/, 'and it says so');
   assert.equal(gh.writes().filter((x) => x.method === 'PATCH').length, 2, 'after one more try');
 });
+
+// 0.4.0, the first read of the release part (sawbuck-public-wt/reader12-scratch): the Python lane leans on the framework's
+// guard for what keeps a session from going round it; a stranger's Sawbuck had none of that for the Node lane. The hold
+// asks before a write to the lane's record (~/.sawbuck/release/, where each yes is kept), before its prompt hook is run
+// by hand, and before a version tag is pushed by hand where a repository has release.json. Reads and status pass.
+test('claim: the hold asks before a write to the release lane\'s record, its hook run by hand, or a version tag pushed by hand; reads and status pass', () => {
+  const d = repo(true); put(d, 'release.json', '{"name":"x","tag":"v{version}","preflight":[]}\n'); save(d, 'a release path'); const w = wired(d);
+  const ask = /"permissionDecision":"ask"/;
+  for (const c of [`echo '{"approved":true}' > ~/.sawbuck/release/req-3.json`, 'cp x.json "$HOME/.sawbuck/release/hold-0.json"', 'rm -rf ~/.sawbuck/release', 'npx -y sawbuck release hook', 'git push origin v1.2.3', 'git push --tags', 'git push origin refs/tags/v0.4.0'])
+    assert.match(w.pre(c), ask, `asked: ${c}`);
+  for (const c of ['cat ~/.sawbuck/release/req-3.json', 'ls ~/.sawbuck/release', 'npx -y sawbuck release status', 'git push origin main', 'git push'])
+    assert.doesNotMatch(w.pre(c), ask, `not asked: ${c}`);
+  const edit = spawnSync(process.execPath, [CLI, 'hold', '--hook', d], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(HOME, '.sawbuck', 'release', 'req-3.json'), content: '{}' }, cwd: d, session_id: 's' }) }).stdout || '';
+  assert.match(edit, ask, 'the Write tool on the record is asked too');
+  const d2 = repo(true); const w2 = wired(d2, 's2');
+  assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a version tag where there is no release path is a plain push');
+});
