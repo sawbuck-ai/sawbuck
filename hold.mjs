@@ -59,11 +59,76 @@ export function namesReleaseStore(command, home = process.env.HOME || homedir())
   while ((m = re.exec(c))) { const before = c.slice(0, m.index); if (heads.some((h) => before.endsWith(h))) return true; }
   return false;
 }
-export const RELEASE_HOOK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+release\s+hook\b/;
-// a version tag pushed by hand: the lane pushes those, after the owner's yes
-const VERSION_TAG_PUSH = /\bgit\b[^\n;&|]*\spush\b[^\n;&|]*(?:\s--tags\b|\s--follow-tags\b|\srefs\/tags\/|\sv\d+\.\d+\.\d+)/;
+// Where a command begins: the start, after ; & | ( or a new line, inside $( or a backquote, or at the start of a `sh -c`
+// string; words that set a variable before the command are skipped. A name in a message, a grep or an echo is not a
+// command (the second read of 0.4.0: the hook's name in a grep, and an echo of a push, were asked).
+const AT_COMMAND = String.raw`(?:^|[\n;&|(]|\$\(|` + '`' + String.raw`|\b(?:ba|z|da)?sh\s+-c\s+["'])\s*(?:[A-Za-z_]\w*=\S*\s+)*`;
+export const RELEASE_HOOK = new RegExp(AT_COMMAND + String.raw`(?:(?:npx|pnpx|bunx)\s+(?:-\S+\s+)*|(?:pnpm|yarn)\s+(?:dlx\s+)?|node\s+(?:-\S+\s+)*)?["']?(?:[^\s"'` + '`' + String.raw`;&|()]*\/)?sawbuck(?:\.mjs)?(?:@[\w.-]+)?["']?\s+release\s+hook\b`);
+// a version tag pushed by hand: the lane pushes those, after the owner's yes. git's own push (its options before `push`
+// read, -C among them), not a `push` later in the line (git stash push). A word of the push is a tag where it is
+// --tags or --follow-tags, names refs/tags/, or has a side (of src:dst, a leading + dropped) that starts as the tag does:
+// v1.2 (as the framework's guard reads it), or the tag pattern release.json names.
+const GIT_PUSH = new RegExp(AT_COMMAND + String.raw`git((?:\s+(?:-C\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|-c\s+[^\s;&|]+|--[\w-]+(?:=[^\s;&|]+)?|-[pP]))*)\s+push\b([^\n;&|)` + '`' + String.raw`]*)`, 'g');
+const unquote = (x) => x.replace(/^(["'])(.*)\1$/, '$2');
+function tagStarts(releaseJson) {
+  const res = [/^v\d+\.\d+/];
+  try {
+    const t = JSON.parse(readFileSync(releaseJson, 'utf8')).tag;
+    if (typeof t === 'string' && t.includes('{version}') && !t.startsWith('v{version}')) {
+      const esc = t.split('{version}')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{name\\\}/g, '[^\\s:]+');
+      res.push(new RegExp(`^${esc}\\d+\\.\\d+`));
+    }
+  } catch {}
+  return res;
+}
+function pushesTag(args, starts) {
+  return args.trim().split(/\s+/).map((x) => unquote(x.replace(/^["']+(?=["'])/, '')).replace(/^["']|["']$/g, '')).some((x) =>
+    /^--(?:tags|follow-tags)$/.test(x) || x.includes('refs/tags/') || x.replace(/^\+/, '').split(':').some((side) => starts.some((r) => r.test(side))));
+}
+// The repository the push goes to: the last `cd` before it in the command, then each -C, from the folder the command runs
+// in (the second read of 0.4.0: release.json was read in the session's repository, so `git -C ../tool push` went by).
+function pushFolder(cmd, at, globals, base, home) {
+  const expand = (x) => { x = unquote(x); if (x === '~' || x.startsWith('~/')) x = home + x.slice(1); return x.replace(/^\$\{?HOME\}?(?=\/|$)/, home); };
+  let dir = base;
+  const cds = [...cmd.slice(0, at).matchAll(/(?:^|[\n;&|(])\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g)];
+  if (cds.length) dir = resolve(dir, expand(cds[cds.length - 1][1]));
+  for (const m of globals.matchAll(/-C\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) dir = resolve(dir, expand(m[1]));
+  return /[$`]/.test(dir) ? null : dir;
+}
+function releaseJsonOf(dir) {
+  for (let d = dir; ; d = dirname(d)) {
+    if (existsSync(join(d, '.git'))) return existsSync(join(d, 'release.json')) ? join(d, 'release.json') : null;
+    if (dirname(d) === d) return null;
+  }
+}
+export function versionTagPush(command, base, repo, home = process.env.HOME || homedir()) {
+  const cmd = String(command || ''); GIT_PUSH.lastIndex = 0;
+  for (const m of cmd.matchAll(GIT_PUSH)) {
+    const dir = pushFolder(cmd, m.index, m[1] || '', base, home) ?? repo; if (!dir) continue;
+    const rj = releaseJsonOf(dir); if (rj && pushesTag(m[2] || '', tagStarts(rj))) return true;
+  }
+  return false;
+}
 const RELEASE_WHY = 'Sawbuck asks you first: this may change the release lane\'s record (~/.sawbuck/release/, where your yes for each release is kept) or go round it. Approve only if you asked for it, not the agent.';
 const askRelease = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RELEASE_WHY } });
+// A read of the release record (the second read of 0.4.0: find, less, a copy out of it and a read sent to another file
+// were asked). Each part that names the record is a plain read, a redirect to somewhere else dropped; find with no
+// action that writes or runs; less or more without a log file; cp whose last word (where it writes) is not the record.
+export function releaseStoreReadsOnly(command, home = process.env.HOME || homedir()) {
+  if (EARLIER_WORD.test(String(command || ''))) return false;
+  const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~').replace(/\|&/g, '|').replace(/\d*>&\d+/g, ' ');
+  const parts = c.split(/\n|;|&&|\|\||\||&/).filter((x) => namesReleaseStore(x, home));
+  return parts.length > 0 && parts.every((x) => {
+    const y = x.replace(TO_NULL, '').replace(/\s\d*>>?\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)/g, (r, t) => (namesReleaseStore(unquote(t), home) ? r : ' ')).trim();
+    if (HOLDS_READ.test(y)) return true;
+    if (/[`$<>()]/.test(y)) return false;
+    const w = y.split(/\s+/);
+    if (w[0] === 'find') return !w.some((a) => /^-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/.test(a));
+    if (w[0] === 'less' || w[0] === 'more') return !w.some((a) => /^-[A-Za-z]*[oO]/.test(a) || a.startsWith('--log-file'));
+    if (w[0] === 'cp') return w.length >= 3 && !w.some((a) => /^-[A-Za-z]*t/.test(a) || a.startsWith('--target-directory')) && !namesReleaseStore(unquote(w[w.length - 1]), home);
+    return false;
+  });
+}
 export function holdsReadsOnly(command) {
   const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
@@ -255,8 +320,8 @@ function holdDecisionOwn(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
-  if ((namesReleaseStore(cmd) && !holdsReadsOnly(cmd)) || RELEASE_HOOK.test(cmd)) return askRelease();
-  if (repo && VERSION_TAG_PUSH.test(cmd) && existsSync(join(repo, 'release.json'))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: this pushes a version tag by hand, and here the release lane pushes them, after your yes (sawbuck release). Approve only if you asked for it.' } };
+  if ((namesReleaseStore(cmd) && !releaseStoreReadsOnly(cmd)) || RELEASE_HOOK.test(cmd)) return askRelease();
+  if (versionTagPush(cmd, h.cwd || repo || process.cwd(), repo)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: this pushes a version tag by hand, and here the release lane pushes them, after your yes (sawbuck release). Approve only if you asked for it.' } };
   if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   const initAt = cmd.replace(/\\\n/g, ' '), afterInit = initAt.slice(Math.max(0, initAt.search(/\binit\b/)));   // npx -y is npx's yes, not init's
   if (INIT_MERGE.test(initAt) && !(/\s--dry-run\b/.test(afterInit) && !/\s(--yes|-y)\b/.test(afterInit))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: init --merge changes this repository\'s settings and branch protection on GitHub. Approve only if you asked for it.' } };

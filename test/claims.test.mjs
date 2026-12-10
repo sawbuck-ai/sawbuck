@@ -5235,7 +5235,7 @@ test('claim: a receipt that reached no session is said with runwatch\'s words an
   assert.match(said.join('\n'), /the receipt reached no session: 3 open sessions go by tool, so it fits none of them \(\/r\/receipt\.md\): pass it on/);
   writeFileSync(join(t, 'bin', 'runwatch'), "#!/bin/sh\ntrap '' TERM\nsleep 30\n", { mode: 0o755 });
   const t0 = Date.now(); said.length = 0;
-  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out, { timeoutMs: 1500 }), false);
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out, { timeoutMs: 1000 }), false);
   assert.ok(Date.now() - t0 < 10000, `cut at its time, not when runwatch chose to exit (${Date.now() - t0} ms)`);
   assert.match(said.join('\n'), /the receipt reached no session: runwatch did not answer in 1 s \(\/r\/receipt\.md\): pass it on/);
   said.length = 0;
