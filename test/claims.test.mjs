@@ -5191,3 +5191,9 @@ test('claim: a release receipt is handed to the repository\'s session through ru
   assert.equal(readFileSync(join(t, 'calls.txt'), 'utf8').trim(), 'handoff sawbuck-public /r/receipt.md');
   assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }), false, 'no runwatch: not handed, no error');
 });
+test('claim: sawbuck release --help and sawbuck pause --help say what they do, and the full help lists both (the first read of 0.4.0)', () => {
+  const d = repo(true);
+  const r = sb(d, 'release', '--help'); assert.equal(r.code, 0, r.out); assert.match(r.out, /sawbuck release/); assert.match(r.out, /your yes/);
+  const p = sb(d, 'pause', '--help'); assert.equal(p.code, 0, p.out); assert.match(p.out, /sawbuck pause until/);
+  const all = sb(d, 'help', '--all'); assert.match(all.out, /sawbuck release/); assert.match(all.out, /sawbuck pause until/);
+});
