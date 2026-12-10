@@ -117,6 +117,13 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **A push where git keeps no log.** When a turn ends, Sawbuck tells a commit the agent pushed from one that came from the remote by git's own log of each remote branch. In a clone that keeps no log of remote branches (`core.logAllRefUpdates` set to `false`), a commit the agent made and pushed in the same turn is not checked when the turn ends. `sawbuck check` and the check on a pull request still read it.
 - **Which copy answers.** A line with a version in it runs that version: the plugin's lines, a hook's own path, `npx -y sawbuck@0.2.7 check`. A line without one runs whatever copy your machine holds. If you installed with `npm i -g sawbuck`, that copy answers a bare `sawbuck`, `npx sawbuck` and the rule's own `npx -y sawbuck check`, and it does not update itself; on npm 8, `npx sawbuck` with no global copy keeps the copy of its first run. `sawbuck --version` shows what you have, and `npm i -g sawbuck@latest` moves it to the newest (with `sudo` if that is how you installed it). Run on npm 8 through 11. Since 0.1.73: when an older copy is first on your PATH, `attach`, `status` and `doctor` say so, the agent is given the exact line for the rule's check, and you are told once at the end of a turn; a git hook runs the copy that wired it (before 0.1.73 it asked PATH first, so in a repo wired earlier run `attach --git` again); and the lines Sawbuck gives you to type name their version. Not covered: a copy older than 0.1.73 says nothing about itself, a global copy whose folder is not on your PATH is not seen, and nothing here asks npm whether a newer version is out.
 
+## Pull requests that merge on their own
+
+- **GitHub Free and private repositories.** GitHub Free has no branch protection for private repositories, so `sawbuck init --merge` works on a public repository or a paid plan, and changes nothing elsewhere.
+- **The required checks are the ones the last commit ran.** A CI job renamed later blocks merges until `sawbuck init --merge` runs again. A job that did not run on that commit is not required.
+- **The known-safe edits are read by indentation, not as YAML.** What the reader cannot place (an anchor, a flow mapping over several lines, a plain value over several lines) goes to you, and so does any edit outside its list.
+- **Rulesets are not read.** The step sets the branch's classic protection. Rulesets the repository has keep applying beside it.
+
 ## Not run
 
 - **A real session on a Mac.** The tests ran on GitHub's Mac runner for the first time on 2026-11-16 and 15 failed, all on a folder reached through a symlink. 0.1.74 fixes what that found ([CHANGELOG.md](CHANGELOG.md)). No session has been run on a Mac.

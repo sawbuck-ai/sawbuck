@@ -2,6 +2,19 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.3.0 (unreleased): pull requests that merge on their own
+
+- **`sawbuck init --merge`** lets pull requests merge on their own once CI and Sawbuck pass. Through gh, with `--yes`:
+  - it turns on auto-merge;
+  - the default branch needs a pull request, a code owner's review, the checks its last commit ran, and Sawbuck's;
+  - CODEOWNERS names you for what judges;
+  - the contract's workflow rule lets its known-safe edits through.
+  It never makes a branch's protection weaker, and where it cannot do the whole step it changes nothing. `--dry-run`
+  lists it first.
+- **Known-safe edits of a workflow** (engine 0.8.26): a timeout, a name, a runner, the same allowlisted action pinned by
+  a full commit, and edits that only make CI stricter pass on their own where the contract's rule says `knownSafe`.
+  Anything else to what judges still needs you, and the report says why.
+
 ## 0.2.19 (2026-12-09): said once, and short
 
 - **A protected file that stays changed is said once, in one short line:** `Sawbuck: 1 protected file still changed:
