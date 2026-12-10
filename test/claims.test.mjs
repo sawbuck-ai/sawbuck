@@ -5201,7 +5201,7 @@ test('claim: sawbuck release --help and sawbuck pause --help say what they do, a
 // The second read of 0.4.0: forms of a tag push the hold missed, the release.json of the repository the push goes to
 // (git -C, cd), and ordinary commands it began to ask about (a `push` that is not git's, the hook's name in a grep, a
 // copy out of the record).
-test('claim: the hold asks before every form of a version tag pushed by hand, in the repository the push goes to, and not before a command that only mentions a push, the hook or the record (the second read of 0.4.0)', () => {
+test('claim: the hold asks before every form of a version tag pushed by hand, in the repository the push goes to, and not before a command that only mentions a push, the hook or the record (the second read of 0.4.0)', { todo: 'held out of 0.4.0: its fix (5397464) leaked in the regression read (a pipe into a writer passed, a slow pattern on a long command, runner words before git or the hook dropped) and was reverted; no third patch. LIMITS, the release part' }, () => {
   const ask = /"permissionDecision":"ask"/;
   const nested = (d, name, withRelease) => {
     const s = join(d, name); mkdirSync(s); execFileSync('git', ['init', '-q'], { cwd: s });
@@ -5226,7 +5226,7 @@ test('claim: the hold asks before every form of a version tag pushed by hand, in
 
 // The second read of 0.4.0: a receipt that reached no session was not said (the Python lane says it), and a runwatch that
 // does not stop when it is told to kept the release waiting until it chose to exit.
-test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', async () => {
+test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running' }, async () => {
   const { handAndSay } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
   const t = mkdtempSync(join(tmpdir(), 'claims-rw2-')); mkdirSync(join(t, 'bin'));
   const said = []; const out = (l) => said.push(l);

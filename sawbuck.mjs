@@ -937,8 +937,8 @@ switch (cmd) {
     // and `sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."`; the prompt hook's event comes on stdin
     const { release, pauseCommand } = await import('./release/lane.mjs');
     let stdin = ''; if (cmd === 'release' && rest[0] === 'hook') { try { stdin = readStdin(); } catch {} }
-    const { handAndSay } = await import('./release-hand.mjs');   // a receipt to the repository's session where runwatch is installed
-    process.exitCode = await (cmd === 'release' ? release : pauseCommand)(rest, { cli: (a) => cli(a, process.env), stdin, hand: (session, receipt) => handAndSay(session, receipt) });
+    const { handReceipt } = await import('./release-hand.mjs');   // a receipt to the repository's session where runwatch is installed
+    process.exitCode = await (cmd === 'release' ? release : pauseCommand)(rest, { cli: (a) => cli(a, process.env), stdin, hand: (session, receipt) => handReceipt(session, receipt) });
     break;
   }
   case 'hold': {
