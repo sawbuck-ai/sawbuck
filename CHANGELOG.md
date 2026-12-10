@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## 0.3.0 (unreleased): pull requests that merge on their own
+## 0.3.0 (2026-12-10): pull requests that merge on their own
 
 - **`sawbuck init --merge`** lets pull requests merge on their own once CI and Sawbuck pass. Through gh, with `--yes`:
   - it turns on auto-merge, and a merged branch is deleted;
