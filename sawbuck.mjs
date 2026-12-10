@@ -924,6 +924,14 @@ switch (cmd) {
     }
     out('{}'); break;
   }
+  case 'release': case 'pause': {
+    // the release part of the one install (release/lane.mjs, the framework's release lane ported): `sawbuck release ...`
+    // and `sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."`; the prompt hook's event comes on stdin
+    const { release, pauseCommand } = await import('./release/lane.mjs');
+    let stdin = ''; if (cmd === 'release' && rest[0] === 'hook') { try { stdin = readStdin(); } catch {} }
+    process.exitCode = await (cmd === 'release' ? release : pauseCommand)(rest, { cli: (a) => cli(a, process.env), stdin });
+    break;
+  }
   case 'hold': {
     // the PreToolUse hook attach wires on Bash: an outward command (publish, release, merge, public comment, force push)
     // becomes a question to the person; everything else passes. Reads the hook's JSON on stdin only under --hook.

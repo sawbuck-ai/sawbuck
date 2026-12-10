@@ -1,0 +1,266 @@
+// approve.mjs and tag.mjs: the owner's yes and the tag (SPEC-v2.md, properties 1 and 2), the safety core, against
+// repositories with bare remotes and transcripts of their own (release-lane-test.py's cases), in node:test.
+//   node --test test/release/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { kit } from './testkit.mjs';
+import { request } from '../../release/request.mjs';
+import { askOf, approve, approveAnswered, hook } from '../../release/approve.mjs';
+import { tag, check } from '../../release/tag.mjs';
+
+const K = kit('tag');
+const none = K.settings(false);
+const opts = (x = {}) => ({ env: K.ENV, settings: none, sawbuck: () => '{"verdict":"pass"}', install: 'true', logs: join(K.T, 'logs'), ...x });
+/** A repository and a request for it that passed its checks. */
+function asked(manifest, files) {
+  const R = K.repo(manifest, files); const s = K.store(); const r = request(R.d, { store: s, ...opts() });
+  assert.equal(r.ok, true, JSON.stringify(r.steps));
+  return { R, s, r, code: `${r.id} ${r.commit.slice(0, 4)}` };
+}
+const event = (t, prompt) => JSON.stringify({ prompt, session_id: t.session, transcript_path: t.path, hook_event_name: 'UserPromptSubmit' });
+const hooked = (s, t, prompt) => hook(s, event(t, prompt), opts({ waitMs: 0 }));
+
+// Reason: there is nothing to approve in a request whose checks did not pass.
+test("one of the repository's own checks fails: it cannot be approved", () => {
+  const R = K.repo(); const s = K.store(); rmSync(join(R.d, 'passes')); R.commit('fails').push();
+  const r = request(R.d, { store: s, ...opts() });
+  assert.throws(() => approve(s, r.id, 'go', opts()), /nothing to approve/);
+  assert.equal(s.get('req', r.id).approved, undefined);
+});
+
+// Reason: a yes is kept in the owner's own words, and a yes with no words is not one.
+test("a yes with no words is not a yes; the owner's yes is kept in their words", () => {
+  const { s, r } = asked();
+  assert.throws(() => approve(s, r.id, '  ', opts()), /own words/);
+  assert.equal(s.get('req', r.id).approved, undefined);
+  approve(s, r.id, 'yes ship 1.2.3', opts());
+  assert.equal(s.get('req', r.id).approved.said, 'yes ship 1.2.3');
+});
+
+// Reason: a release goes to strangers and cannot be taken back: a session never writes the owner's yes; it is told the
+// line the owner types (in the session when the hook is wired, else in a terminal), and nothing is recorded.
+test("a session does not write the owner's yes: refused, with the line the owner types; nothing recorded", () => {
+  const { s, r, code } = asked();
+  assert.throws(() => approve(s, r.id, 'yes', opts({ env: K.inSession })), (e) => /does not write the owner's yes/.test(e.message) && /in a terminal of your own: `sawbuck release approve/.test(e.message) && !e.message.includes('approve ' + code + ':'));
+  assert.throws(() => approve(s, r.id, 'yes', opts({ env: K.inSession, settings: K.settings(true) })), new RegExp(`\`approve ${code}: <your words>\``));
+  assert.equal(s.get('req', r.id).approved, undefined);
+});
+
+// Reason: no tag is made without the owner's yes, here or on the remote.
+test("no yes from the owner: nothing is tagged, here or on the remote", () => {
+  const { R, s, r } = asked();
+  assert.throws(() => tag(s, r.id, opts()), /no yes from the owner/);
+  assert.equal(R.remoteTags(), ''); assert.equal(R.g('tag'), '');
+});
+
+// Reason: a yes is for one commit: once the repository has moved on, it tags nothing.
+test('the repository moved on after the yes: the yes was for another commit, nothing is tagged', () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'yes', opts());
+  R.commit('after the yes', { late: 'x' }).push();
+  assert.throws(() => tag(s, r.id, opts()), /the yes was for/);
+  assert.equal(R.remoteTags(), '');
+});
+
+// Reason: the tag is made on the approved commit and pushed, and nothing else is pushed; its message names the request
+// and not the owner's words, since a tag goes to a public place; a version is tagged once.
+test('approved at its commit: the tag is made on it and pushed, nothing else; its message names the request; never twice', () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'yes, this one', opts()); const heads = R.heads();
+  tag(s, r.id, opts());
+  assert.equal(R.g('rev-parse', 'v1.2.3^{commit}'), r.commit);
+  assert.match(R.remoteTags(), /refs\/tags\/v1\.2\.3/); assert.equal(R.heads(), heads);
+  const msg = R.g('tag', '-l', '-n9', 'v1.2.3');
+  assert.match(msg, new RegExp(`release request ${r.id}`)); assert.ok(!msg.includes('yes, this one'));
+  assert.ok(s.get('req', r.id).tagged > 0);
+  assert.throws(() => tag(s, r.id, opts()), /tagged already/);
+});
+
+// Reason: a yes does not keep for ever: a day and more old, it tags nothing.
+test('a yes a day and more old tags nothing', () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'ship', opts());
+  const x = s.get('req', r.id); x.approved.at -= 30 * 3600; s.put('req', r.id, x);
+  assert.throws(() => tag(s, r.id, opts()), /hours old/);
+  assert.equal(R.remoteTags(), '');
+});
+
+// Reason: under a pause a request and a yes go on, and nothing is tagged until it ends.
+test('under a pause a request and a yes go on, and nothing is tagged; once it ends, the tag goes', () => {
+  const { R, s, r } = asked(); const now = Date.now() / 1000;
+  s.put('hold', 0, { until: now + 7200, said: 'not before 3pm', at: now });
+  approve(s, r.id, 'go', opts());
+  assert.throws(() => tag(s, r.id, opts()), /releases are paused until .*not before 3pm/);
+  assert.equal(R.remoteTags(), '');
+  s.put('hold', 0, {}); tag(s, r.id, opts());
+  assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason: the tag is for the tree the checks ran on: a change since then is refused.
+test('a tree with changes since the checks before release: nothing is tagged', () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'go', opts()); K.write(R.d, { scratch: 'x' });
+  assert.throws(() => tag(s, r.id, opts()), /the tree has changes/);
+  assert.equal(R.remoteTags(), '');
+});
+
+// Reason: a tag the remote refuses is taken back here, so the next try is not refused as "here already".
+test('a push the remote refuses: the tag is taken back here, and said', () => {
+  const { R, s, r } = asked(); approve(s, r.id, 'go', opts());
+  writeFileSync(join(R.bare, 'hooks', 'pre-receive'), '#!/bin/sh\necho no tags today >&2\nexit 1\n', { mode: 0o755 });
+  assert.throws(() => tag(s, r.id, opts()), /not pushed, and is taken back here/);
+  assert.equal(R.g('tag'), ''); assert.equal(s.get('req', r.id).tagged, undefined);
+});
+
+// Reason: one release is not tagged twice: a request a newer tagged version overtook is not tagged.
+test('a request a newer version overtook is not tagged', () => {
+  const { s, r } = asked(); approve(s, r.id, 'go', opts());
+  const id = s.reserve('req'); s.put('req', id, { ...r, id, version: '1.3.0', tag: 'v1.3.0', tagged: Date.now() / 1000 });
+  assert.throws(() => tag(s, r.id, opts()), /replaced by 1\.3\.0/);
+});
+
+// Reason: only a message whose first line is the yes is one; anything else (a line quoted inside a message) changes
+// nothing and prints nothing.
+test('at the hook: a message whose first line is not the yes changes nothing and prints nothing', async () => {
+  const { s, r, code } = asked(); const t = K.transcript();
+  for (const p of [`please look\napprove ${code}: go`, 'approve: go', 'hello']) { t.user(p); assert.equal(await hooked(s, t, p), null); }
+  assert.equal(s.get('req', r.id).approved, undefined);
+});
+
+// Reason: a yes names one commit; a line with another commit's characters is not recorded, and the owner is told why.
+test('at the hook: a yes that names another commit is not recorded, and the owner is told why', async () => {
+  const { s, r } = asked(); const t = K.transcript(); const line = `approve ${r.id} ffff: go`;
+  t.user(line); const out = await hooked(s, t, line);
+  assert.match(out.systemMessage, new RegExp(`not recorded: release request ${r.id} is at ${r.commit.slice(0, 4)}, the line named ffff`));
+  assert.equal(s.get('req', r.id).approved, undefined);
+});
+
+// Reason: no peer can make a record: the very line from another session, or in a task's notice, is not recorded.
+test("at the hook: the line from another session, or in a task's notice, is not recorded", async () => {
+  const { s, r, code } = asked(); const line = `approve ${code}: go`;
+  for (const origin of ['peer', 'task-notification']) {
+    const t = K.transcript(); t.user(line, { origin });
+    assert.match((await hooked(s, t, line)).systemMessage, /^sawbuck release: not recorded: it came as/);
+  }
+  assert.equal(s.get('req', r.id).approved, undefined);
+});
+
+// Reason: the owner's typed yes is recorded with their words and the row it came in; the owner and the agent are each
+// told, the agent never to write one; with that row the session tags, no second terminal.
+test("the owner's typed yes is recorded with their words and its row; both are told; the session then tags", async () => {
+  const { R, s, r, code } = asked(); const t = K.transcript(); const line = `approve ${code}: ship it`;
+  const u = t.user(line); const out = await hooked(s, t, line);
+  assert.match(out.systemMessage, /approved: .* in your words: "ship it"/);
+  assert.match(out.hookSpecificOutput.additionalContext, /Never write a yes yourself/);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  const a = s.get('req', r.id).approved;
+  assert.deepEqual([a.said, a.how, a.row, a.line, a.transcript], ['ship it', 'typed', u, line, t.path]);
+  tag(s, r.id, opts({ env: K.inSession }));
+  assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason: a record that names a row the hook did not see is not the owner's: refused at the tag, even with a matching
+// line of origin human added later.
+test('a record that names a row the hook did not see is refused at the tag, even with a matching human line later', async () => {
+  const { R, s, r, code } = asked(); const t = K.transcript(); const line = `approve ${code}: go`;
+  t.user(line); await hooked(s, t, line);
+  const x = s.get('req', r.id); x.approved.row = 'u-made-up'; s.put('req', r.id, x);
+  t.user(line);
+  assert.throws(() => tag(s, r.id, opts({ env: K.inSession })), /not in the session's transcript as a message the owner typed/);
+  assert.equal(R.remoteTags(), '');
+});
+
+// Reason: Claude Code may write a prompt's row after its hooks: a yes is taken on its first sending as pending, and is
+// not tagged until a row of origin human with that line lands (another session's or a task's do not count).
+test('a yes whose row is not on disk yet is pending: not tagged on rows of a peer or a task, tagged once the owner row lands', async () => {
+  const { R, s, r, code } = asked(); const t = K.transcript(); const line = `approve ${code}: go`;
+  t.user('an earlier message');
+  const out = await hooked(s, t, line);
+  assert.match(out.systemMessage, /approved/);
+  assert.deepEqual([s.get('req', r.id).approved.how, s.get('req', r.id).approved.row], ['pending', undefined]);
+  assert.throws(() => tag(s, r.id, opts({ env: K.inSession })), /not in the session's transcript/);
+  t.user(line, { origin: 'peer' }); t.user(line, { origin: 'task-notification' });
+  assert.throws(() => tag(s, r.id, opts({ env: K.inSession })), /not in the session's transcript/);
+  t.user(line); tag(s, r.id, opts({ env: K.inSession }));
+  assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason: a word typed while a turn ran is put in the queue; it is recorded as queued and not acted on before it is
+// taken in as the owner's.
+test('a yes typed while a turn ran is recorded as queued, and not acted on before it is taken in as the owner\'s', async () => {
+  const { R, s, r, code } = asked(); const t = K.transcript(); const line = `approve ${code}: go`;
+  t.enqueue(line); await hooked(s, t, line);
+  assert.equal(s.get('req', r.id).approved.how, 'queued');
+  assert.throws(() => tag(s, r.id, opts({ env: K.inSession })), /not in the session's transcript/);
+  t.queued(line, 'peer');
+  assert.throws(() => tag(s, r.id, opts({ env: K.inSession })), /not in the session's transcript/);
+  t.queued(line); tag(s, r.id, opts({ env: K.inSession }));
+  assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason: 'hold off' typed by the owner ends the pause; it acts at once, so it is not taken before its row is on disk.
+test("'hold off' typed in the session ends the pause; before its row is on disk it is not taken, and the pause stays", async () => {
+  const s = K.store(); const now = Date.now() / 1000; s.put('hold', 0, { until: now + 7200, said: 'until 3pm', at: now });
+  const t = K.transcript(); t.user('an earlier message');
+  assert.match((await hooked(s, t, 'hold off')).systemMessage, /send it again/);
+  assert.ok(s.get('hold', 0));
+  t.user('hold off'); assert.match((await hooked(s, t, 'hold off')).systemMessage, /no longer paused/);
+  assert.equal(s.get('hold', 0), null);
+});
+
+// Reason: the session puts the owner a choice whose words the lane writes: the question names the request and its
+// commit, and the yes names its code.
+test('ask: the question and its two answers, the yes naming the request and its commit', () => {
+  const { r, code } = asked(); const a = askOf(r);
+  assert.equal(a.label, `Approve ${code}`);
+  assert.equal(a.question, `Release ${r.name} 1.2.3? Release request ${r.id} at commit ${r.commit.slice(0, 10)}: Sawbuck tags v1.2.3, which starts its publish.`);
+  assert.deepEqual(a.dialog.options.map((o) => o.label), [`Approve ${code}`, 'Not now']);
+  assert.equal(a.dialog.question, a.question);
+});
+
+// Reason: a choice is the owner's yes only as their own answer, in this session's main conversation, to the question as
+// the lane wrote it; a hook's answer, Not now, other words or a side conversation record nothing. With the row, the
+// session tags; a record whose row was changed is refused.
+test("the owner's choice answered in the session is their yes, with its row; nothing else is; with it the session tags", () => {
+  const { R, s, r } = asked(); const t = K.transcript(); const { question, label } = askOf(r);
+  const env = { ...K.inSession, CLAUDE_CODE_SESSION_ID: t.session };
+  assert.throws(() => approveAnswered(s, r.id, opts({ env })), /no answer in this session chose/);
+  t.answer(question, label, { source: 'hook' }); t.answer(question, 'Not now'); t.answer(question.replace('Release ', 'Releasing '), label); t.answer(question, label, { side: true });
+  assert.throws(() => approveAnswered(s, r.id, opts({ env })), /nothing recorded/);
+  assert.equal(s.get('req', r.id).approved, undefined);
+  const u = t.answer(question, label, { notes: 'after lunch' });
+  approveAnswered(s, r.id, opts({ env }));
+  const a = s.get('req', r.id).approved;
+  assert.deepEqual([a.how, a.row, a.question], ['answer', u, question]); assert.match(a.said, /after lunch/);
+  const x = s.get('req', r.id); x.approved.row = 'a-made-up'; s.put('req', r.id, x);
+  assert.throws(() => tag(s, r.id, opts({ env })), /not in the session's transcript/);
+  x.approved.row = u; s.put('req', r.id, x); tag(s, r.id, opts({ env }));
+  assert.match(R.remoteTags(), /v1\.2\.3/);
+});
+
+// Reason: approve --answered runs in the session that asked; without its transcript it records nothing.
+test('approve --answered with no session transcript records nothing', () => {
+  const { s, r } = asked();
+  assert.throws(() => approveAnswered(s, r.id, opts({ env: K.inSession })), /transcript was not found/);
+  assert.throws(() => approveAnswered(s, r.id, opts({ env: { ...K.inSession, CLAUDE_CODE_SESSION_ID: '../../etc/passwd' } })), /transcript was not found/);
+});
+
+// Reason: a release command asks the lane before it acts: yes only for an approved request at its commit, not paused.
+test('check: not until the yes; then yes at its commit; not once the repository moved or under a pause', () => {
+  const { R, s, r } = asked();
+  assert.deepEqual(check(s, r.id, opts()), { ok: false, said: 'no yes from the owner' });
+  approve(s, r.id, 'go', opts());
+  assert.deepEqual(check(s, r.id, opts()), { ok: true, said: 'approved, at its commit' });
+  const now = Date.now() / 1000; s.put('hold', 0, { until: now + 600, said: 'wait', at: now });
+  assert.match(check(s, r.id, opts()).said, /paused/); s.put('hold', 0, {});
+  R.commit('moved', { m: 'x' });
+  assert.match(check(s, r.id, opts()).said, /the yes was for/);
+  assert.deepEqual(check(s, 999, opts()), { ok: false, said: 'no request 999' });
+});
+
+// Reason: a withdraw line is the owner's yes to take a tag back, recorded only for a request with a tag that can be.
+test('at the hook: a withdraw line is recorded for a tagged request, and refused for one with no tag', async () => {
+  const { s, r, code } = asked(); const t = K.transcript(); const line = `withdraw ${code}: the workflow is wrong`;
+  t.user(line); assert.match((await hooked(s, t, line)).systemMessage, /no tag that can be taken back/);
+  approve(s, r.id, 'go', opts()); tag(s, r.id, opts());
+  t.user(line); assert.match((await hooked(s, t, line)).systemMessage, /recorded: withdraw v1\.2\.3/);
+  assert.equal(s.get('req', r.id).withdraw_yes.said, 'the workflow is wrong');
+});

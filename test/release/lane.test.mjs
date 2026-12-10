@@ -1,0 +1,86 @@
+// lane.mjs: the commands as Sawbuck's switch calls them (`sawbuck release ...`, `sawbuck pause ...`), their words and
+// exit codes, against repositories with bare remotes of their own, in node:test.
+//   node --test test/release/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { kit } from './testkit.mjs';
+import { release, pauseCommand } from '../../release/lane.mjs';
+
+const K = kit('lane');
+const none = K.settings(false);
+/** Run a command, catching what it says: {rc, out, err}. */
+async function run(args, x = {}, pauseIt = false) {
+  const out = []; const err = [];
+  const rc = await (pauseIt ? pauseCommand : release)(args, { env: K.ENV, settings: none, sawbuck: () => '{"verdict":"pass"}', install: 'true', logs: join(K.T, 'logs'), pollS: 0, receipts: join(K.T, 'receipts'), out: (l) => out.push(l), err: (l) => err.push(l), ...x });
+  return { rc, out: out.join('\n'), err: err.join('\n') };
+}
+const two = (x) => String(x).padStart(2, '0');
+const at = (secs) => { const d = new Date(Date.now() + secs * 1000); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+
+// Reason: a release request shows its steps and what it would ship, says how the owner gives the yes, and exits 0
+// only when every check passed; status lists the requests with where each stands, and history each one's states.
+test('request: its steps, what ships, how to say yes, exit 0 or 1; status and history list them', async () => {
+  const R = K.repo({ ships: K.js("console.log('VERSION')") }); const s = K.store();
+  const a = await run(['request', R.d], { store: s });
+  assert.equal(a.rc, 0, a.out + a.err); assert.match(a.out, /^request 1: tool\d+ 1\.2\.3 at /); assert.match(a.out, /ok     its tests \(\d+ s\)/);
+  assert.match(a.out, /it would ship \(1 files\):\n    VERSION/); assert.match(a.out, /waits for the owner's yes: in a terminal of your own: `sawbuck release approve 1 --said/);
+  K.write(R.d, { scratch: 'x' }); const b = await run(['request', R.d], { store: s });
+  assert.equal(b.rc, 1); assert.match(b.out, /NOT ok the tree is clean/);
+  const st = await run(['status'], { store: s });
+  assert.match(st.out, /^\s+2 tool\d+ 1\.2\.3\s+\S+\s+the checks before release did not pass/m); assert.match(st.out, /^\s+1 tool\d+ 1\.2\.3\s+\S+\s+waits for the owner's yes/m);
+  assert.match((await run(['history', '1'], { store: s })).out, /waits for the owner's yes$/);
+});
+
+// Reason: the whole path by command: the owner's yes in a terminal, the tag, the checks after release; a session's
+// approve is refused with the owner's line and exit 1; a command that does not read is 64.
+test('approve, tag, after by command; a session\'s approve is refused (exit 1); a command that does not read is 64', async () => {
+  const R = K.repo({ after_minutes: 0, after: [] }); const s = K.store(); await run(['request', R.d], { store: s });
+  const no = await run(['approve', '1', '--said', 'go'], { store: s, env: K.inSession });
+  assert.equal(no.rc, 1); assert.match(no.err, /does not write the owner's yes/);
+  assert.equal((await run(['approve', '1', '--said', 'ship it'], { store: s })).rc, 0);
+  const t = await run(['tag', '1'], { store: s }); assert.equal(t.rc, 0); assert.match(t.out, /v1\.2\.3 is pushed to origin/);
+  const af = await run(['after', '1'], { store: s }); assert.equal(af.rc, 0); assert.match(af.out, /released: the receipt is /);
+  assert.equal((await run(['tag', '1'], { store: s })).rc, 1);
+  assert.equal((await run(['approve', '1'], { store: s })).rc, 64); assert.equal((await run(['frobnicate'], { store: s })).rc, 64);
+  assert.equal((await run(['request', R.d, '--colour', 'blue'], { store: s })).rc, 64);
+});
+
+// Reason: the hook reads Claude Code's event on stdin and prints its JSON only for a yes line; a message that is none
+// prints nothing.
+test('hook: the event on stdin; JSON printed for a yes line, nothing for another message', async () => {
+  const R = K.repo(); const s = K.store(); await run(['request', R.d], { store: s });
+  const code = `1 ${s.get('req', 1).commit.slice(0, 4)}`; const tr = K.transcript(); tr.user(`approve ${code}: go`);
+  const ev = (p) => JSON.stringify({ prompt: p, session_id: tr.session, transcript_path: tr.path });
+  const h = await run(['hook'], { store: s, stdin: ev(`approve ${code}: go`), waitMs: 0 });
+  assert.equal(h.rc, 0); assert.match(JSON.parse(h.out).systemMessage, /approved/);
+  const quiet = await run(['hook'], { store: s, stdin: ev('hello'), waitMs: 0 }); assert.equal(quiet.out, '');
+});
+
+// Reason: check answers a release command with its exit: 0 only for an approved request at its commit.
+test('check: exit 1 until the yes, then 0 at its commit', async () => {
+  const R = K.repo(); const s = K.store(); await run(['request', R.d], { store: s });
+  assert.equal((await run(['check', '1'], { store: s })).rc, 1);
+  await run(['approve', '1', '--said', 'go'], { store: s });
+  const c = await run(['check', '1'], { store: s }); assert.equal(c.rc, 0); assert.match(c.out, /approved, at its commit/);
+});
+
+// Reason: pause by command: a session may pause, never end it; status says the pause first; the owner ends it.
+test('pause until and pause off by command; a session cannot end it; status says the pause first', async () => {
+  const s = K.store();
+  assert.equal((await run(['until', at(3600), '--said', 'not before 3pm'], { store: s, env: K.inSession }, true)).rc, 0);
+  assert.equal((await run(['off'], { store: s, env: K.inSession }, true)).rc, 1);
+  assert.match((await run(['status'], { store: s })).out, /^releases are paused until .*"not before 3pm"/);
+  assert.equal((await run(['off'], { store: s }, true)).rc, 0);
+  assert.match((await run([], { store: s }, true)).out, /releases are not paused/);
+  assert.equal((await run(['until', 'soonish', '--said', 'x'], { store: s }, true)).rc, 1);
+});
+
+// Reason: ask prints the dialog for the session to put to the owner, and refuses a request with nothing to approve.
+test('ask: the dialog as JSON; a request that did not pass is refused', async () => {
+  const R = K.repo(); const s = K.store(); await run(['request', R.d], { store: s });
+  const a = await run(['ask', '1'], { store: s }); const q = JSON.parse(a.out).questions[0];
+  assert.equal(q.header, 'Release 1'); assert.deepEqual(q.options.map((o) => o.label), [`Approve 1 ${s.get('req', 1).commit.slice(0, 4)}`, 'Not now']);
+  K.write(R.d, { scratch: 'x' }); await run(['request', R.d], { store: s });
+  assert.equal((await run(['ask', '2'], { store: s })).rc, 1);
+});
