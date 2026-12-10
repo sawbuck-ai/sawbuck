@@ -30,6 +30,7 @@ import { shapeCli } from './shape.mjs';
 import { ensureExcluded, clearExcluded, EXCLUDED, RECORD_DIRS } from './exclude.mjs';
 import { repoState, hooksIn, OURS, S_START, WORDS, wordsIn } from './repo-state.mjs';
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, rmdirSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { basename, join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
@@ -339,13 +340,17 @@ switch (cmd) {
     // through (--base/--head/--repeat/--allow/--json/--no-detect-gaming), so there is one entry
     // point for a person and the engine stays the one for CI and libraries.
     const VALUE_FLAGS = new Set(['--base', '--head', '--repeat', '--allow']);
-    const pass = []; const pos = []; let json = false, base = null, head = null;
+    const pass = []; const pos = []; let json = false, base = null, head = null, askReason = false, draft = null;
     for (let i = 0; i < rest.length; i++) {
       let a = rest[i];
       // --allow=reason (and --base=, --head=, --repeat=) is the flag and its value (the second read of 0.2.11)
       const eq = /^(--[a-z-]+)=([\s\S]*)$/.exec(a);
       if (eq && VALUE_FLAGS.has(eq[1])) { if (!eq[2]) usage(`${eq[1]} needs a value`); rest.splice(i, 1, eq[1], eq[2]); a = eq[1]; }
       if (a === '--json') { json = true; continue; }
+      // 0.3.0 (the owner's words of 2026-12-09, ctxtree t26: "always prepopulate reason make this part opf tool"): an agent
+      // leaves a drafted reason with --draft, and --allow with no words, in the person's own terminal, shows it to edit
+      if (a === '--draft') { const v = rest[++i]; if (v == null || !String(v).trim()) usage('--draft needs the words of the reason'); draft = String(v); continue; }
+      if (a === '--allow' && (rest[i + 1] == null || /^--/.test(rest[i + 1]))) { askReason = true; continue; }
       if (VALUE_FLAGS.has(a)) { const v = rest[++i]; if (v == null) usage(`${a} needs a value`); if (a === '--base') base = v; else if (a === '--head') head = v; else pass.push(a, v); continue; }
       if (a.startsWith('--')) { pass.push(a); continue; }
       pos.push(a);
@@ -359,6 +364,31 @@ switch (cmd) {
     if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); if (pass.some((x) => x === '--allow' || x.startsWith('--allow='))) out('✎ your reason was not kept: there is no commit yet for it to go with.'); process.exit(64); }
     const uncommitted = g('status', '--porcelain').length > 0;
     const dirty = !base && !head && uncommitted;
+    // A DRAFTED REASON (0.3.0). An agent's words for the commit it leaves them on: they let nothing through. Kept beside
+    // the guard, out of the working tree. A person's --allow with no words, in their own terminal, shows them on a line
+    // to edit; what they send is their reason, and the record says it began as a draft.
+    const draftFile = (() => { const gp = guardPath(repo); return gp ? join(dirname(gp), 'draft.json') : ''; })();
+    const headSha = g('rev-parse', 'HEAD');
+    if (draft !== null) {
+      if (!draftFile) { out('sawbuck: no git folder here to keep a draft in.'); process.exit(64); }
+      mkdirSync(dirname(draftFile), { recursive: true });
+      writeFileSync(draftFile, JSON.stringify({ head: headSha, words: draft.replace(/\s+/g, ' ').trim().slice(0, 300), at: new Date().toISOString() }) + '\n');
+      out(`sawbuck: a drafted reason is kept for commit ${headSha.slice(0, 8)}. It lets nothing through: the person sees it on a line they can edit when they run ${cli('check --allow')} in their own terminal, and what they send is their reason.`);
+      process.exit(0);
+    }
+    let drafted = null;
+    if (askReason) {
+      let kept = null; try { kept = JSON.parse(readFileSync(draftFile, 'utf8')); } catch {}
+      const mine = (kept && kept.head === headSha && typeof kept.words === 'string') ? kept.words : '';
+      if (!process.stdin.isTTY || !process.stdout.isTTY) { out(`sawbuck: --allow needs your reason. Run ${cli('check --allow')} in your own terminal to write it${mine ? ': an agent left a draft for this commit, and you will see it there on a line you can edit' : ''}.`); process.exit(64); }
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const said = await new Promise((done) => { rl.question(mine ? 'your reason (an agent drafted it: edit it, Enter sends it): ' : 'your reason: ', (ans) => { rl.close(); done(ans); }); if (mine) rl.write(mine); });
+      const reason = String(said || '').replace(/\s+/g, ' ').trim();
+      if (!reason) { out('sawbuck: no reason given, so nothing was let through.'); process.exit(64); }
+      pass.push('--allow', reason);
+      if (mine) drafted = { drafted: true, edited: reason !== mine };
+      try { if (existsSync(draftFile)) rmSync(draftFile); } catch {}
+    }
     // --working on a clean tree would read the tree against the commit it already is, and call that held
     if (pass.includes('--working') && !uncommitted) { out('sawbuck: nothing uncommitted to check, the working tree is clean. `sawbuck check` verifies the last commit.'); process.exit(64); }
     // nothing to verify yet: a clean tree with no previous commit to diff against (a fresh repo). Say so
@@ -406,7 +436,7 @@ switch (cmd) {
     }
     // what a person let through, and why, joins the record where sawbuck is attached (allowed.mjs): kept, and shown
     // with the prompt that names the test or path, the way a revert is. Under --json too; the output stays the report.
-    const kept = (rep.allowed && (rep.verdict === 'pass' || letGamedThrough)) ? recordAllowed(top, rep, { dirty, base: base || 'HEAD~1', head: head || 'HEAD' }) : null;
+    const kept = (rep.allowed && (rep.verdict === 'pass' || letGamedThrough)) ? recordAllowed(top, rep, { dirty, base: base || 'HEAD~1', head: head || 'HEAD', drafted }) : null;
     // The code is set and the process ends by itself, so what was printed is written first. Until 0.2.2 these two
     // endings were process.exit(): an exit drops what a pipe has not taken yet, and a report larger than a pipe holds
     // (a change that touches a few thousand test or fixture files) reached whoever read `check --json` cut at 65,536 bytes.
