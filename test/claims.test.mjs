@@ -2755,7 +2755,8 @@ test('claim: the README is one page, with a command near the top, and it points 
   // 1,100 since 2026-12-11, his choice ("Raise it to 1,100"): the lead that says what the check stops (C134) adds 30 words (1,032 to 1,062).
   // A limit raised to let a change through is his call, not the change's.
   assert.ok(first.split(/\s+/).length < 1100, `the README is ${first.split(/\s+/).length} words`);
-  assert.ok(first.slice(0, first.indexOf('```')).split(/\s+/).length < 220, 'a command within the first 220 words');
+  // 250 since 2026-12-11, his choice ("Raise it to 250"): the C134 lead moves the first command from word 213 to 243.
+  assert.ok(first.slice(0, first.indexOf('```')).split(/\s+/).length < 250, 'a command within the first 250 words');
   for (const f of PAGES.slice(1)) assert.ok(first.includes(`](${f})`), `the README links ${f}`);
   assert.doesNotMatch(first, /[Bb]efore 0\.\d+\.\d+|[Ss]ince 0\.\d+\.\d+|Found 20\d\d-/, 'what was found and fixed is in the changelog, not on the first page');
   const shipped = JSON.parse(readFileSync(join(dirname(CLI), 'package.json'), 'utf8')).files;
