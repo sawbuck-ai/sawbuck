@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## 0.4.0 (unreleased): releases with your yes
+## 0.4.0 (2026-12-11): releases with your yes
 
 - **`sawbuck release`** takes a version from a request to a receipt: the checks before release, your yes read from
   your own words (an agent's never count), the tag, the checks after release, and a receipt. `sawbuck release init`
@@ -10,6 +10,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **`sawbuck pause until`** stops every tag until a time you name. A session may make it longer, never shorter.
 - **The hold asks before** a write to the release record (`~/.sawbuck/release/`), the lane's hook run by hand, and a
   version tag pushed by hand where a repo has `release.json`.
+- **The block Sawbuck writes in your agent files** says "Never skip, weaken, or delete a test. If one seems wrong, stop
+  and tell me." It said "... to go green", which let a skip with another reason through. `sawbuck contract` writes it.
 - **A record of your yes and a set of checks, not a lock.** LIMITS says what it does not hold against, and that a pause
   does not stop pull requests that merge on their own.
 
