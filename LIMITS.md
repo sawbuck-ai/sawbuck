@@ -126,6 +126,12 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **Rulesets are read only for their required checks.** The step sets the branch's classic protection and does not repeat a check a ruleset requires; everything else in a ruleset keeps applying beside it.
 - **A drafted reason is for the commit and the tree it was written on:** what is uncommitted, untracked files included, but not changes inside a submodule's own working tree. At the prompt, Ctrl-D on a line that holds the draft deletes a character, as in any terminal; Ctrl-C leaves without a reason.
 
+## The release part
+
+- **A record of your yes and a set of checks, not a lock.** Your yes is read from your own words in a session's transcript: a line you typed, or your answer in the dialog. That holds against an agent's honest mistake. It does not hold against an agent someone has steered, since the transcript and the lane's record (`~/.sawbuck/release/`) are files your own user can write. Sawbuck's hold asks before a write to that record, before the lane's hook is run by hand, and before a version tag is pushed by hand where a repository has release.json. Like every local hook, that is a question for an honest mistake, not a wall.
+- **The hold reads a version tag pushed by hand in its plain forms only:** a tag word after a space (v1.2.3), `--tags`, `--follow-tags`, or `refs/tags/` after a space, and only where the session's own repository has release.json. A push to another folder (`git -C`, `cd`), `HEAD:refs/tags/...` and a quoted tag are not asked. It also asks about some commands that only mention a push or the lane's hook, and about reads of the record other than cat, ls, grep, head, tail and jq.
+- **A pause does not touch auto-merge.** `sawbuck pause` stops the lane's tags and publishes until its time. Pull requests set to merge on their own still merge.
+
 ## Not run
 
 - **A real session on a Mac.** The tests ran on GitHub's Mac runner for the first time on 2026-11-16 and 15 failed, all on a folder reached through a symlink. 0.1.74 fixes what that found ([CHANGELOG.md](CHANGELOG.md)). No session has been run on a Mac.

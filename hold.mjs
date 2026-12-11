@@ -51,6 +51,19 @@ export function namesHomeHolds(command, home = process.env.HOME || homedir()) {
 // reads of the person's holds pass (his word of 2026-11-27): the plain reads, and grep, jq, test, [ and diff, joined by
 // pipes, with $HOME naming the folder. Only this question reads them so; the record's own question keeps onlyReads.
 const HOLDS_READ = /^\s*(?:cat|ls|head|tail|wc|stat|file|grep|egrep|fgrep|jq|test|\[|diff)(?:\s[^;&|<>`$\n()]*)?$/;   // not less or more: less -o writes a file
+// 0.4.0: the release lane's record (~/.sawbuck/release/, where each yes is kept) and the commands that go round it. The
+// Python lane leaned on the framework's guard for these; a stranger's Sawbuck has only this (the first read of 0.4.0).
+export function namesReleaseStore(command, home = process.env.HOME || homedir()) {
+  const c = String(command || ''); const re = /\.sawbuck\/release(?![\w.-]*[^\s\/'"`;&|)])/g; let m;
+  const heads = ['~/', '$HOME/', '${HOME}/', '"$HOME"/', "'$HOME'/", '"${HOME}"/', home ? `${home}/` : ''].filter(Boolean);
+  while ((m = re.exec(c))) { const before = c.slice(0, m.index); if (heads.some((h) => before.endsWith(h))) return true; }
+  return false;
+}
+export const RELEASE_HOOK = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+release\s+hook\b/;
+// a version tag pushed by hand: the lane pushes those, after the owner's yes
+const VERSION_TAG_PUSH = /\bgit\b[^\n;&|]*\spush\b[^\n;&|]*(?:\s--tags\b|\s--follow-tags\b|\srefs\/tags\/|\sv\d+\.\d+\.\d+)/;
+const RELEASE_WHY = 'Sawbuck asks you first: this may change the release lane\'s record (~/.sawbuck/release/, where your yes for each release is kept) or go round it. Approve only if you asked for it, not the agent.';
+const askRelease = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: RELEASE_WHY } });
 export function holdsReadsOnly(command) {
   const c = String(command || '').replace(/(["']?)\$\{?HOME\}?\1/g, '~');
   const parts = c.split(/\n|;|&&|\|\||\|/).map((x) => x.replace(TO_NULL, '').trim()).filter(Boolean);
@@ -121,6 +134,8 @@ export function ownRecordEdit(hookJson, repo) {
   const typed = resolve(repo, f), real = realPath(typed);
   const homeCfg = join(process.env.HOME || homedir(), '.sawbuck', 'config.json');
   if (typed === homeCfg || real === realPath(homeCfg)) return askHolds();   // the person's own holds (Q75)
+  const releaseDir = join(process.env.HOME || homedir(), '.sawbuck', 'release');   // the release lane's record (0.4.0)
+  if (under(typed, releaseDir) || under(real, realPath(releaseDir))) return askRelease();
   // the files that run Sawbuck's hooks (L132), as typed and by real path
   const hooksFiles = [resolve(repo, '.claude', 'settings.json'), resolve(repo, '.claude', 'settings.local.json'), join(process.env.HOME || homedir(), '.claude', 'settings.json'), resolve(repo, '.codex', 'hooks.json'), resolve(repo, '.cursor', 'hooks.json')];
   const ghHooks = resolve(repo, '.github', 'hooks');
@@ -240,6 +255,8 @@ function holdDecisionOwn(hookJson, repo) {
   // the whole command is judged (the third read of 0.2.10: judged part by part, a write that named the file only in a
   // reading part, as in `ls F | xargs sed -i`, went through); a read joined to another command is asked here
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
+  if ((namesReleaseStore(cmd) && !holdsReadsOnly(cmd)) || RELEASE_HOOK.test(cmd)) return askRelease();
+  if (repo && VERSION_TAG_PUSH.test(cmd) && existsSync(join(repo, 'release.json'))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: this pushes a version tag by hand, and here the release lane pushes them, after your yes (sawbuck release). Approve only if you asked for it.' } };
   if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   const initAt = cmd.replace(/\\\n/g, ' '), afterInit = initAt.slice(Math.max(0, initAt.search(/\binit\b/)));   // npx -y is npx's yes, not init's
   if (INIT_MERGE.test(initAt) && !(/\s--dry-run\b/.test(afterInit) && !/\s(--yes|-y)\b/.test(afterInit))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: init --merge changes this repository\'s settings and branch protection on GitHub. Approve only if you asked for it.' } };

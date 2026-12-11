@@ -163,6 +163,14 @@ Usage:
                             auto-merge on, the default branch protected (a pull request, the checks
                             recent pull requests all passed, Sawbuck's, a code owner's review), CODEOWNERS
                             written where there is none. It never weakens a protection.
+  sawbuck release <request|ask|approve|tag|after|status|again|withdraw> [repo|id]
+                            The release lane: a request runs the checks before release, your yes is read from
+                            your own words (a line you type, or your answer in the dialog), the tag is pushed,
+                            the checks after release run, and a receipt is kept. A record of your yes and a set
+                            of checks, not a lock against a steered agent (LIMITS).
+  sawbuck pause until "YYYY-MM-DD HH:MM" --said "<your words>"
+                            Pause releases: nothing is tagged or published before then. A session may make a
+                            pause longer, never shorter; "hold off" or "pause off", typed by you, ends it.
   sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a
@@ -923,6 +931,15 @@ switch (cmd) {
       break;
     }
     out('{}'); break;
+  }
+  case 'release': case 'pause': {
+    // the release part of the one install (release/lane.mjs, the framework's release lane ported): `sawbuck release ...`
+    // and `sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."`; the prompt hook's event comes on stdin
+    const { release, pauseCommand } = await import('./release/lane.mjs');
+    let stdin = ''; if (cmd === 'release' && rest[0] === 'hook') { try { stdin = readStdin(); } catch {} }
+    const { handReceipt } = await import('./release-hand.mjs');   // a receipt to the repository's session where runwatch is installed
+    process.exitCode = await (cmd === 'release' ? release : pauseCommand)(rest, { cli: (a) => cli(a, process.env), stdin, hand: (session, receipt) => handReceipt(session, receipt) });
+    break;
   }
   case 'hold': {
     // the PreToolUse hook attach wires on Bash: an outward command (publish, release, merge, public comment, force push)

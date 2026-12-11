@@ -2752,9 +2752,11 @@ test('claim: the README is one page, with a command near the top, and it points 
   // 950 since 2026-11-22, where it was 900 and the page stood at 898: the one opening sentence and the sentence on
   // where it has run add 17 words, and a line that points at the guide's table adds 20. 1,050 since 2026-12-08, his
   // choice C99 ("Move it, raise words"): the four parts (C75) add 92 words and open "What it does", under the commands.
+  // 1,100 since 2026-12-11, his choice ("Raise it to 1,100"): the lead that says what the check stops (C134) adds 30 words (1,032 to 1,062).
   // A limit raised to let a change through is his call, not the change's.
-  assert.ok(first.split(/\s+/).length < 1050, `the README is ${first.split(/\s+/).length} words`);
-  assert.ok(first.slice(0, first.indexOf('```')).split(/\s+/).length < 220, 'a command within the first 220 words');
+  assert.ok(first.split(/\s+/).length < 1100, `the README is ${first.split(/\s+/).length} words`);
+  // 250 since 2026-12-11, his choice ("Raise it to 250"): the C134 lead moves the first command from word 213 to 243.
+  assert.ok(first.slice(0, first.indexOf('```')).split(/\s+/).length < 250, 'a command within the first 250 words');
   for (const f of PAGES.slice(1)) assert.ok(first.includes(`](${f})`), `the README links ${f}`);
   assert.doesNotMatch(first, /[Bb]efore 0\.\d+\.\d+|[Ss]ince 0\.\d+\.\d+|Found 20\d\d-/, 'what was found and fixed is in the changelog, not on the first page');
   const shipped = JSON.parse(readFileSync(join(dirname(CLI), 'package.json'), 'utf8')).files;
@@ -5160,4 +5162,99 @@ test('claim: init --merge says auto-merge is on only when GitHub holds it on', {
   assert.doesNotMatch(r.stdout, /auto-merge is on/, `not claimed: ${r.stdout}`);
   assert.match(r.stdout, /auto-merge could not be turned on/, 'and it says so');
   assert.equal(gh.writes().filter((x) => x.method === 'PATCH').length, 2, 'after one more try');
+});
+
+// 0.4.0, the first read of the release part (sawbuck-public-wt/reader12-scratch): the Python lane leans on the framework's
+// guard for what keeps a session from going round it; a stranger's Sawbuck had none of that for the Node lane. The hold
+// asks before a write to the lane's record (~/.sawbuck/release/, where each yes is kept), before its prompt hook is run
+// by hand, and before a version tag is pushed by hand where a repository has release.json. Reads and status pass.
+test('claim: the hold asks before a write to the release lane\'s record, its hook run by hand, or a version tag pushed by hand; reads and status pass', () => {
+  const d = repo(true); put(d, 'release.json', '{"name":"x","tag":"v{version}","preflight":[]}\n'); save(d, 'a release path'); const w = wired(d);
+  const ask = /"permissionDecision":"ask"/;
+  for (const c of [`echo '{"approved":true}' > ~/.sawbuck/release/req-3.json`, 'cp x.json "$HOME/.sawbuck/release/hold-0.json"', 'rm -rf ~/.sawbuck/release', 'npx -y sawbuck release hook', 'git push origin v1.2.3', 'git push --tags', 'git push origin refs/tags/v0.4.0'])
+    assert.match(w.pre(c), ask, `asked: ${c}`);
+  for (const c of ['cat ~/.sawbuck/release/req-3.json', 'ls ~/.sawbuck/release', 'npx -y sawbuck release status', 'git push origin main', 'git push'])
+    assert.doesNotMatch(w.pre(c), ask, `not asked: ${c}`);
+  const edit = spawnSync(process.execPath, [CLI, 'undo', '--hook', d], { cwd: d,   // edit tools are wired to the undo hook
+    encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(HOME, '.sawbuck', 'release', 'req-3.json'), content: '{}' }, cwd: d, session_id: 's' }) }).stdout || '';
+  assert.match(edit, ask, 'the Write tool on the record is asked too');
+  const d2 = repo(true); const w2 = wired(d2, 's2');
+  assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a version tag where there is no release path is a plain push');
+});
+
+// 0.4.0, the first read of the release part: a receipt went nowhere, since the command line passed the lane no `hand`.
+// Where runwatch is installed it goes to the repository's session, as the Python lane does; elsewhere it stays in
+// ~/.sawbuck/release/receipts, and nothing fails.
+test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', async () => {
+  const { handReceipt } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
+  const t = mkdtempSync(join(tmpdir(), 'claims-rw-')); mkdirSync(join(t, 'bin'));
+  writeFileSync(join(t, 'bin', 'runwatch'), `#!/bin/sh\necho "$@" >> ${join(t, 'calls.txt')}\n`, { mode: 0o755 });
+  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }), true, 'handed');
+  assert.equal(readFileSync(join(t, 'calls.txt'), 'utf8').trim(), 'handoff sawbuck-public /r/receipt.md');
+  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }), false, 'no runwatch: not handed, no error');
+});
+test('claim: sawbuck release --help and sawbuck pause --help say what they do, and the full help lists both (the first read of 0.4.0)', () => {
+  const d = repo(true);
+  const r = sb(d, 'release', '--help'); assert.equal(r.code, 0, r.out); assert.match(r.out, /sawbuck release/); assert.match(r.out, /your yes/);
+  const p = sb(d, 'pause', '--help'); assert.equal(p.code, 0, p.out); assert.match(p.out, /sawbuck pause until/);
+  const all = sb(d, 'help', '--all'); assert.match(all.out, /sawbuck release/); assert.match(all.out, /sawbuck pause until/);
+});
+
+// The second read of 0.4.0: forms of a tag push the hold missed, the release.json of the repository the push goes to
+// (git -C, cd), and ordinary commands it began to ask about (a `push` that is not git's, the hook's name in a grep, a
+// copy out of the record).
+test('claim: the hold asks before every form of a version tag pushed by hand, in the repository the push goes to, and not before a command that only mentions a push, the hook or the record (the second read of 0.4.0)', { todo: 'held out of 0.4.0: its fix (5397464) leaked in the regression read (a pipe into a writer passed, a slow pattern on a long command, runner words before git or the hook dropped) and was reverted; no third patch. LIMITS, the release part' }, () => {
+  const ask = /"permissionDecision":"ask"/;
+  const nested = (d, name, withRelease) => {
+    const s = join(d, name); mkdirSync(s); execFileSync('git', ['init', '-q'], { cwd: s });
+    if (withRelease) writeFileSync(join(s, 'release.json'), '{"name":"y","tag":"v{version}","preflight":[]}\n');
+  };
+  const d = repo(true); put(d, 'release.json', '{"name":"x","tag":"v{version}","preflight":[]}\n'); save(d, 'a release path'); nested(d, 'toolN', false);
+  const w = wired(d);
+  for (const c of ['git push origin HEAD:refs/tags/v1.2.3', 'git push origin "refs/tags/v1.2.3"', "git push origin 'v1.2.3'", 'git push origin :refs/tags/v1.2.3', 'git push origin v1.2',
+    'git push origin tag v1.2.3', 'git push --follow-tags', 'bash -c "git push origin v1.2.3"', 'git push origin +v1.2.3',
+    'cp /tmp/y ~/.sawbuck/release/req-1.json', 'cat /tmp/y > ~/.sawbuck/release/req-1.json', 'find ~/.sawbuck/release -delete', 'find ~/.sawbuck/release -exec rm {} +',
+    'echo {} | npx -y sawbuck release hook', 'CLAUDECODE= npx -y sawbuck release hook < ev.json', 'node /x/sawbuck.mjs release hook < ev.json', "npx -y 'sawbuck' release hook", 'npx --yes sawbuck@latest release  hook'])
+    assert.match(w.pre(c), ask, `asked: ${c}`);
+  for (const c of ['git stash push -m "bump to v1.2.3 later"', 'git tag -a v1.2.3 -m "ready to push v1.2.3"', 'echo "next: git push --tags"', 'git push origin v1-docs', 'git push origin release-v1.2.3', 'git push origin feature/v1.2.3-notes',
+    'grep -rn "sawbuck release hook" docs/', "grep -c 'sawbuck release hook' ~/.claude/settings.json",
+    'find ~/.sawbuck/release -name "*.md"', 'cp ~/.sawbuck/release/receipts/r.md /tmp/', 'cat ~/.sawbuck/release/req-1.json > /tmp/y', 'less ~/.sawbuck/release/req-1.json',
+    'git -C toolN push --tags'])
+    assert.doesNotMatch(w.pre(c), ask, `not asked: ${c}`);
+  const d2 = repo(true); nested(d2, 'toolR', true); const w2 = wired(d2);
+  for (const c of ['git -C toolR push origin v1.2.3', 'cd toolR && git push origin v1.2.3', `git -C ${join(d2, 'toolR')} push --tags`]) assert.match(w2.pre(c), ask, `asked where the push goes to a release path: ${c}`);
+  assert.doesNotMatch(w2.pre('git push origin v1.2.3'), ask, 'a repository with no release.json is not asked');
+});
+
+// The second read of 0.4.0: a receipt that reached no session was not said (the Python lane says it), and a runwatch that
+// does not stop when it is told to kept the release waiting until it chose to exit.
+test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running' }, async () => {
+  const { handAndSay } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
+  const t = mkdtempSync(join(tmpdir(), 'claims-rw2-')); mkdirSync(join(t, 'bin'));
+  const said = []; const out = (l) => said.push(l);
+  writeFileSync(join(t, 'bin', 'runwatch'), '#!/bin/sh\necho "3 open sessions go by tool, so it fits none of them"\nexit 3\n', { mode: 0o755 });
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out), false, 'not handed');
+  assert.match(said.join('\n'), /the receipt reached no session: 3 open sessions go by tool, so it fits none of them \(\/r\/receipt\.md\): pass it on/);
+  writeFileSync(join(t, 'bin', 'runwatch'), "#!/bin/sh\ntrap '' TERM\nsleep 30\n", { mode: 0o755 });
+  const t0 = Date.now(); said.length = 0;
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }, out, { timeoutMs: 1000 }), false);
+  assert.ok(Date.now() - t0 < 10000, `cut at its time, not when runwatch chose to exit (${Date.now() - t0} ms)`);
+  assert.match(said.join('\n'), /the receipt reached no session: runwatch did not answer in 1 s \(\/r\/receipt\.md\): pass it on/);
+  said.length = 0;
+  assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }, out), false, 'no runwatch');
+  assert.deepEqual(said, [], 'where runwatch is not installed nothing is said: the receipt\'s path is printed by the lane');
+});
+
+// C138 (the owner's "Yes, change the template", 2026-12-10, after site-review's rules audit): "to go green" let a skip
+// with another reason through ("flaky", "obsolete"), and the block gave no way out but finishing. A re-run of the block
+// writes the new line where the old one was.
+test('claim: the block Sawbuck writes says never to skip, weaken or delete a test, and to stop and say so where one seems wrong; a re-run replaces the old line (C138)', async () => {
+  const { writeAgentBlock } = await import(pathToFileURL(join(HERE, '..', 'agent-block.mjs')).href);
+  const d = mkdtempSync(join(tmpdir(), 'claims-block-'));
+  writeFileSync(join(d, 'AGENTS.md'), '# Notes\n\n<!-- sawbuck:contract -->\n## Sawbuck rules\n\nNever skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n');
+  writeAgentBlock(d);
+  const t = readFileSync(join(d, 'AGENTS.md'), 'utf8'); rmSync(d, { recursive: true, force: true });
+  assert.match(t, /Never skip, weaken, or delete a test\. If one seems wrong, stop and tell me\./);
+  assert.doesNotMatch(t, /to go green/);
+  assert.match(t, /^# Notes/, 'the rest of the file stays');
 });
