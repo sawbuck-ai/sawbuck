@@ -2752,8 +2752,9 @@ test('claim: the README is one page, with a command near the top, and it points 
   // 950 since 2026-11-22, where it was 900 and the page stood at 898: the one opening sentence and the sentence on
   // where it has run add 17 words, and a line that points at the guide's table adds 20. 1,050 since 2026-12-08, his
   // choice C99 ("Move it, raise words"): the four parts (C75) add 92 words and open "What it does", under the commands.
+  // 1,100 since 2026-12-11, his choice ("Raise it to 1,100"): the lead that says what the check stops (C134) adds 30 words (1,032 to 1,062).
   // A limit raised to let a change through is his call, not the change's.
-  assert.ok(first.split(/\s+/).length < 1050, `the README is ${first.split(/\s+/).length} words`);
+  assert.ok(first.split(/\s+/).length < 1100, `the README is ${first.split(/\s+/).length} words`);
   assert.ok(first.slice(0, first.indexOf('```')).split(/\s+/).length < 220, 'a command within the first 220 words');
   for (const f of PAGES.slice(1)) assert.ok(first.includes(`](${f})`), `the README links ${f}`);
   assert.doesNotMatch(first, /[Bb]efore 0\.\d+\.\d+|[Ss]ince 0\.\d+\.\d+|Found 20\d\d-/, 'what was found and fixed is in the changelog, not on the first page');
