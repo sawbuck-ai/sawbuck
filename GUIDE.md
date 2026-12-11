@@ -89,7 +89,7 @@ To remove a rule, delete its entry under `mandates` in `promptwheel.config.json`
     from editing a test, config, or grader, not the source, so undo that and earn it in the
     source. Run `npx -y sawbuck context` after your first edit to each file, to see what
     broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or
-    delete a test to go green.
+    delete a test. If one seems wrong, stop and tell me.
 
 ## With `--full`: the supply chain and pull requests
 
