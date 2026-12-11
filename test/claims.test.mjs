@@ -5242,3 +5242,17 @@ test('claim: a receipt that reached no session is said with runwatch\'s words an
   assert.equal(handAndSay('tool', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }, out), false, 'no runwatch');
   assert.deepEqual(said, [], 'where runwatch is not installed nothing is said: the receipt\'s path is printed by the lane');
 });
+
+// C138 (the owner's "Yes, change the template", 2026-12-10, after site-review's rules audit): "to go green" let a skip
+// with another reason through ("flaky", "obsolete"), and the block gave no way out but finishing. A re-run of the block
+// writes the new line where the old one was.
+test('claim: the block Sawbuck writes says never to skip, weaken or delete a test, and to stop and say so where one seems wrong; a re-run replaces the old line (C138)', async () => {
+  const { writeAgentBlock } = await import(pathToFileURL(join(HERE, '..', 'agent-block.mjs')).href);
+  const d = mkdtempSync(join(tmpdir(), 'claims-block-'));
+  writeFileSync(join(d, 'AGENTS.md'), '# Notes\n\n<!-- sawbuck:contract -->\n## Sawbuck rules\n\nNever skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n');
+  writeAgentBlock(d);
+  const t = readFileSync(join(d, 'AGENTS.md'), 'utf8'); rmSync(d, { recursive: true, force: true });
+  assert.match(t, /Never skip, weaken, or delete a test\. If one seems wrong, stop and tell me\./);
+  assert.doesNotMatch(t, /to go green/);
+  assert.match(t, /^# Notes/, 'the rest of the file stays');
+});
