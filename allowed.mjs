@@ -52,7 +52,7 @@ function thing(label, rep, changed, hits) {
 // passed with it, or (0.1.73) one where it let the gamed part through and something a reason cannot reach still fails. Returns
 // the entry (new, or the one already kept for the same reason on the same commit), or null when nothing is kept: no
 // reason, nothing let through, or a repo sawbuck is not attached to. Never throws.
-export function recordAllowed(repo, rep, { dirty = false, base = 'HEAD~1', head = 'HEAD' } = {}) {
+export function recordAllowed(repo, rep, { dirty = false, base = 'HEAD~1', head = 'HEAD', drafted = null } = {}) {
   try {
     const cleared = (rep && rep.allowed && Array.isArray(rep.allowed.cleared)) ? rep.allowed.cleared : [];
     const reason = String((rep && rep.allowed && rep.allowed.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -70,7 +70,7 @@ export function recordAllowed(repo, rep, { dirty = false, base = 'HEAD~1', head 
     // shown read there (`asWas`), so the commit that carries the same change can be known for it (keptOnTree, below).
     const seen = dirty ? [...new Set([...files, ...changed.filter((f) => TESTISH.test(f))])].slice(0, 50) : [];
     const asWas = Object.fromEntries(seen.map((f) => [f, existsSync(join(repo, f)) ? (g(repo, 'hash-object', '--', f) || 'unreadable') : 'deleted']));
-    const entry = { at: new Date().toISOString(), sha: dirty ? '' : g(repo, 'rev-parse', head).slice(0, 12), ...(dirty ? { base: g(repo, 'rev-parse', 'HEAD^{commit}'), asWas } : { base: g(repo, 'rev-parse', `${base}^{commit}`) }), reason, cleared, what: [...new Set(things.map((t) => t.what))], files };
+    const entry = { at: new Date().toISOString(), sha: dirty ? '' : g(repo, 'rev-parse', head).slice(0, 12), ...(dirty ? { base: g(repo, 'rev-parse', 'HEAD^{commit}'), asWas } : { base: g(repo, 'rev-parse', `${base}^{commit}`) }), reason, cleared, what: [...new Set(things.map((t) => t.what))], files, ...(drafted ? { drafted: true, edited: !!drafted.edited } : {}) };
     const same = (e) => e.sha === entry.sha && e.reason === reason && JSON.stringify(e.cleared) === JSON.stringify(cleared) && JSON.stringify(e.files) === JSON.stringify(files);
     const had = readAllowed(repo); const already = had.find(same);
     if (already) return already;

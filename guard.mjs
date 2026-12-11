@@ -59,5 +59,5 @@ export function detachGuard(repo) {
   clearGuard(repo); return false;
 }
 export function clearGuard(repo) {
-  try { const p = guardPath(repo); if (!p) return; rmSync(p, { force: true }); try { rmdirSync(dirname(p)); } catch { /* the attach receipt may still be there */ } } catch {}
+  try { const p = guardPath(repo); if (!p) return; rmSync(p, { force: true }); rmSync(join(dirname(p), 'draft.json'), { force: true }); try { rmdirSync(dirname(p)); } catch { /* the attach receipt may still be there */ } } catch {}   // an agent's drafted reason goes with it (0.3.0)
 }

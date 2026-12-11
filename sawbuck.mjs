@@ -30,6 +30,8 @@ import { shapeCli } from './shape.mjs';
 import { ensureExcluded, clearExcluded, EXCLUDED, RECORD_DIRS } from './exclude.mjs';
 import { repoState, hooksIn, OURS, S_START, WORDS, wordsIn } from './repo-state.mjs';
 import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, rmdirSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
 import { basename, join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
@@ -140,12 +142,14 @@ try { version = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).ver
 const help = `sawbuck ${version}: write down the rules your agent follows, and prove they held
 
 Usage:
-  sawbuck check [repo] [--base R --head R] [--repeat N] [--allow "<reason>"] [--json]
+  sawbuck check [repo] [--base R --head R] [--repeat N] [--allow ["<reason>"]] [--draft "<words>"] [--json]
                             Verify your latest change right now (working tree if dirty, else the last
                             commit, or the range you name). Zero-config, no attach, no hook. The
                             fastest way to see it work. Every promptwheel run flag passes through.
                             A reason given with --allow is kept where sawbuck is attached, and comes
                             back with the prompt that names the test or path it let through.
+                            --draft keeps an agent's drafted reason for the commit (it lets nothing
+                            through); --allow with no words, in your own terminal, shows it to edit.
                             Exit 0 pass (verified, passed, or allowed) · 1 sent back (a regression or a
                             protected path) · 2 gamed · 3 inconclusive · 64 could not run
                             (--working with nothing uncommitted is 64 too)
@@ -154,6 +158,11 @@ Usage:
                             notes from what your git history shows actually breaks, plus a short guide in
                             AGENTS.md (--no-agent-block to skip). Wizard in a terminal, non-interactive in
                             a pipe/CI (or --yes). An existing config needs --force.
+  sawbuck init --merge [--yes | --dry-run]
+                            Let pull requests merge on their own once CI and Sawbuck pass, through gh:
+                            auto-merge on, the default branch protected (a pull request, the checks
+                            recent pull requests all passed, Sawbuck's, a code owner's review), CODEOWNERS
+                            written where there is none. It never weakens a protection.
   sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a
@@ -292,7 +301,7 @@ if (rest.includes('--help') || rest.includes('-h')) {
 // engine, which refuses the ones it does not know. --claude is what older installs pass: taken, not listed.
 const KNOWN = {
   contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall'],
-  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset'],
+  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
   detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
   doctor: ['--all'],
@@ -339,13 +348,21 @@ switch (cmd) {
     // through (--base/--head/--repeat/--allow/--json/--no-detect-gaming), so there is one entry
     // point for a person and the engine stays the one for CI and libraries.
     const VALUE_FLAGS = new Set(['--base', '--head', '--repeat', '--allow']);
-    const pass = []; const pos = []; let json = false, base = null, head = null;
+    const pass = []; const pos = []; let json = false, base = null, head = null, askReason = false, draft = null, explicitAllow = false;
+    // after a bare --allow, these are flags; anything else is the reason (a reason may start with --, as in 0.2.19)
+    const CHECK_FLAGS = new Set(['--json', '--base', '--head', '--repeat', '--working', '--draft', '--no-detect-gaming', '--no-record']);
     for (let i = 0; i < rest.length; i++) {
       let a = rest[i];
       // --allow=reason (and --base=, --head=, --repeat=) is the flag and its value (the second read of 0.2.11)
       const eq = /^(--[a-z-]+)=([\s\S]*)$/.exec(a);
-      if (eq && VALUE_FLAGS.has(eq[1])) { if (!eq[2]) usage(`${eq[1]} needs a value`); rest.splice(i, 1, eq[1], eq[2]); a = eq[1]; }
+      if (eq && eq[1] === '--draft') { if (!eq[2].trim()) usage('--draft needs the words of the reason'); draft = eq[2]; continue; }
+      if (eq && VALUE_FLAGS.has(eq[1])) { if (!eq[2]) usage(`${eq[1]} needs a value`); rest.splice(i, 1, eq[1], eq[2]); a = eq[1]; if (a === '--allow') { pass.push(a, rest[++i]); explicitAllow = true; continue; } }
       if (a === '--json') { json = true; continue; }
+      // 0.3.0 (the owner's words of 2026-12-09, ctxtree t26: "always prepopulate reason make this part opf tool"): an agent
+      // leaves a drafted reason with --draft, and --allow with no words, in the person's own terminal, shows it to edit
+      if (a === '--draft') { const v = rest[++i]; if (v == null || !String(v).trim() || /^--/.test(String(v))) usage('--draft needs the words of the reason'); draft = String(v); continue; }
+      if (a === '--allow' && (rest[i + 1] == null || CHECK_FLAGS.has(rest[i + 1]) || /^--(base|head|repeat|draft)=/.test(rest[i + 1]))) { askReason = true; continue; }
+      if (a === '--allow') explicitAllow = true;
       if (VALUE_FLAGS.has(a)) { const v = rest[++i]; if (v == null) usage(`${a} needs a value`); if (a === '--base') base = v; else if (a === '--head') head = v; else pass.push(a, v); continue; }
       if (a.startsWith('--')) { pass.push(a); continue; }
       pos.push(a);
@@ -359,6 +376,37 @@ switch (cmd) {
     if (!g('rev-parse', '--verify', 'HEAD')) { out('sawbuck: no commit yet. Make one, then `sawbuck check` verifies your next change against it.'); if (pass.some((x) => x === '--allow' || x.startsWith('--allow='))) out('✎ your reason was not kept: there is no commit yet for it to go with.'); process.exit(64); }
     const uncommitted = g('status', '--porcelain').length > 0;
     const dirty = !base && !head && uncommitted;
+    // A DRAFTED REASON (0.3.0). An agent's words for the commit it leaves them on: they let nothing through. Kept beside
+    // the guard, out of the working tree. A person's --allow with no words, in their own terminal, shows them on a line
+    // to edit; what they send is their reason, and the record says it began as a draft.
+    const draftFile = (() => { const gp = guardPath(repo); return gp ? join(dirname(gp), 'draft.json') : ''; })();
+    const headSha = g('rev-parse', 'HEAD');
+    // the tree a draft is for: the commit, and what is uncommitted on it (a draft for one tree is not offered for another)
+    // read only where a draft is written or offered, without the person's diff tools; untracked files count (the second read)
+    let treeMemo; const treeKey = () => treeMemo !== undefined ? treeMemo : (treeMemo = (() => { if (!uncommitted) return ''; try { const h = createHash('sha1'); h.update(execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--binary', '--no-ext-diff', '--no-textconv'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 })); const others = execFileSync('git', ['-C', repo, 'ls-files', '-z', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 << 20 }).split('\0').filter(Boolean).sort(); for (const f of others) h.update(`\0${f}\0${execFileSync('git', ['-C', repo, 'hash-object', '--', f], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()}`); return h.digest('hex'); } catch { return `unread-${Date.now()}-${Math.random()}`; } })());
+    if (draft !== null) {
+      if (askReason || explicitAllow) usage('a reason and a draft go apart: --draft is the agent\'s words, --allow the person\'s');
+      if (!draftFile) { out('sawbuck: no git folder here to keep a draft in.'); process.exit(64); }
+      mkdirSync(dirname(draftFile), { recursive: true });
+      const words = draft.replace(/\s+/g, ' ').trim().slice(0, 300);
+      writeFileSync(draftFile, JSON.stringify({ head: headSha, tree: treeKey(), words, at: new Date().toISOString() }) + '\n');
+      if (json) out(JSON.stringify({ drafted: true, commit: headSha, uncommitted, words }));
+      else out(`sawbuck: a drafted reason is kept for commit ${headSha.slice(0, 8)}${uncommitted ? ' and what is uncommitted on it' : ''}. It lets nothing through: the person sees it on a line they can edit when they run ${cli('check --allow')} in their own terminal, and what they send is their reason.`);
+      process.exit(0);
+    }
+    let drafted = null;
+    if (askReason) {
+      let kept = null; try { kept = JSON.parse(readFileSync(draftFile, 'utf8')); } catch {}
+      const mine = (!base && !head && kept && kept.head === headSha && (kept.tree || '') === treeKey() && typeof kept.words === 'string') ? kept.words : '';
+      if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) { out(`sawbuck: --allow needs your reason. Run ${cli('check --allow')} in your own terminal to write it${mine ? ': an agent left a draft for this commit, and you will see it there on a line you can edit' : ''}.`); process.exit(64); }
+      // the prompt goes to stderr, so --json keeps stdout to its one object; Ctrl-D or Ctrl-C gives no reason
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      const said = await new Promise((done) => { let answered = false; rl.on('close', () => { if (!answered) done(null); }); rl.on('SIGINT', () => rl.close()); rl.question(mine ? 'your reason (an agent drafted it: edit it, Enter sends it): ' : 'your reason: ', (ans) => { answered = true; rl.close(); done(ans); }); if (mine) rl.write(mine); });
+      const reason = String(said || '').replace(/\s+/g, ' ').trim();
+      if (!reason) { out('sawbuck: no reason given, so nothing was let through.'); process.exit(64); }
+      pass.push('--allow', reason);
+      if (mine) drafted = { drafted: true, edited: reason !== mine };
+    }
     // --working on a clean tree would read the tree against the commit it already is, and call that held
     if (pass.includes('--working') && !uncommitted) { out('sawbuck: nothing uncommitted to check, the working tree is clean. `sawbuck check` verifies the last commit.'); process.exit(64); }
     // nothing to verify yet: a clean tree with no previous commit to diff against (a fresh repo). Say so
@@ -406,7 +454,10 @@ switch (cmd) {
     }
     // what a person let through, and why, joins the record where sawbuck is attached (allowed.mjs): kept, and shown
     // with the prompt that names the test or path, the way a revert is. Under --json too; the output stays the report.
-    const kept = (rep.allowed && (rep.verdict === 'pass' || letGamedThrough)) ? recordAllowed(top, rep, { dirty, base: base || 'HEAD~1', head: head || 'HEAD' }) : null;
+    const kept = (rep.allowed && (rep.verdict === 'pass' || letGamedThrough)) ? recordAllowed(top, rep, { dirty, base: base || 'HEAD~1', head: head || 'HEAD', drafted }) : null;
+    // a draft is spent once a reason for its commit is taken (the first read of 0.3.0: deleted before the run, it was lost to a check that could not run)
+    // spent by a reason taken for its own commit and tree only (the second read: a reason for another span spent it)
+    if (rep.allowed && (rep.allowed.cleared || []).length && !base && !head && draftFile && existsSync(draftFile)) { try { const k = JSON.parse(readFileSync(draftFile, 'utf8')); if (k.head === headSha && (k.tree || '') === treeKey()) rmSync(draftFile); } catch {} }
     // The code is set and the process ends by itself, so what was printed is written first. Until 0.2.2 these two
     // endings were process.exit(): an exit drops what a pipe has not taken yet, and a report larger than a pipe holds
     // (a change that touches a few thousand test or fixture files) reached whoever read `check --json` cut at 65,536 bytes.
@@ -1474,7 +1525,10 @@ function refTips(repo) {
 // detach keeps .sawbuck/state.json as the record; this flag is how the plugin band and status tell "detached" from "watching"
 // the second copy of the hooks' state goes with the hooks, at once or when an open turn ends (guard.mjs)
 function detachSecondCopy(repo) {
-  const p = guardPath(repo); if (!p || !existsSync(p)) return;
+  const p = guardPath(repo); if (!p) return;
+  const draftAt = join(dirname(p), 'draft.json');   // an agent's drafted reason goes with detach, attached or not (0.3.0)
+  if (existsSync(draftAt)) { if (dry) planned.lines.set(draftAt, `delete  ${draftAt}  (an agent's drafted reason)`); else { try { rmSync(draftAt, { force: true }); } catch {} } }
+  if (!existsSync(p)) return;
   if (dry) { const open = turnOpen(readGuard(repo)); planned.lines.set(p, open ? `modify  ${p}  (a turn is open here: the second copy of the hooks' state stays until it ends)` : `delete  ${p}  (the second copy of the hooks' state)`); return; }
   if (detachGuard(repo)) say('sawbuck: a turn is open in this repo. It is still checked when it ends; the second copy of the hooks\' state (.git/sawbuck/guard.json) goes then.');
 }

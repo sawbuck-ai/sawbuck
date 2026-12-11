@@ -14,6 +14,8 @@
 //   --no-investigate  skip the git-history step (just the base contract)
 //   --force           overwrite an existing promptwheel.config.json
 //   --preset <name>   pass through to `promptwheel init`
+//   --merge           only the merge step: pull requests merge on their own once CI and Sawbuck pass (merge.mjs);
+//                     with --yes it makes the changes, with --dry-run it lists them
 
 import './pipe.mjs';
 import { writeAgentBlock } from './agent-block.mjs';
@@ -34,6 +36,9 @@ const repo = (() => { try { return execFileSync('git', ['rev-parse', '--show-top
 if (!repo) { process.stderr.write(`sawbuck: ${process.cwd()} is not a git repository (run init inside your project)\n`); process.exit(64); }
 
 const yes = has('--yes') || has('-y');
+// 0.3.0: the merge step alone, for a repository that has its contract (the owner's C117: part of sawbuck init)
+if (has('--merge')) { const { mergeStep } = await import('./merge.mjs'); process.exit(mergeStep(repo, { yes, dryRun: has('--dry-run') })); }
+if (has('--dry-run')) { process.stderr.write('sawbuck: --dry-run is for init --merge (it lists the merge step and changes nothing); init itself takes --wizard to look before it writes\n'); process.exit(64); }
 const forceWizard = has('--wizard');
 const investigate = !has('--no-investigate');
 const force = has('--force');
@@ -43,7 +48,7 @@ const preset = presetIdx > -1 ? argv[presetIdx + 1] : null;
 
 const cfgPath = join(repo, 'promptwheel.config.json');
 const priorExisted = existsSync(cfgPath);
-if (priorExisted && !force) { out('sawbuck init: promptwheel.config.json already exists. Pass --force to regenerate.'); process.exit(2); }
+if (priorExisted && !force) { out('sawbuck init: promptwheel.config.json already exists. Pass --force to regenerate. To let pull requests merge on their own once CI and Sawbuck pass: sawbuck init --merge'); process.exit(2); }
 const prior = priorExisted ? readFileSync(cfgPath, 'utf8') : null;
 const restore = () => { try { if (prior != null) writeFileSync(cfgPath, prior); else if (existsSync(cfgPath)) unlinkSync(cfgPath); } catch {} };
 
@@ -116,6 +121,7 @@ function report() {
   if (evidence) { out('\n  investigated this repo:'); for (const l of evidenceLines()) out(l); }
   out('\n  next:  sawbuck attach           # enforce the contract every commit');
   out('         sawbuck check            # verify your uncommitted changes now');
+  out('         sawbuck contract --full  # the pull request check; then sawbuck init --merge lets pull requests merge on their own');
 }
 
 function runWizard() {

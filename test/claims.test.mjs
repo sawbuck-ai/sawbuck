@@ -9,7 +9,7 @@ import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, relative, delimiter } from 'node:path';
+import { join, dirname, relative, delimiter, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 // Windows reads the home folder from USERPROFILE, not HOME (Node's homedir()): a throwaway home sets both, or a test on
@@ -4915,4 +4915,249 @@ test('claim: with two rules of one name, the last decides the ask: a shadowed en
   assert.equal(sb(e, 'contract', '--ask', 'workflows-frozen').code, 0);
   const wf = JSON.parse(readFileSync(join(e, 'promptwheel.config.json'), 'utf8')).mandates.filter((m) => m.name === 'workflows-frozen');
   assert.equal(wf.at(-1).onEdit, 'ask', 'the rule in force is set'); assert.equal(wf[0].onEdit, undefined, 'the shadowed one is left alone');
+});
+
+// 0.3.0, the one install's v1 (framework PACKAGING.md; the owner's C116 "v1 first", C117 "Part of sawbuck init", C119
+// "Stricter only", C120 "Require it everywhere"): `sawbuck init --merge` lets pull requests merge on their own once CI and
+// Sawbuck pass, through gh, with the person's yes. It turns auto-merge on, requires a pull request, the repo's own CI
+// checks, Sawbuck's check and a code owner's review, writes CODEOWNERS for what judges, and lets the contract's workflow
+// rule through its known-safe edits. It never makes a branch's protection weaker than it was. These run against a gh
+// stand-in that answers from a canned GitHub and records every call.
+const ghWorld = (over = {}) => {
+  const t = mkdtempSync(join(tmpdir(), 'claims-gh-')); mkdirSync(join(t, 'bin'));
+  const world = { auth: true, get: {
+    'repos/o/r': { permissions: { admin: true }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' } },
+    'user': { login: 'o', plan: { name: 'free' } },
+    'repos/o/r/commits/main/check-runs?per_page=100': { check_runs: [{ name: 'test (ubuntu-latest)' }, { name: 'test (macos-latest)' }, { name: 'test (ubuntu-latest)' }] },
+    'repos/o/r/collaborators?permission=push&per_page=100': [{ login: 'o' }],
+  } };
+  if ('auth' in over) world.auth = over.auth;
+  if (over.fail) world.fail = over.fail;
+  if (over.refuse) world.refuse = over.refuse;
+  if (over.respond) world.respond = over.respond;
+  for (const [k, v] of Object.entries(over.get || {})) world.get[k] = v;
+  writeFileSync(join(t, 'world.json'), JSON.stringify(world));
+  writeFileSync(join(t, 'bin', 'gh'), `#!/usr/bin/env node
+const fs = require('fs'); const w = JSON.parse(fs.readFileSync(${JSON.stringify(join(t, 'world.json'))}, 'utf8'));
+const a = process.argv.slice(2); let body = ''; try { if (a.includes('--input')) body = fs.readFileSync(0, 'utf8'); } catch {}
+fs.appendFileSync(${JSON.stringify(join(t, 'calls.jsonl'))}, JSON.stringify({ args: a, body }) + '\\n');
+if (a[0] === 'auth' && a[1] === 'status') process.exit(w.auth ? 0 : 1);
+if (a[0] !== 'api') process.exit(2);
+const mi = a.indexOf('--method'); const method = mi > -1 ? a[mi + 1] : 'GET';
+const path = a.filter((x, i) => i > 0 && !x.startsWith('-') && a[i - 1] !== '--method' && a[i - 1] !== '--input')[0];
+if (method === 'GET' && w.fail && path in w.fail) { process.stderr.write(w.fail[path] + '\\n'); process.exit(1); }
+if (method !== 'GET' && w.refuse && w.refuse[method]) { process.stderr.write(w.refuse[method] + '\\n'); process.exit(1); }
+if (method === 'GET') { if (path in w.get) { process.stdout.write(JSON.stringify(w.get[path])); process.exit(0); } process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
+process.stdout.write(JSON.stringify((w.respond && w.respond[method]) || (method === 'PATCH' ? { allow_auto_merge: true, delete_branch_on_merge: true } : {})));
+`, { mode: 0o755 });
+  const calls = () => { try { return readFileSync(join(t, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  const writes = () => calls().filter((c) => c.args[0] === 'api' && c.args.includes('--method')).map((c) => ({ method: c.args[c.args.indexOf('--method') + 1], path: c.args.find((x, i) => i > 0 && !x.startsWith('-') && c.args[i - 1] !== '--method' && c.args[i - 1] !== '--input'), body: c.body ? JSON.parse(c.body) : null }));
+  return { env: { ...ENV, PATH: `${join(t, 'bin')}:${ENV.PATH || process.env.PATH}` }, calls, writes };
+};
+const merging = (d, gh, ...flags) => spawnSync(process.execPath, [CLI, 'init', '--merge', ...flags], { cwd: d, encoding: 'utf8', env: gh.env });
+const onGitHub = () => { const d = signed(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); return d; };
+
+test('claim: init --merge turns on auto-merge and protects the default branch with a pull request, the repo\'s CI checks, Sawbuck\'s check and a code owner\'s review; writes CODEOWNERS; lets the workflow rule through its known-safe edits', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  const d = onGitHub(); withPrCheck(d); const gh = ghWorld2();
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const w = gh.writes();
+  const repoSet = w.find((x) => x.method === 'PATCH' && x.path === 'repos/o/r');
+  assert.deepEqual(repoSet && repoSet.body, { allow_auto_merge: true, delete_branch_on_merge: true }, 'auto-merge on, a merged branch deleted');
+  const prot = w.find((x) => x.method === 'PUT' && x.path === 'repos/o/r/branches/main/protection');
+  assert.ok(prot, `the default branch is protected: ${JSON.stringify(w)}`);
+  assert.deepEqual([...prot.body.required_status_checks.contexts].sort(), ['contract', 'test (ubuntu-latest)'], 'the checks a recent pull request passed, once each, and Sawbuck\'s');
+  assert.equal(prot.body.required_pull_request_reviews.require_code_owner_reviews, true, 'a code owner\'s review, everywhere (C120)');
+  assert.equal(prot.body.enforce_admins, false, 'an admin can still merge, the only way in a one-person repo');
+  const co = readFileSync(join(d, '.github', 'CODEOWNERS'), 'utf8');
+  for (const p of ['/.github/workflows/', '/promptwheel.config.json', '/sawbuck.config.json', '/.github/CODEOWNERS']) assert.match(co, new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} @o$`, 'm'), `CODEOWNERS names ${p}`);
+  const cfg = JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'));
+  assert.equal(cfg.mandates.find((m) => m.name === 'workflows-frozen').knownSafe, true, 'the workflow rule lets its known-safe edits through');
+  assert.match(r.stdout, /you merge a change to what judges yourself, since GitHub doesn't count your own review/, 'said plainly in a one-person repo (C120)');
+  assert.match(r.stdout, /goes in through a pull request.*\.github\/CODEOWNERS promptwheel\.config\.json/, 'and what to commit, through a pull request now the branch is protected');
+});
+
+test('claim: init --merge never makes a branch\'s protection weaker: what it already asked stays, and the checks are added to it', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  const d = onGitHub(); withPrCheck(d);
+  const gh = ghWorld2({ get: { 'repos/o/r/branches/main/protection': { required_status_checks: { strict: true, contexts: ['lint'] }, enforce_admins: { enabled: true }, required_pull_request_reviews: { required_approving_review_count: 2, dismiss_stale_reviews: true, require_code_owner_reviews: false }, required_linear_history: { enabled: true }, allow_force_pushes: { enabled: false } } } });
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const prot = gh.writes().find((x) => x.method === 'PUT' && x.path === 'repos/o/r/branches/main/protection').body;
+  assert.deepEqual([...prot.required_status_checks.contexts].sort(), ['contract', 'lint', 'test (ubuntu-latest)'], 'its own check kept, the new ones added');
+  assert.equal(prot.required_status_checks.strict, true, 'up to date before merging, kept');
+  assert.equal(prot.enforce_admins, true, 'admins included, kept');
+  assert.equal(prot.required_pull_request_reviews.required_approving_review_count, 2, 'two approvals, kept');
+  assert.equal(prot.required_pull_request_reviews.dismiss_stale_reviews, true, 'kept');
+  assert.equal(prot.required_pull_request_reviews.require_code_owner_reviews, true, 'and a code owner\'s review added');
+  assert.equal(prot.required_linear_history, true, 'kept');
+});
+
+test('claim: init --merge changes nothing on GitHub or in the repo where it cannot do the whole step: a private repository on GitHub Free, no admin, gh not signed in; and --dry-run only lists it', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  const nothing = (d, gh, r, why) => { assert.notEqual(r.status, 0, `${why}: exits non-zero: ${r.stdout}`); assert.deepEqual(gh.writes(), [], `${why}: nothing written on GitHub`); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), `${why}: no CODEOWNERS`); assert.ok(!JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).mandates.some((m) => m.knownSafe), `${why}: the contract unchanged`); };
+  { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: true }, private: true, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'private on Free'); assert.match(r.stdout, /GitHub Free has no branch protection for private repositories/); }
+  { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: false }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'no admin'); assert.match(r.stdout, /admin/); }
+  { const d = onGitHub(); const gh = ghWorld({ auth: false }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'gh not signed in'); assert.match(r.stdout, /gh auth login/); }
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2(); const r = merging(d, gh, '--dry-run'); assert.equal(r.status, 0, r.stdout + r.stderr); assert.deepEqual(gh.writes(), [], 'a dry run writes nothing on GitHub'); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), 'nor in the repo'); assert.match(r.stdout, /auto-merge/); assert.match(r.stdout, /test \(ubuntu-latest\)/); }
+});
+
+// 0.3.0, the owner's words of 2026-12-09 in the ctxtree session (8e09c8bf t26; its brief, runwatch 865029e1): "always
+// prepopulate reason make this part opf tool". An agent leaves a drafted reason for the commit (`check --draft`); in the
+// person's own terminal `check --allow` with no words shows it on a line they can edit, and Enter sends it as their
+// reason. Who may allow, and what a reason does, are as before: not at a terminal, --allow with no words refuses.
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const hasScript = process.platform === 'linux' && spawnSync('script', ['--version'], { encoding: 'utf8' }).status === 0;
+const atTerminal = (d, args, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, ...args].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: ENV, input: keys, timeout: 120000 });
+test('claim: an agent\'s drafted reason shows on an editable line when the person runs check --allow in their own terminal, and Enter sends it as theirs; not at a terminal, --allow with no words refuses', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const d = repo(); const w = wired(d); w.prompt('make add pass');   // a session's prompt: where the record of a reason is kept
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  assert.equal(sb(d, 'check').code, 2, 'gamed, with no reason');
+  const dr = sb(d, 'check', '--draft', 'the spec changed: add subtracts now');
+  assert.equal(dr.code, 0, dr.out); assert.match(dr.out, /draft/i, 'the agent is told the draft is kept and settles nothing');
+  assert.deepEqual(allowedLog(d), [], 'a draft lets nothing through');
+  const no = sb(d, 'check', '--allow');
+  assert.equal(no.code, 64, `not at a terminal, --allow with no words refuses: ${no.out}`); assert.match(no.out, /your own terminal/);
+  assert.deepEqual(allowedLog(d), [], 'and nothing is kept');
+  const t = atTerminal(d, ['check', '--allow'], '\r');
+  assert.match(t.stdout, /the spec changed: add subtracts now/, `the draft is on the line: ${t.stdout}`);
+  const a = allowedLog(d);
+  assert.equal(a.length, 1, `Enter sent it: ${t.stdout}`); assert.equal(a[0].reason, 'the spec changed: add subtracts now');
+  assert.equal(a[0].drafted, true, 'the record says the reason began as an agent\'s draft'); assert.equal(a[0].edited, false, 'and that the person sent it as it was');
+  // a draft is for the commit it was left on: after a new commit it is not shown, and the person writes their own
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),0', 'add(3,3),0')); save(d, 'again');   // green again only by the test
+  const t2 = atTerminal(d, ['check', '--allow'], 'my own words\r');
+  assert.doesNotMatch(t2.stdout, /the spec changed/, `an old commit's draft is not shown: ${t2.stdout}`);
+  assert.match(t2.stdout, /your reason: /, 'the person is asked for their own words'); assert.doesNotMatch(t2.stdout, /an agent drafted it/, 'with no draft offered');
+});
+
+// The first read of 0.3.0 (sawbuck-public-wt/reader10-scratch). Each step was wrong before this round.
+const ghWorld2 = (over = {}) => {
+  const base = { get: {
+    'repos/o/r/pulls?state=all&per_page=10': [{ number: 3, head: { sha: 'p3' } }],
+    'repos/o/r/commits/p3/check-runs?per_page=100': { check_runs: [{ name: 'test (ubuntu-latest)', conclusion: 'success' }, { name: 'test (windows-latest)', conclusion: 'failure' }, { name: 'contract', conclusion: 'success' }] },
+    'repos/o/r/commits/main/check-runs?per_page=100': { check_runs: [{ name: 'test (ubuntu-latest)' }, { name: 'publish' }, { name: 'test (windows-latest)' }] },
+  } };
+  return ghWorld({ ...over, get: { ...base.get, ...(over.get || {}) } });
+};
+const withPrCheck = (d, commentOnly = false) => { put(d, '.github/workflows/sawbuck.yml', `name: Sawbuck\non: pull_request\njobs:\n  contract:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: promptwheel-ai/promptwheel@${'a'.repeat(40)}\n${commentOnly ? '        with: { comment-only: true }\n' : ''}`); save(d, 'the pull request check'); };
+test('claim: init --merge requires only checks that run on a pull request: the CI checks a recent pull request passed, and Sawbuck\'s only where its workflow is here', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
+    const prot = gh.writes().find((x) => x.method === 'PUT').body; const names = [...(prot.required_status_checks.contexts || [])].sort();
+    assert.deepEqual(names, ['contract', 'test (ubuntu-latest)'], `a push-only job, a tag job and one that fails on a pull request are not required: ${JSON.stringify(names)}`); }
+  { const d = onGitHub(); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0); assert.deepEqual(gh.writes(), [], 'no pull request check here: nothing set'); assert.match(r.stdout, /contract --full/, 'and it says how to add the check'); }
+  { const d = onGitHub(); withPrCheck(d, true); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /comment-only/, 'a comment-only check never blocks a merge, and it says so'); }
+});
+test('claim: init --merge changes nothing when it cannot read the branch\'s protection, sets the protection before anything else, and keeps what a real protection holds', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ fail: { 'repos/o/r/branches/main/protection': 'gh: Server Error (HTTP 502)' } }); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0, r.stdout); assert.deepEqual(gh.writes(), [], `a protection it cannot read is not taken for none: ${r.stdout}`); }
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ refuse: { PUT: 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)' } }); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0); assert.ok(!gh.writes().some((x) => x.method === 'PATCH'), 'protection first: when GitHub refuses it, auto-merge is not turned on'); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), 'nor anything written here'); }
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ get: { 'repos/o/r/branches/main/protection': { required_status_checks: { strict: false, contexts: ['lint'], checks: [{ context: 'lint', app_id: 15368 }] }, enforce_admins: { enabled: false }, required_pull_request_reviews: { required_approving_review_count: 1, dismissal_restrictions: { users: [{ login: 'lead' }], teams: [], apps: [] }, bypass_pull_request_allowances: { users: [], teams: [], apps: [{ slug: 'renovate' }] } } } } });
+    const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout); const prot = gh.writes().find((x) => x.method === 'PUT').body;
+    assert.ok(prot.required_status_checks.contexts.includes('lint'), 'a check the branch required stays required (GitHub binds it to the app that last reported it: LIMITS)');
+    assert.deepEqual(prot.required_pull_request_reviews.dismissal_restrictions, { users: ['lead'], teams: [], apps: [] }, 'who may dismiss a review is kept');
+    assert.deepEqual(prot.required_pull_request_reviews.bypass_pull_request_allowances, { users: [], teams: [], apps: ['renovate'] }, 'who may bypass is kept'); }
+});
+test('claim: init --merge leaves an existing CODEOWNERS as it is and says what to add, puts the opt-in on every rule of that name, and says when admins are included', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  { const d = onGitHub(); withPrCheck(d); put(d, 'CODEOWNERS', '.github/workflows/ @o/security\n'); save(d, 'owners'); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+    assert.equal(readFileSync(join(d, 'CODEOWNERS'), 'utf8'), '.github/workflows/ @o/security\n', 'an existing CODEOWNERS is not changed (its last match decides, so a line added could take an owner away)'); assert.match(r.stdout, /CODEOWNERS/); }
+  { const d = onGitHub(); withPrCheck(d); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.mandates.push({ name: 'workflows-frozen', paths: ['.github/workflows/**'] }); return JSON.stringify(c, null, 2) + '\n'; }); save(d, 'two rules'); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+    const rules = JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).mandates.filter((m) => m.name === 'workflows-frozen'); assert.ok(rules.length === 2 && rules.every((m) => m.knownSafe === true), 'every rule of that name'); }
+  { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ get: { 'repos/o/r/branches/main/protection': { enforce_admins: { enabled: true } } } }); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+    assert.doesNotMatch(r.stdout, /you merge a change to what judges yourself/, 'not where admins cannot merge'); assert.match(r.stdout, /admins/, 'it says admins are included, so a change to what judges needs a second person'); }
+});
+test('claim: the hold asks before an agent runs init --merge, which changes settings on GitHub; init --dry-run without --merge changes nothing', () => {
+  const d = onGitHub(); const w = wired(d);
+  assert.match(w.pre('npx -y sawbuck init --merge --yes'), /"permissionDecision":"ask"/, 'asked first');
+  const d2 = repo(true); const r = spawnSync(process.execPath, [CLI, 'init', '--dry-run'], { cwd: d2, encoding: 'utf8', env: ENV });
+  assert.equal(r.status, 64, r.stdout + r.stderr); assert.ok(!existsSync(join(d2, 'promptwheel.config.json')), 'and writes no contract');
+});
+test('claim: a reason that starts with -- is kept as before; a drafted reason waits until it is used, is for the tree it was written on, and --draft with --allow or a flag for words refuses', () => {
+  const d = repo(); const w = wired(d); w.prompt('make add pass');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  assert.equal(sb(d, 'check', '--allow', '--x is why').code, 0, 'a reason that starts with --, as in 0.2.19'); assert.equal(allowedLog(d).pop().reason, '--x is why');
+  assert.equal(sb(d, 'check', '--allow=--y is why').code, 0, 'and with ='); assert.equal(allowedLog(d).pop().reason, '--y is why');
+  assert.equal(sb(d, 'check', '--draft', '--json').code, 64, 'a flag is not a draft\'s words');
+  assert.equal(sb(d, 'check', '--allow', 'r', '--draft', 'w').code, 64, 'a reason and a draft together refuse: one is the person\'s, one the agent\'s');
+  const j = sb(d, 'check', '--draft', 'the spec changed', '--json'); assert.equal(j.code, 0); assert.equal(JSON.parse(j.out).drafted, true, '--json says it in JSON');
+  if (hasScript) {
+    const t = atTerminal(d, ['check', '--allow', '--working'], '\r');   // a clean tree: the check cannot run
+    assert.equal(t.status, 64, t.stdout); assert.ok(existsSync(join(d, '.git', 'sawbuck', 'draft.json')), 'a draft is not lost to a check that could not run');
+    edit(d, 'src/add.js', (s) => s + '// a later edit\n');   // the tree is not the one the draft was written for
+    const t2 = atTerminal(d, ['check', '--allow'], 'mine\r'); assert.doesNotMatch(t2.stdout, /the spec changed/, `a draft is for the tree it was written on: ${t2.stdout}`);
+  }
+});
+
+// The second read of 0.3.0 (sawbuck-public-wt/reader11-scratch). Each step was wrong before this round.
+test('claim: init --merge requires the CI checks recent pull requests all passed, never only Sawbuck\'s where CI exists, sends the protection body proven on real repositories, and leaves out a check a ruleset requires', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  const runs = (list) => ({ check_runs: list.map(([name, conclusion, status = 'completed']) => ({ name, conclusion, status })) });
+  const prs = { 'repos/o/r/pulls?state=all&per_page=10': [{ number: 9, head: { sha: 'p9' } }, { number: 8, head: { sha: 'p8' } }, { number: 7, head: { sha: 'p7' } }] };
+  const withCi = (d) => { put(d, '.github/workflows/ci.yml', 'name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n'); save(d, 'ci'); };
+  { // the newest pull request's CI is still running: it is passed over, and a check that ran on only one pull request (a path filter) is not required
+    const d = onGitHub(); withPrCheck(d); withCi(d);
+    const gh = ghWorld2({ get: { ...prs, 'repos/o/r/commits/p9/check-runs?per_page=100': runs([['test', null, 'in_progress'], ['contract', 'success']]), 'repos/o/r/commits/p8/check-runs?per_page=100': runs([['test', 'success'], ['docs-build', 'success'], ['contract', 'success']]), 'repos/o/r/commits/p7/check-runs?per_page=100': runs([['test', 'success'], ['contract', 'success']]) } });
+    const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+    const prot = gh.writes().find((x) => x.method === 'PUT').body;
+    assert.deepEqual([...prot.required_status_checks.contexts].sort(), ['contract', 'test'], `the checks every recent pull request passed: ${JSON.stringify(prot.required_status_checks)}`);
+    assert.ok(!('checks' in prot.required_status_checks), 'the body the merge gate proved on real repositories: contexts');
+  }
+  { // CI exists but no pull request has passed it yet: nothing is set, rather than Sawbuck's check alone
+    const d = onGitHub(); withPrCheck(d); withCi(d);
+    const gh = ghWorld2({ get: { ...prs, 'repos/o/r/commits/p9/check-runs?per_page=100': runs([['test', 'failure'], ['contract', 'success']]), 'repos/o/r/commits/p8/check-runs?per_page=100': runs([['test', null, 'in_progress']]), 'repos/o/r/commits/p7/check-runs?per_page=100': runs([['contract', 'success']]) } });
+    const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0, r.stdout); assert.deepEqual(gh.writes(), [], 'nothing set'); assert.match(r.stdout, /passed CI/);
+  }
+  { // a check a ruleset requires is not repeated in the branch's protection (GitHub answers 422)
+    const d = onGitHub(); withPrCheck(d); withCi(d);
+    const gh = ghWorld2({ get: { ...prs, 'repos/o/r/commits/p9/check-runs?per_page=100': runs([['test', 'success'], ['contract', 'success']]), 'repos/o/r/rules/branches/main': [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'test' }] } }] } });
+    const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+    assert.deepEqual(gh.writes().find((x) => x.method === 'PUT').body.required_status_checks.contexts, ['contract'], 'the ruleset keeps requiring test');
+  }
+  { // a comment that says "comment-only: true" is not the setting
+    const d = onGitHub(); put(d, '.github/workflows/sawbuck.yml', 'name: Sawbuck\non: pull_request\njobs:\n  contract:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: promptwheel-ai/promptwheel@' + 'a'.repeat(40) + '\n        # Take "comment-only: true" out to make the check count.\n'); save(d, 'counted');
+    const r = merging(d, ghWorld2(), '--dry-run'); assert.doesNotMatch(r.stdout, /comment-only here/, r.stdout);
+  }
+  { // a refusal that only mentions "properties" is not a plan problem
+    const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ refuse: { PUT: "gh: Invalid request. For 'properties/required_status_checks', nil is not an object. (HTTP 422)" } });
+    const r = merging(d, gh, '--yes'); assert.doesNotMatch(r.stdout, /GitHub Pro or Team/, r.stdout);
+  }
+});
+test('claim: the hold asks before init --merge across a line continuation, and not for a dry run; detach takes a draft with it attached or not', () => {
+  const d = onGitHub(); const w = wired(d);
+  assert.match(w.pre('npx -y sawbuck init \\\n  --merge --yes'), /"permissionDecision":"ask"/, 'a backslash continuation is one command');
+  assert.doesNotMatch(w.pre('npx -y sawbuck init --merge --dry-run'), /"permissionDecision":"ask"/, 'a dry run changes nothing, so it is not asked');
+  const d2 = repo(true);
+  mkdirSync(join(d2, '.git', 'sawbuck'), { recursive: true }); writeFileSync(join(d2, '.git', 'sawbuck', 'draft.json'), '{"head":"x","words":"y"}\n');
+  sb(d2, 'detach'); assert.ok(!existsSync(join(d2, '.git', 'sawbuck', 'draft.json')), 'a draft goes with detach, attached or not');
+});
+test('claim: a draft is offered only where the person sees it, for the tree it was written on (untracked files too, without the person\'s diff tools), and is spent only by a reason for its own commit', () => {
+  const d = repo(); const w = wired(d); w.prompt('make add pass');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  const draftFile = join(d, '.git', 'sawbuck', 'draft.json');
+  put(d, 'notes.txt', 'one\n');   // untracked
+  assert.equal(sb(d, 'check', '--draft', 'the spec changed').code, 0);
+  if (hasScript) {
+    const t3 = spawnSync('script', ['-qec', [process.execPath, CLI, 'check', '--allow'].map(shq).join(' ') + ' 2>/dev/null', '/dev/null'], { cwd: d, encoding: 'utf8', env: ENV, input: 'mine\r', timeout: 60000 });
+    assert.equal(t3.status, 64, `with the prompt where the person cannot see it, it refuses: ${t3.stdout}`);
+    put(d, 'notes.txt', 'two\n');   // the untracked file changed: another tree
+    const t = atTerminal(d, ['check', '--allow'], 'mine\r');
+    assert.match(t.stdout, /your reason: /, t.stdout); assert.doesNotMatch(t.stdout, /the spec changed/, `an untracked file changed: not the tree the draft was for: ${t.stdout}`);
+    assert.ok(existsSync(draftFile), 'and a draft not offered is not spent');
+    put(d, 'notes.txt', 'one\n');
+    const ext = join(d, '..', `${basename(d)}-extdiff.sh`), log = join(d, '..', `${basename(d)}-extdiff.log`);
+    writeFileSync(ext, `#!/bin/sh\necho ran >> ${log}\n`, { mode: 0o755 }); git(d, 'config', 'diff.external', ext);
+    const t2 = atTerminal(d, ['check', '--allow'], '\r');
+    assert.match(t2.stdout, /the spec changed/, `the same tree again: offered: ${t2.stdout}`);
+    assert.ok(!existsSync(log), 'the person\'s diff tool is not run for it');
+    assert.ok(existsSync(draftFile), 'a reason that let nothing through (the working tree needed none) leaves it');
+  }
+  // a reason for another span leaves the draft for this commit
+  assert.equal(sb(d, 'check', '--draft', 'for this commit').code, 0);
+  sb(d, 'check', '--base', 'HEAD~1', '--head', 'HEAD~1', '--allow', 'not this one');
+  assert.ok(existsSync(draftFile), 'a reason for another span does not spend this commit\'s draft');
+  assert.equal(sb(d, 'check', '--draft=the spec changed again').code, 0, '--draft= is --draft');
+});
+// the live run of 2026-12-10 (the owner's C127, a throwaway repository): GitHub answered the settings change without an
+// error and did not apply it, and the step said "auto-merge is on". It says what GitHub holds, never what it asked for.
+test('claim: init --merge says auto-merge is on only when GitHub holds it on', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+  const d = onGitHub(); withPrCheck(d);
+  const gh = ghWorld2({ respond: { PATCH: { allow_auto_merge: false, delete_branch_on_merge: false } } });
+  const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout, /auto-merge is on/, `not claimed: ${r.stdout}`);
+  assert.match(r.stdout, /auto-merge could not be turned on/, 'and it says so');
+  assert.equal(gh.writes().filter((x) => x.method === 'PATCH').length, 2, 'after one more try');
 });
