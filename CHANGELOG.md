@@ -13,7 +13,7 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **A record of your yes and a set of checks, not a lock.** LIMITS says what it does not hold against, and that a pause
   does not stop pull requests that merge on their own.
 
-## 0.3.0 (unreleased): pull requests that merge on their own
+## 0.3.0 (2026-12-10): pull requests that merge on their own
 
 - **`sawbuck init --merge`** lets pull requests merge on their own once CI and Sawbuck pass. Through gh, with `--yes`:
   - it turns on auto-merge, and a merged branch is deleted;
