@@ -47,8 +47,14 @@ export function sh(cmd, cwd, { timeoutS = 1800, env = process.env, keep, whole =
     } catch { /* the log is a help, never a reason to stop */ }
   }
   out = out.trim();
-  return { rc, out: whole ? out : out.slice(-1500), secs: Math.round((Date.now() - at) / 1000) };
+  // stdout alone too, for a command whose output is read as data: npm 11 warns on stderr about an old setting in the
+  // user's .npmrc, and that warning, joined after npm pack's JSON, made it unreadable (sawbuck 0.4.0's publish run)
+  return { rc, out: whole ? out : out.slice(-1500), stdout: p.stdout ?? '', secs: Math.round((Date.now() - at) / 1000) };
 }
+
+/** The last line a command printed on stdout: a version, a size, the bytes a registry serves. A warning on stderr is
+ * not it (npm 11's "Unknown user config", sawbuck 0.4.0's publish run). */
+export const lastLine = (r) => String(r?.stdout ?? '').trim().split('\n').at(-1).trim();
 
 /** A repository's folder, or a tool's name the lane knows: its newest request's repository. */
 export function resolveRepo(arg, store) {
@@ -132,10 +138,10 @@ export function request(arg, opts = {}) {
     step(`the commit is on ${remote}/${branch}`, on, f.rc ? f.out.slice(0, 200) : on ? '' : `${commit.slice(0, 10)} is not in ${remote}/${branch}: push or merge it first`);
   }
 
-  let rc; let out;
-  if (m.version === 'ask') ({ rc, out } = given ? { rc: 0, out: String(given) } : { rc: 64, out: `this tool's version is in no file: ${cli(`release request ${repo} --version X.Y.Z`)}` });
-  else ({ rc, out } = sh(m.version, repo, { timeoutS: 120, env }));
-  const version = rc === 0 && out ? out.split('\n').at(-1).trim() : '';
+  let rc; let out; let stdout;
+  if (m.version === 'ask') ({ rc, out, stdout } = given ? { rc: 0, out: String(given), stdout: String(given) } : { rc: 64, out: `this tool's version is in no file: ${cli(`release request ${repo} --version X.Y.Z`)}`, stdout: '' });
+  else ({ rc, out, stdout } = sh(m.version, repo, { timeoutS: 120, env }));
+  const version = rc === 0 && stdout.trim() ? lastLine({ stdout }) : '';
   const good = versionReads(version);
   step('the version reads', good, good ? version : `the version command gave: ${JSON.stringify(out.slice(0, 200))} (exit ${rc})`);
   const tag = good ? tagFor(m, version) : '';
@@ -160,7 +166,7 @@ export function request(arg, opts = {}) {
     const t = mkdtempSync(join(tmpdir(), 'release-packed-'));
     const p = sh(`npm pack --json --pack-destination "${t}"`, repo, { timeoutS: 600, env, whole: true });
     let info;
-    try { info = JSON.parse(p.out.slice(p.out.indexOf('[')))[0]; } catch { return (pack = { tmp: t, error: `npm pack did not say what it made (exit ${p.rc}): ${p.out.slice(-200)}` }); }
+    try { info = JSON.parse(p.stdout.slice(p.stdout.indexOf('[')))[0]; } catch { return (pack = { tmp: t, error: `npm pack did not say what it made (exit ${p.rc}): ${p.out.slice(-200)}` }); }
     let tgz = join(t, info.filename.replace(/\//g, '-').replace(/^@/, ''));
     if (!existsSync(tgz)) tgz = readdirSync(t).filter((x) => x.endsWith('.tgz')).map((x) => join(t, x))[0] ?? tgz;
     const home = join(t, 'installed'); mkdirSync(home);

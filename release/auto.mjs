@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname, relative, sep, resolve as absolute } from 'node:path';
 import { realpathSync } from 'node:fs';
-import { git, sh, request, resolveRepo, tagTaken } from './request.mjs';
+import { git, sh, request, resolveRepo, tagTaken, lastLine } from './request.mjs';
 import { readManifest, tagFor, versionReads, shipsFiles } from './checks.mjs';
 import { held, heldElsewhere } from './state.mjs';
 import { recordYes, sessionTranscript } from './approve.mjs';
@@ -139,8 +139,8 @@ export function autoChecks(store, repo, m, version, opts = {}) {
   if (String(m.ships ?? '').startsWith('npm pack') && last) {
     const a = sh(opts.sizeLast ?? `npm view ${pkg}@${last} dist.unpackedSize`, repo, { timeoutS: 60, env });
     const b = sh(opts.sizeNow ?? 'npm pack --dry-run --json --ignore-scripts', repo, { timeoutS: 300, env, whole: true });
-    const wasN = Number(a.out.split('\n').at(-1)); let nowN = Number(b.out.split('\n').at(-1));
-    if (!Number.isFinite(nowN)) { try { nowN = JSON.parse(b.out.slice(b.out.indexOf('[')))[0].unpackedSize; } catch { nowN = NaN; } }
+    const wasN = Number(lastLine(a)); let nowN = Number(lastLine(b));
+    if (!Number.isFinite(nowN)) { try { nowN = JSON.parse(b.stdout.slice(b.stdout.indexOf('[')))[0].unpackedSize; } catch { nowN = NaN; } }
     if (a.rc === 0 && b.rc === 0 && Number.isFinite(wasN) && Number.isFinite(nowN)) add(`size ${nowN} bytes, the last release ${wasN}`, nowN <= wasN * 1.5, 'more than half again');
     else add('its size could be compared', false, 'npm did not say the last release\'s size, or the pack\'s');
   }
@@ -153,7 +153,7 @@ export function autoOne(store, repoArg, opts = {}) {
   const repo = realpathSync(absolute(resolveRepo(repoArg, store))); const m = readManifest(repo);
   if (m.release) return { released: false, said: [`auto: ${m.name}: its release is its own command, cut from a branch: not automatic yet`] };
   const v = m.version === 'ask' ? { rc: 1, out: '' } : sh(m.version, repo, { timeoutS: 120, env });
-  const version = v.rc === 0 && v.out ? v.out.split('\n').at(-1).trim() : '';
+  const version = v.rc === 0 ? lastLine(v) : '';
   if (!versionReads(version)) return { released: false, said: [`auto: ${m.name}: its version does not read (a version in no file is said at a request, by hand)`] };
   const checks = autoChecks(store, repo, m, version, opts);
   for (const c of checks) said.push(`  ${c.ok ? 'ok    ' : 'NOT ok'} ${c.what}${c.said && !c.ok ? `: ${c.said}` : ''}`);
@@ -220,7 +220,7 @@ export function autoAll(store, root, opts = {}) {
     names.add(m.name);
     const { here, why } = autoWorktree(store, d, m, env);
     if (!here) { said.push(`auto: ${m.name}: ${why}: skipped`); continue; }
-    const v = sh(m.version, here, { timeoutS: 120, env }); const version = v.rc === 0 && v.out ? v.out.split('\n').at(-1).trim() : '';
+    const v = sh(m.version, here, { timeoutS: 120, env }); const version = v.rc === 0 ? lastLine(v) : '';
     if (!versionReads(version) || tagTaken(here, m.remote ?? 'origin', tagFor(m, version), env)) continue;
     seen += 1; said.push(`auto: ${m.name} ${version} is ahead of its last tag${dry ? ' (dry: only the checks that come first)' : ''}`);
     try {
