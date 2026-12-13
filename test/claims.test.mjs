@@ -2251,6 +2251,18 @@ test('claim: a profile exported on one machine imports on another: personal rule
   assert.deepEqual(JSON.parse(readFileSync(join(b, '.sawbuck/config.json'), 'utf8')).holds.outward, ['\\bdeploy']);
   assert.match(run(b).stdout, /2 lines in .*CLAUDE\.md|3 lines in .*CLAUDE\.md/); assert.match(run(b).stdout, /15 built in \+ 1 of yours/);
 });
+// token-usage's ask (7bb10590): the profile names what holds.allow lets through, and a name in it that still asks
+test('claim: the profile lists what your holds.allow lets through, and a name there that still asks', () => {
+  const h = mkdtempSync(join(tmpdir(), 'claims-home-'));
+  const prof = () => spawnSync(process.execPath, [CLI, 'profile'], { cwd: h, encoding: 'utf8', env: { ...ENV, ...homeOf(h) } }).stdout || '';
+  assert.doesNotMatch(prof(), /holds\.allow/, 'nothing said when there is no list');
+  put(h, '.sawbuck/config.json', JSON.stringify({ holds: { allow: ['gh pr create', 'gh pr merge', 'gh issue comment', 'gh pr create'] } }));
+  const o = prof();
+  assert.match(o, lit('              holds.allow lets through: gh pr create, gh issue comment\n'), o);
+  assert.match(o, lit('              holds.allow names gh pr merge, which still asks: only gh pr create, gh pr comment and gh issue comment can be named\n'), o);
+  put(h, '.sawbuck/config.json', JSON.stringify({ holds: { off: true, allow: ['gh pr create'] } }));
+  assert.doesNotMatch(prof(), /holds\.allow/, 'with the questions off on this machine, nothing to let through');
+});
 test('claim: the scratchpad report reads only: it writes no file', () => { const h = steerHome([]); steersOut(h); assert.deepEqual(readdirSync(join(h, '.claude/plugins/store')), ['sawbuck-reins_x.json']); assert.ok(!existsSync(join(h, '.sawbuck'))); });
 
 // ------------------------------------------------------------ finding the rules nobody wrote
