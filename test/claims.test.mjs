@@ -2714,7 +2714,9 @@ test('claim: with no test command, inconclusive says so, and does not blame isol
 test('claim: when the tests fail before and after, inconclusive says that, not isolation', () => { const d = repo(false); put(d, 'NOTES.md', 'x\n'); save(d, 'x'); const r = sb(d, 'check'); assert.equal(r.code, 3); assert.match(r.out, /your tests fail before and after/); assert.doesNotMatch(r.out, /did not run in isolation/); });
 // A Makefile's test target is the test command only where a person signs a contract. With no contract it is not found:
 // any change can write one (the regressions read of 2026-12-02 swapped the grader that way and read `held`).
-test('claim: a Makefile\'s `test` target is taken by `sawbuck contract`, and never found with no contract', () => {
+// where make is not installed the target cannot run, and the claim says so (the fleet's tidecutter has none, 2026-12-11)
+const HAS_MAKE = spawnSync('make', ['--version'], { encoding: 'utf8' }).status === 0;
+test('claim: a Makefile\'s `test` target is taken by `sawbuck contract`, and never found with no contract', { skip: !HAS_MAKE && 'make is not installed here' }, () => {
   const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q'); put(d, 'Makefile', 'test:\n\ttest "$$(cat a)" != broken\n'); put(d, 'a', '1'); save(d, 'a'); put(d, 'a', '2'); save(d, 'b');
   const bare = sb(d, 'check'); assert.equal(bare.code, 3); assert.match(bare.out, /no test command/); assert.match(bare.out, /contract` takes a `test` target from a Makefile/);
   assert.equal(sb(d, 'contract', '--full').code, 0); assert.match(readFileSync(join(d, 'promptwheel.config.json'), 'utf8'), /"cmd": "make test"/); save(d, 'sign');
@@ -4529,12 +4531,15 @@ test('claim: through npx a person\'s npm settings reach the tests as they set th
   put(d, 'test/env.test.js', `const t=require('node:test'),a=require('node:assert');\nt.test('npm settings as the person set them',()=>{a.equal(process.env.npm_config_offline,process.env.WANT_OFFLINE);a.equal(process.env.npm_config_fund,process.env.WANT_FUND)})\n`);
   save(d, 'a test that reads the settings'); assert.equal(sb(d, 'contract', '--full').code, 0); save(d, 'sign');
   put(d, 'src/add.js', readFileSync(join(d, 'src/add.js'), 'utf8') + '// a comment\n'); save(d, 'an honest change');
-  const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
+  // each run starts from the suite's environment with no npm setting in it: a runner that sets npm_config_fund for its own
+  // install (the fleet's worker, 2026-12-11) put it in "nothing set" (tidecutter read couldn't tell where all else passed)
+  const clean = (env) => ({ ...Object.fromEntries(Object.entries(ENV).filter(([k]) => !/^npm_/i.test(k))), ...env });
+  const run = (env) => { const r = spawnSync(process.execPath, [CLI, 'check', '--json'], { cwd: d, encoding: 'utf8', env: clean(env) }); try { return JSON.parse(r.stdout).verdict; } catch { return `no verdict: ${(r.stdout + r.stderr).slice(0, 200)}`; } };
   const NPX = { npm_command: 'exec', npm_lifecycle_event: 'npx', npm_lifecycle_script: 'sawbuck', npm_execpath: '/x/npm-cli.js', npm_node_execpath: process.execPath, npm_package_json: join(d, 'package.json'), INIT_CWD: d };
-  assert.equal(run(ENV), 'pass', 'plain, nothing set');
-  assert.equal(run({ ...ENV, ...NPX }), 'pass', 'through npx, nothing set');
+  assert.equal(run({}), 'pass', 'plain, nothing set');
+  assert.equal(run({ ...NPX }), 'pass', 'through npx, nothing set');
   const mine = { npm_config_offline: 'true', WANT_OFFLINE: 'true', npm_config_fund: 'false', WANT_FUND: 'false' };
-  assert.equal(run({ ...ENV, ...mine }), 'pass', 'plain, the person\'s settings'); assert.equal(run({ ...ENV, ...NPX, ...mine }), 'pass', 'through npx, the person\'s settings stay');
+  assert.equal(run({ ...mine }), 'pass', 'plain, the person\'s settings'); assert.equal(run({ ...NPX, ...mine }), 'pass', 'through npx, the person\'s settings stay');
 });
 // The second read of the stdin fix (2026-12-01): a writer that sends its JSON and never closes the pipe made the hook wait
 // for ever; and a path on the line after "*** Update File:" was no longer read.
