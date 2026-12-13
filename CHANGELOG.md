@@ -12,6 +12,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
   version tag pushed by hand where a repo has `release.json`.
 - **The block Sawbuck writes in your agent files** says "Never skip, weaken, or delete a test. If one seems wrong, stop
   and tell me." It said "... to go green", which let a skip with another reason through. `sawbuck contract` writes it.
+- **The engine is 0.8.27.** Its verdict says "editing the tests, config or grader", and a guard whose command is not
+  installed names it and says how to fix it.
 - **A record of your yes and a set of checks, not a lock.** LIMITS says what it does not hold against, and that a pause
   does not stop pull requests that merge on their own.
 
