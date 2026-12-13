@@ -2,6 +2,14 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.1 (unreleased): fewer false reverts, and what you let through
+
+- **Logbook 0.11.3:** a commit counts as a revert only when its subject says it reverts something. Before, any subject
+  with "revert", "rollback", "undo" or "back out" did: in Sawbuck's own history 23 commits were flagged, and 4 were
+  reverts. The history rebuilds on its first run.
+- **`sawbuck profile` lists what your `holds.allow` lets through**, and a command named there that still asks: only
+  `gh pr create`, `gh pr comment` and `gh issue comment` can be named.
+
 ## 0.4.0 (2026-12-11): releases with your yes
 
 - **`sawbuck release`** takes a version from a request to a receipt: the checks before release, your yes read from
