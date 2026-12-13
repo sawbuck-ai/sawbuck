@@ -11,7 +11,7 @@
 // A failed check after release turns them off for that tool, and the same tag passing later turns them back on.
 // A tool runs from a worktree of its own at its branch's tip, never the checkout a person or a wave may stand on.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, dirname, relative, resolve as absolute } from 'node:path';
+import { join, dirname, relative, sep, resolve as absolute } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { git, sh, request, resolveRepo, tagTaken } from './request.mjs';
 import { readManifest, tagFor, versionReads, shipsFiles } from './checks.mjs';
@@ -191,7 +191,10 @@ export function autoWorktree(store, d, m, env = process.env) {
 export function autoRun(store, path, opts = {}) {
   const { env = process.env } = opts;
   const d = realpathSync(absolute(resolveRepo(path, store)));
-  if (d.startsWith(join(store.dir, 'auto') + '/')) return autoOne(store, d, opts);
+  // the record's folder read resolved as the path is (sawbuck#9's macOS run: a Mac's temp folder is behind a symlink,
+  // and the lane did not know its own worktree there)
+  const own = (() => { try { return realpathSync(join(store.dir, 'auto')); } catch { return join(store.dir, 'auto'); } })();
+  if (d.startsWith(own + sep)) return autoOne(store, d, opts);
   const m = readManifest(d); const { here, why } = autoWorktree(store, d, m, env);
   if (!here) return { released: false, said: [`auto: ${m.name}: ${why}: not released automatically`] };
   const o = autoOne(store, here, opts);

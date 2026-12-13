@@ -166,7 +166,7 @@ test("auto run on a checkout that stands on a feature branch: the branch's tip i
   assert.equal(o.released, true, o.said.join('\n')); assert.match(o.said[0], /in a worktree of its own/);
   assert.match(R.remoteTags(), /v1\.2\.4/); assert.ok(!R.remoteTags().includes('9.9.9'));
   assert.equal(R.g('rev-parse', '--abbrev-ref', 'HEAD'), 'feature'); assert.ok(existsSync(join(R.d, 'wip')));
-  assert.ok(o.request.repo.startsWith(join(s.dir, 'auto')));
+  assert.ok(realpathSync(o.request.repo).startsWith(realpathSync(join(s.dir, 'auto')) + sep), o.request.repo);   // resolved on both sides: a Mac's temp folder is behind a symlink
 });
 
 // Reason: the rehearsal is one of the automatic checks: when it does not go through, nothing is tagged. (A file the
