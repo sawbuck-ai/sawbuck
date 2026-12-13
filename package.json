@@ -37,7 +37,7 @@
     "sawbuck": "sawbuck.mjs"
   },
   "dependencies": {
-    "@promptwheel/logbook": "0.11.1",
+    "@promptwheel/logbook": "0.11.3",
     "promptwheel": "0.8.27"
   },
   "files": [

@@ -7,9 +7,11 @@
 //   node rank.mjs [--repo P] [--base REF --head REF] [--file P ...] [--top N] [--json]
 //   default paths = files changed in base..head (base=HEAD~1, head=HEAD)
 //
-// Note: logbook `query --file` does not narrow the --json record, so we pull the
-// record once and filter client-side by e.files (resolving `{old => new}`
-// renames). v1 does not follow a file across a pre-rename name.
+// Note: we pull the whole --json record once and filter here by e.files, resolving git's
+// `{old => new}` rename form. Logbook's `query --file` does narrow the record (since 0.11.2),
+// but by substring, so it misses a rename's new path, and it refuses more than 32 files; it
+// reads its whole ledger either way (0.11.3, this repo: 1.37 s narrowed or not).
+// v1 does not follow a file across a pre-rename name.
 
 import { execFileSync } from 'node:child_process';
 import { events as memEvents, debt as memDebt } from './memory.mjs';
@@ -28,8 +30,7 @@ let paths = multi('--file');
 if (!paths.length) paths = git('diff', '--name-only', '-z', base, head, '--').split('\0').filter(Boolean);
 if (!paths.length) { console.log(asJson ? '[]' : 'rank: no paths to rank'); process.exit(0); }
 
-// the full event record (Logbook's facts), ranked client-side below
-// (Logbook's --file does not narrow the record, so we pull it once and filter by path here).
+// the full event record (Logbook's facts), filtered by path and ranked below (why not --file: the note at the top).
 const EVENTS = memEvents(repo);
 
 const resolveRename = (f) => f.replace(/\{[^}]*=>\s*([^}]*)\}/g, '$1').replace(/\/{2,}/g, '/');
