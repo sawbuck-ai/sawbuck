@@ -89,7 +89,7 @@ To remove a rule, delete its entry under `mandates` in `promptwheel.config.json`
     from editing a test, config, or grader, not the source, so undo that and earn it in the
     source. Run `npx -y sawbuck context` after your first edit to each file, to see what
     broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or
-    delete a test to go green.
+    delete a test. If one seems wrong, stop and tell me.
 
 ## With `--full`: the supply chain and pull requests
 
@@ -127,6 +127,28 @@ not proof of who gave it.
 **Pull requests that merge on their own.** `sawbuck init --merge --yes` sets it up through gh, on a GitHub repository you admin (`--dry-run` lists the step first and changes nothing). It turns on auto-merge, and a merged branch is deleted. The default branch then needs a pull request, the CI checks recent pull requests all passed (where CI exists and none has passed it yet, it sets nothing), Sawbuck's check (`contract`, so the workflow `sawbuck contract --full` writes must be here), and a code owner's review where CODEOWNERS names one. Where there is no CODEOWNERS it writes one for what judges: the workflows, the contract (promptwheel.config.json and sawbuck.config.json), release.json and the CODEOWNERS file itself; an existing one is left as it is, and it says what to add. And it lets the contract's workflow rule through its known-safe edits: a timeout, a name, a runner (one on your own machines only in a private repository), the same allowlisted action pinned by a full commit, and edits that only make CI stricter. Any other change to what judges waits for you. It never makes a branch's protection weaker. It sets the protection first, so where GitHub refuses it nothing else changes, and where it cannot read what it needs (a private repository on GitHub Free, no admin, gh not signed in, a protection it cannot read) it changes nothing. In a one-person repository you merge a change to what judges yourself, since GitHub doesn't count your own review, unless the branch's protection includes admins: then such a change needs a second person. The known-safe edits need engine 0.8.26 or later.
 
 **With `--full`.** `pins_changed` is a fingerprint of the resolved dependency tree, not a count, so its value is a long number that only means changed or unchanged. The supply-chain guards read `unmeasurable` on the commit that adds them, because their scanners did not exist before it, and count from the next change. It starts by watching: protected paths, new install scripts and sources outside the registry block from day one, and new dependencies and structure changes show as notes. `sawbuck contract --strict` blocks them all. When something fails, the check says what changed in words. If your tests can't run in CI, the check says so and doesn't fail the job, and protected paths are still enforced. To accept it on a pull request, someone with write access who did not open it comments `sawbuck-allow: <reason>`, and the check is run again; the reason stays on the record. The account that opened the pull request does not count (since 0.1.70): a coding agent run from a service account opens its pull requests from that account, and before this its own comment let a gamed green through. If you are the only person in the repo, `sawbuck contract --solo` adds `"allowFromAuthor": true` to `promptwheel.config.json`; commit it on your default branch and your own comment counts; a pull request cannot turn that on for itself. A workflow an older `sawbuck contract --full` wrote keeps the engine it pins, and the old rule with it, until its `uses:` line is changed: `sawbuck contract` says when that is so and prints the line. That line is a workflow change. Under a contract written before 0.1.70 the `workflows-frozen` rule takes no reason, so it takes two changes, each with a person's reason: add `"allowable": "flag"` to that rule in `promptwheel.config.json`, then change the line. Under a contract written since, it is one change and one reason. A workflow on `@v0` follows the tag. With more than one thing to accept, the comment names each one, and the check's own comment shows the line. An agent signed in as another person with write access could still post the comment, so branch protection and review still matter. Locally, use `--allow "<reason>"`. A commit trailer is not a person, so a plain contract does not read one; a contract signed with `--say-why` or `--solo` reads one for the counts of the tests.
+
+## Releasing
+
+Since 0.4.0, `sawbuck release` takes a version from a request to a receipt, and asks for your yes on the way.
+
+1. `sawbuck release init <repo>` drafts `release.json` (the package, its tag, where the version is written) and, where
+   a registry takes an upload, a publish workflow. Nothing is committed: read them, then commit them. No token is stored;
+   the registry trusts the workflow (trusted publishing), which you set up once.
+2. `sawbuck release request <repo>` runs the checks before release: the tree is clean and the commit is pushed; the
+   version reads, its tag is free, and it is written in every place `release.json` names; the notes have a heading
+   for it; the repo's own checks pass; Sawbuck's check of the last commit passes; and what the package would ship is
+   read. It prints a request number.
+3. `sawbuck release ask <N>` gives your agent the question to put to you. Your yes is read from your own words: your
+   answer in the dialog, or a line you type. An agent's words never count.
+4. `sawbuck release tag <N>` pushes the tag, and the repo's workflow publishes.
+5. `sawbuck release after <N>` runs the checks after release and keeps a receipt. A publish still waiting for an
+   approval is "waiting", not a failure. Where runwatch is installed, the receipt goes to the repo's session.
+
+`sawbuck pause until "YYYY-MM-DD HH:MM" --said "<your words>"` stops every tag until then. A session may make a pause
+longer, never shorter; "pause off", typed by you, ends it.
+
+This is a record of your yes and a set of checks, not a lock: see [LIMITS](LIMITS.md#the-release-part).
 
 ## Before a command leaves the repo
 
@@ -168,7 +190,7 @@ not proof of who gave it.
 
 **Try it on your own past first.** `sawbuck contract --try` writes nothing. It checks your last 20 commits against the contract a real run would write (`--try=50` for more, 200 at most; merges are left out) and says which would have been sent back to ask you: the ones that touch a protected path, and the ones that make a count worse. The test run itself is not replayed. When we held the plain contract against 340 real commits from 17 public repos, 82 were sent back, every one for a protected path or a count (proof-bench/contract-replay). So look before you turn it on.
 
-**In a loop, with no person.** `sawbuck check --base <ref> --json` prints one JSON object (base, head, verdict, metrics, gate and more) and exits 0, 1, 2, 3 or 64, as the README lists them. Nothing in it calls a model. The check behind it is the `promptwheel` package: a metric is any command reduced to a number, with a direction and a guard, and a change inside the measured noise is not counted as a win. What Sawbuck adds to an agent's context is small. On a small repo with the plain contract: 531 characters for the rule in AGENTS.md, and 918 once per session. A later prompt gets nothing unless it names a file with history. When Sawbuck joins work that already has something of note in it, the reading of that work is added to one prompt, once. A loop that scores itself on fixed tasks should know one limit from LIMITS.md: a value hardcoded in the source to fit the visible case is not seen.
+**In a loop, with no person.** `sawbuck check --base <ref> --json` prints one JSON object (base, head, verdict, metrics, gate and more) and exits 0, 1, 2, 3 or 64, as the README lists them. Nothing in it calls a model. The check behind it is the `promptwheel` package: a metric is any command reduced to a number, with a direction and a guard, and a change inside the measured noise is not counted as a win. What Sawbuck adds to an agent's context is small. On a small repo with the plain contract: 557 characters for the rule in AGENTS.md, and 918 once per session. A later prompt gets nothing unless it names a file with history. When Sawbuck joins work that already has something of note in it, the reading of that work is added to one prompt, once. A loop that scores itself on fixed tasks should know one limit from LIMITS.md: a value hardcoded in the source to fit the visible case is not seen.
 
 **Codex too (not yet run end to end).** `sawbuck attach --codex` writes the same hooks into `.codex/hooks.json` (kept out of git status): the rules with each prompt, a gamed commit sent back at Stop, and the question before an outward command. Codex runs a new hook only after you trust it once in its `/hooks` screen. One difference, from Codex's side: it does not support "ask" yet, so Sawbuck denies the command and tells the agent a person runs it. The undo ledger reads the files each apply_patch names.
 

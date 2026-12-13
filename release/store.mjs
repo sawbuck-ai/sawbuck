@@ -1,0 +1,135 @@
+// The lane's store: the release part of the one install (SPEC-v2.md, "Notes for Node"), a port of release-lane.py's
+// db, get, every, reserve, put and its history table. Zero dependencies, Node >=18 (so no node:sqlite).
+//
+// One JSON file per document, `<kind>-<id>.json` in the store's folder, holding {doc, history}: the document as last
+// put, and every state it has had, oldest first. The kinds are the lane's: a request (req) and a release group (set)
+// are numbered from 1; the pause (hold), the automatic rule (auto) and npm's trusted-publisher record (trust) are one
+// document each, id 0.
+//  - A number is taken by creating its file exclusively, so two processes asking at one moment get two numbers.
+//  - A save writes a file of its own and renames it over the document, so a reader sees the old document or the new,
+//    never half of one; the save holds `<file>.lock` meanwhile, so two saves of one document lose neither's state.
+//  - A document that is reserved and not yet written, or cleared ({}), reads as null, as the lane's empty row did.
+//  - A broken document stops the read, naming its file: a request read as missing could be asked again and tagged twice.
+import { mkdirSync, openSync, writeSync, fsyncSync, closeSync, readFileSync, renameSync, readdirSync, unlinkSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export const KINDS = Object.freeze(['req', 'set', 'hold', 'auto', 'trust']);
+
+/** The store's folder: SAWBUCK_RELEASE_STATE, else ~/.sawbuck/release (HOME, or USERPROFILE on Windows). */
+export function defaultDir(env = process.env) {
+  return env.SAWBUCK_RELEASE_STATE || join(env.HOME || env.USERPROFILE || homedir(), '.sawbuck', 'release');
+}
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const idOf = (id) => (typeof id === 'number' ? (Number.isSafeInteger(id) && id >= 0 ? id : null) : /^\d{1,15}$/.test(String(id ?? '')) ? Number(id) : null);
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }   // EPERM: it lives, as another user
+};
+
+// Windows refuses a rename over a file another process has open for a moment (a reader, an antivirus): try again briefly.
+function replace(from, to) {
+  for (let n = 0; ; n++) {
+    try { return renameSync(from, to); } catch (e) {
+      if (n >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      pause(25);
+    }
+  }
+}
+
+function writeWhole(path, text, flag) {
+  const fd = openSync(path, flag);
+  try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+/** The store in `dir` (made on first use). lockMs: how long a save waits on another's lock before it says so. */
+export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Date.now() / 1000 } = {}) {
+  const kindOk = (kind) => {
+    if (!KINDS.includes(kind)) throw new Error(`store: no kind ${JSON.stringify(kind)}: the store keeps ${KINDS.join(', ')}`);
+    return kind;
+  };
+  const file = (kind, id) => join(dir, `${kindOk(kind)}-${id}.json`);
+  const ready = () => mkdirSync(dir, { recursive: true });
+
+  function read(path) {
+    let text;
+    try { text = readFileSync(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    if (text === '') return { doc: {}, history: [] };   // reserved this instant, its first bytes not written yet
+    try {
+      const x = JSON.parse(text);
+      if (!x || typeof x !== 'object' || typeof x.doc !== 'object' || !Array.isArray(x.history)) throw new Error('not {doc, history}');
+      return x;
+    } catch (e) {
+      throw new Error(`store: ${path} does not read (${e.message}); it is left as it is: move it aside or mend it`);
+    }
+  }
+  const docOf = (x) => (x && x.doc && Object.keys(x.doc).length ? x.doc : null);
+
+  function locked(path, fn) {
+    const lock = path + '.lock'; const end = Date.now() + lockMs;
+    for (;;) {
+      try { writeWhole(lock, String(process.pid), 'wx'); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      let holder = NaN, age = 0;
+      try { holder = Number(readFileSync(lock, 'utf8')); age = Date.now() - statSync(lock).mtimeMs; } catch { continue; }   // gone meanwhile
+      // A holder that is gone left it behind; so did one killed before it wrote its number (empty, a few seconds old).
+      if ((Number.isInteger(holder) && holder > 0 && !alive(holder)) || (!holder && age > 5000)) {
+        try { unlinkSync(lock); } catch { /* another took it over first */ }
+        continue;
+      }
+      if (Date.now() >= end) throw new Error(`store: ${path} is held by process ${holder || '?'} (its lock ${lock}); waited ${lockMs} ms`);
+      pause(10 + Math.floor(Math.random() * 20));
+    }
+    try { return fn(); } finally { try { unlinkSync(lock); } catch { /* already gone */ } }
+  }
+
+  return {
+    dir,
+
+    /** The document, or null: none, reserved and not written, cleared, or an id that is not a number. */
+    get(kind, id) {
+      const i = idOf(id); kindOk(kind);
+      return i === null ? null : docOf(read(file(kind, i)));
+    },
+
+    /** Every written document of a kind, by number. */
+    every(kind) {
+      kindOk(kind);
+      let names = [];
+      try { names = readdirSync(dir); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      const re = new RegExp(`^${kind}-(\\d+)\\.json$`);
+      return names.map((n) => re.exec(n)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => a - b)
+        .map((i) => docOf(read(file(kind, i)))).filter(Boolean);
+    },
+
+    /** The next number of a kind, taken at once: its file is created here and no other process can take it. */
+    reserve(kind) {
+      kindOk(kind); ready();
+      const re = new RegExp(`^${kind}-(\\d+)\\.json$`);
+      let i = Math.max(0, ...readdirSync(dir).map((n) => re.exec(n)).filter(Boolean).map((m) => Number(m[1])));
+      for (;;) {
+        i += 1;
+        try { writeWhole(file(kind, i), JSON.stringify({ doc: {}, history: [] }), 'wx'); return i; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      }
+    },
+
+    /** Save a document whole; with a state, keep it in the history if it differs from the last one kept. */
+    put(kind, id, doc, state) {
+      const i = idOf(id); kindOk(kind);
+      if (i === null) throw new Error(`store: the id ${JSON.stringify(id)} is not a number`);
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('store: a document is an object');
+      ready(); const path = file(kind, i);
+      locked(path, () => {
+        const history = read(path)?.history ?? [];
+        if (state && history.at(-1)?.state !== state) history.push({ state: String(state), at: now() });
+        const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+        try { writeWhole(tmp, JSON.stringify({ doc, history }), 'w'); replace(tmp, path); } catch (e) { try { unlinkSync(tmp); } catch { /* never made */ } throw e; }
+      });
+    },
+
+    /** Every state the document has had, oldest first: [{state, at}], at in seconds as the lane keeps it. */
+    history(kind, id) {
+      const i = idOf(id); kindOk(kind);
+      return i === null ? [] : (read(file(kind, i))?.history ?? []).map((h) => ({ state: h.state, at: h.at }));
+    },
+  };
+}

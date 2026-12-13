@@ -1641,10 +1641,17 @@ test('package: every module the packed code names is in the files list', () => {
   const listed = new Set(pkg.files); const missing = [];
   for (const b of Object.values(pkg.bin)) assert.ok(listed.has(b), `the command's own file, ${b}, is packed`);
   for (const f of pkg.files) assert.ok(existsSync(join(root, f)), `${f} is in the files list and is in the tree`);
-  for (const f of pkg.files.filter((x) => x.endsWith('.mjs'))) {
-    const src = readFileSync(join(root, f), 'utf8');
-    for (const m of src.matchAll(/['"`](?:\.\/)?([A-Za-z0-9_-]+\.mjs)['"`]/g)) {
-      if (!listed.has(m[1]) && existsSync(join(root, m[1]))) missing.push(`${f} names ${m[1]}`);
+  // a folder in the list (release/, 0.4.0) packs the modules in it; a module named with its folder ('./release/lane.mjs')
+  // is covered by its own name or by a listed folder above it (the first read of 0.4.0: the pattern read flat names only,
+  // so dropping release/ from the list passed)
+  const dirs = pkg.files.filter((x) => x.endsWith('/'));
+  const covered = (rel) => listed.has(rel) || dirs.some((d) => rel.startsWith(d));
+  const packed = [...pkg.files.filter((x) => x.endsWith('.mjs')), ...dirs.flatMap((d) => readdirSync(join(root, d)).filter((x) => x.endsWith('.mjs')).map((x) => d + x))];
+  for (const f of packed) {
+    const src = readFileSync(join(root, f), 'utf8'); const from = f.includes('/') ? f.slice(0, f.lastIndexOf('/') + 1) : '';
+    for (const m of src.matchAll(/['"`](\.{1,2}\/)?((?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.mjs)['"`]/g)) {
+      const rel = m[1] === '../' ? m[2] : (m[1] === './' ? from + m[2] : (from && existsSync(join(root, from + m[2])) ? from + m[2] : m[2]));
+      if (!covered(rel) && existsSync(join(root, rel))) missing.push(`${f} names ${rel}`);
     }
   }
   assert.deepEqual([...new Set(missing)], [], 'named by the packed code, in the tree, and not in the files list');
