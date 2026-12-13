@@ -3,8 +3,9 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { existsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
+import { join, dirname, sep } from 'node:path';
+import { openStore } from '../../release/store.mjs';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
 import { after } from '../../release/after.mjs';
@@ -197,4 +198,17 @@ test("the release lane's own pause on this machine fails the automatic check 're
   try { assert.equal(paused().ok, false); assert.match(paused().said, /in the release lane on this machine, in the owner's words "pu on 3pm lock"/); }
   finally { rmSync(p, { force: true }); }
   assert.equal(paused().ok, true);
+});
+
+// Reason (sawbuck#9's macOS run, 2026-12-12): a Mac's temp folder is behind a symlink (/var to /private/var). The
+// worktree's path is read resolved, the store's was not, so the lane did not know its own worktree there and the test
+// compared the two. Here the store is reached through a link, as on a Mac.
+test("auto run with the lane's record behind a symlink: the release is made from its own worktree, and a path inside that worktree is known as its own", () => {
+  const R = tool(); R.g('checkout', '-q', '-b', 'feature'); R.commit('on the feature', { VERSION: '9.9.9\n', wip: 'x' });
+  const real = allowed(); const link = join(K.T, `store-link-${Date.now()}`); symlinkSync(real.dir, link); const s = openStore(link);
+  const o = autoRun(s, R.d, opts());
+  assert.equal(o.released, true, o.said.join('\n'));
+  assert.ok(realpathSync(o.request.repo).startsWith(realpathSync(join(s.dir, 'auto')) + sep), `${o.request.repo} is in the lane's own worktrees`);
+  const again = autoRun(s, o.request.repo, opts());
+  assert.doesNotMatch(again.said.join('\n'), /in a worktree of its own/, 'a path inside the lane\'s worktree is its own: no worktree of a worktree');
 });
