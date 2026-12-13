@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, basename, dirname, relative, resolve as absolute } from 'node:path';
 import { realpathSync } from 'node:fs';
-import { git, sh } from './request.mjs';
+import { git, sh, lastLine } from './request.mjs';
 import { readManifest, versionReads } from './checks.mjs';
 
 const plainCli = (a) => `sawbuck ${a}`;
@@ -268,7 +268,7 @@ export function bump(repoArg, neu, opts = {}) {
   if (!files.length) throw new Error('release.json names no "versions" (the files that hold the version), and its version command reads none Sawbuck knows: nothing to bump');
   if (!old) {
     if (m.version === 'ask') throw new Error('this tool\'s version is in no file Sawbuck can read: give the old one (--from OLD)');
-    const v = sh(m.version, repo, { timeoutS: 120, env }); old = v.rc === 0 && v.out ? v.out.split('\n').at(-1).trim() : '';
+    const v = sh(m.version, repo, { timeoutS: 120, env }); old = v.rc === 0 ? lastLine(v) : '';
   }
   if (!old || old === neu) throw new Error(`the version is ${old || 'not read'}; ${neu} is no change`);
   const tok = new RegExp(`(?<![\\d.])${esc(old)}(?![\\d.])`, 'g'); const done = {}; const missing = []; const said = [];

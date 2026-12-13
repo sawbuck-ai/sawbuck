@@ -251,3 +251,18 @@ test('a check marked packed runs on the packed build: one that needs a file that
   const r2 = ask(R.d, s);
   assert.equal(r2.ok, false); assert.equal(step(r2, /^it needs a file that does not ship \(against the packed build/).ok, false);
 });
+
+// Reason (sawbuck 0.4.0's publish run, 2026-12-13): npm 11 warns on stderr about an old setting in the user's .npmrc
+// ("Unknown user config always-auth", which setup-node writes), and the lane read npm pack's JSON from stdout and stderr
+// together, so the release was refused: "npm pack did not say what it made". A warning from npm changes nothing here.
+test('a check marked packed runs on the packed build when npm warns on stderr', () => {
+  const bin = mkdtempSync(join(T, 'npm-warns-')); const real = execFileSync('sh', ['-c', 'command -v npm'], { env: ENV, encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho 'npm warn Unknown user config "always-auth". [this will stop working]' >&2\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const R = repo({
+    version: 'node -p "require(\'./package.json\').version"',
+    preflight: [{ what: 'the package loads from what was packed', run: 'node -e "if (require(\'packtool\') !== \'shipped\') process.exit(1)"', packed: true }],
+  }, { 'package.json': { name: 'packtool', version: '2.0.0', files: ['lib'], main: 'lib/index.js' }, 'lib/index.js': "module.exports = 'shipped'\n" }).push();
+  const r = ask(R.d, store(), { env: { ...ENV, PATH: `${bin}:${ENV.PATH}` } });
+  assert.equal(r.ok, true, JSON.stringify(r.steps));
+  assert.match(r.integrity, /^sha512-/);
+});

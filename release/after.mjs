@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { git, sh } from './request.mjs';
+import { git, sh, lastLine } from './request.mjs';
 import { readManifest } from './checks.mjs';
 import { save, stateOf, held, heldElsewhere, supersededBy, when, publishedButNotServed, howToSayYes, codeOf, hookWired } from './state.mjs';
 import { load, yesHolds, inSession } from './approve.mjs';
@@ -104,8 +104,8 @@ export function after(store, id, opts = {}) {
       for (const c of checks) {
         if (res.get(c.what)?.ok) continue;
         const x = sh(fill(c.run, r), c.in === 'repo' ? r.repo : empty, { timeoutS: 600, env: { ...env, SAWBUCK_RELEASE_REPO: r.repo, RL_REPO: r.repo } });
-        const ok = c.bytes ? x.rc === 0 && x.out.split('\n').at(-1).trim() === r.integrity : x.rc === 0;
-        res.set(c.what, { what: fill(c.what, r), ok, said: c.bytes && x.rc === 0 && !ok ? `the registry serves ${x.out.split('\n').at(-1).trim()}, the checks ran against ${r.integrity}` : x.out.slice(-400), at: now(), final: Boolean(c.stops) && x.rc !== 0 && x.rc !== 75 });
+        const ok = c.bytes ? x.rc === 0 && lastLine(x) === r.integrity : x.rc === 0;
+        res.set(c.what, { what: fill(c.what, r), ok, said: c.bytes && x.rc === 0 && !ok ? `the registry serves ${lastLine(x)}, the checks ran against ${r.integrity}` : x.out.slice(-400), at: now(), final: Boolean(c.stops) && x.rc !== 0 && x.rc !== 75 });
       }
       const stopped = [...res.values()].find((x) => x.final);
       if (stopped) {
