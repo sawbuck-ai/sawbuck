@@ -5,7 +5,7 @@
   "branch": "master",
   "version": "node -p \"require('./package.json').version\"",
   "tag": "v{version}",
-  "ships": "npm pack --dry-run 2>&1 | tail -60",
+  "ships": "npm pack --dry-run 2>&1",
   "way_back": [
     "npm deprecate sawbuck@{version} \"released by mistake\" (a version on npm stays; this only warns)"
   ],
