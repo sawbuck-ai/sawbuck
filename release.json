@@ -23,8 +23,8 @@
       "heavy": true
     },
     {
-      "what": "CI passed for this commit on every system it fails on (ci.yml's Ubuntu and macOS jobs, read by name: Windows reports only, so its job is not waited for)",
-      "run": "s=$(git rev-parse HEAD); ids=$(gh run list -R sawbuck-ai/sawbuck --workflow ci.yml --commit \"$s\" --json databaseId -q '.[].databaseId'); [ -n \"$ids\" ] || { echo \"no ci.yml run for $s\"; exit 1; }; for id in $ids; do n=$(gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '[.jobs[] | select((.name == \"test (ubuntu-latest)\" or .name == \"test (macos-latest)\") and .conclusion == \"success\")] | length'); [ \"$n\" = 2 ] || { echo \"ci.yml run $id has not passed on Ubuntu and macOS:\"; gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '.jobs[] | \"  \\(.name): \\(.status) \\(.conclusion)\"'; exit 1; }; done",
+      "what": "CI passed for this commit on every system it fails on (ci.yml: every job but test (windows-latest), which reports only, so it is not waited for)",
+      "run": "s=$(git rev-parse HEAD); ids=$(gh run list -R sawbuck-ai/sawbuck --workflow ci.yml --commit \"$s\" --json databaseId -q '.[].databaseId'); [ -n \"$ids\" ] || { echo \"no ci.yml run for $s\"; exit 1; }; for id in $ids; do ok=$(gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '[.jobs[] | select(.name != \"test (windows-latest)\") | .conclusion] | (length > 0 and all(. == \"success\"))'); [ \"$ok\" = true ] || { echo \"ci.yml run $id has a job that counts and has not passed:\"; gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '.jobs[] | \"  \\(.name): \\(.status) \\(.conclusion)\"'; exit 1; }; done",
       "real_only": true
     },
     {
