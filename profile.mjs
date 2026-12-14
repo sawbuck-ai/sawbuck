@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { readSteers, groupSteers } from './steers.mjs';
-import { OUTWARD } from './hold.mjs';
+import { OUTWARD, ALLOWABLE } from './hold.mjs';
 
 const P = (home) => ({ rules: join(home, '.claude', 'CLAUDE.md'), cfg: join(home, '.sawbuck', 'config.json'), settings: join(home, '.claude', 'settings.json') });
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
@@ -23,6 +23,11 @@ export function profileView(home = homedir()) {
   for (const l of rules.slice(0, 5)) out.push(`              ${l.trim().slice(0, 100)}`);
   out.push(`  Hooks       ${hooked ? 'wired for every repo (sawbuck attach --user)' : 'per repo only; `sawbuck attach --user` wires them once for the whole machine'}`);
   out.push(`  Asks first  ${holds.off ? 'OFF on this machine' : `${OUTWARD.length} built in${(holds.outward || []).length ? ` + ${holds.outward.length} of yours (${p.cfg})` : ''}`}`);
+  // what holds.allow lets through, read as the hold reads it (hold.mjs's holdConfig): only the ALLOWABLE names count
+  const named = holds.off || !Array.isArray(holds.allow) ? [] : [...new Set(holds.allow.map(String))];
+  const through = named.filter((a) => ALLOWABLE.has(a)), asks = named.filter((a) => !ALLOWABLE.has(a));
+  if (through.length) out.push(`              holds.allow lets through: ${through.join(', ')}`);
+  if (asks.length) out.push(`              holds.allow names ${asks.join(', ')}, which still ask${asks.length === 1 ? 's' : ''}: only ${[...ALLOWABLE].join(', ').replace(/, ([^,]*)$/, ' and $1')} can be named`);
   out.push(`  Steering    ${steers.length} steers kept${top.length ? `; you keep saying: ${top.map((g) => `"${g.nudge}" ${g.n}x`).join(', ')}` : ''}`);
   out.push('', '  Move it to another machine: sawbuck profile export > my-profile.json, then sawbuck profile import my-profile.json there.');
   return out.join('\n');
