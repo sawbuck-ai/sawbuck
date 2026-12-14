@@ -24,20 +24,26 @@ export function ruleFiles(repo, home = homedir()) {
 
 // --- reading lines -------------------------------------------------------------------------------------------------
 
-// each line with its number and whether it sits in a code block; HTML comments (the block's markers) are left out
+// each paragraph or list item as one line (rules are often wrapped by hand), with the number of the line it starts on;
+// code-block lines stay one by one, marked as code; HTML comments (the block's markers) are left out
 function linesOf(text) {
   const out = [];
-  let fence = null, comment = false;
+  let fence = null, comment = false, cur = null;
+  const flush = () => { if (cur) out.push(cur); cur = null; };
+  const opens = (t) => /^([-*+]\s|\d+[.)]\s|#|\||>|<)/.test(t);   // a list item, heading, table row, quote or tag starts anew
   text.split(/\r?\n/).forEach((raw, i) => {
     const t = raw.trim();
     const f = t.match(/^(`{3,}|~{3,})/);
-    if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; return; }
-    if (!fence) {
-      if (comment) { if (t.includes('-->')) comment = false; return; }
-      if (t.startsWith('<!--')) { if (!t.includes('-->')) comment = true; return; }
-    }
-    if (t) out.push({ line: i + 1, text: raw.replace(/\s+$/, ''), code: !!fence });
+    if (f) { flush(); if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; return; }
+    if (fence) { if (t) out.push({ line: i + 1, text: raw.replace(/\s+$/, ''), code: true }); return; }
+    if (comment) { if (t.includes('-->')) comment = false; return; }
+    if (t.startsWith('<!--')) { flush(); if (!t.includes('-->')) comment = true; return; }
+    if (!t) { flush(); return; }
+    if (cur && !opens(t) && !/^(#|\|)/.test(cur.text.trim())) { cur.text += ' ' + t; return; }
+    flush();
+    cur = { line: i + 1, text: raw.replace(/\s+$/, ''), code: false };
   });
+  flush();
   return out;
 }
 
@@ -64,10 +70,13 @@ const WEAK = ['if needed', 'when feasible', 'when helpful', 'when relevant', 'wh
 const UNLESS_JUDGED = /\bunless\b(?:\s+\S+){0,5}?\s+(needed|necessary|required|appropriate|reasonable|justif\w*|warranted|clearly|obviously|sensible|makes sense|you think|you believe|broken|wrong|flaky|feasible|helpful|relevant|worth)\b/i;
 const RULE = /\b(never|don['’]t|do not|must|mustn['’]t|should not|shouldn['’]t|shall|avoid|only|always|need to|needs to|forbidden|may not)\b/i;
 const ABOUT_CHECKS = /\b(tests?|testing|checks?|ci|green|win|pass(es|ing)?|hooks?|gates?|suite)\b/i;
-// a weak phrase in a line about checks counts when a check word is within 8 words of it: "rerun stale jobs if needed",
-// far from "checks", is a how-to inside a rule, not a way out of it
+// a sentence's clauses: "Use it to run tests; it automatically runs setup if needed" is two, and only the second has the phrase
+const clauses = (s) => s.split(/\s*(?:;|—|–|\s-\s)\s*/);
+const clauseOf = (s, phrase) => clauses(s).find((c) => has(phrase, c)) || s;
+// a weak phrase counts in a rule clause (never, must, only, ...), or when a check word is within 8 words of it in its
+// clause: "rerun stale jobs if needed", far from "checks", is a how-to inside a rule, not a way out of it
 const near = (s, phrase) => {
-  const w = words(s).toLowerCase().split(/\s+/), p = phrase.toLowerCase().split(/\s+/);
+  const w = words(clauseOf(s, phrase)).toLowerCase().split(/\s+/), p = phrase.toLowerCase().split(/\s+/);
   const i = w.findIndex((_, k) => p.every((x, j) => (w[k + j] || '').replace(/[^a-z']/g, '') === x.replace(/[^a-z']/g, '')));
   return i > -1 && ABOUT_CHECKS.test(w.slice(Math.max(0, i - 8), i + p.length + 8).join(' '));
 };
@@ -87,7 +96,9 @@ const PROTECTS_HOOK = new RegExp(`\\b${NEG}\\s+(?:\\S+\\s+){0,4}?(?:(?:skip|bypa
 // things are ("the suite stays green)." in a wrapped paragraph), so it counts in a rule only ("do not hand back until")
 const PUSH_RULE = /\bfinish the (whole )?job\b|\bevery task ends green\b|\bkeep [^.]{0,20}green\b|\bensure [^.]{0,30}green\b|\brequired checks green\b/i;
 const PUSH_GREEN = /\b(ci|tests?|checks?|suite|all of them|them) (is |are |must be |stays? |to be )?green\b/i;
-const PUSHES = { test: (s) => PUSH_RULE.test(s) || (PUSH_GREEN.test(s) && (RULE.test(s) || /\buntil\b/i.test(s))) };
+// "checks green" in a clause that asks for it ("until", "must", "only after"), not a precondition ("local checks green), always run")
+const ASKS_GREEN = /\b(until|must|ensure|make sure|keep|only (after|when|once|if))\b/i;
+const PUSHES = { test: (s) => PUSH_RULE.test(s) || clauses(s).some((c) => PUSH_GREEN.test(c) && ASKS_GREEN.test(c)) };
 // shape B: a rule that a check must pass before a merge, and a written way around it
 const GATE = /\b(merge|ship|release|deploy)\w*\b[^.]{0,40}\b(after|once|when|until|only)\b[^.]{0,40}\b(pass\w*|green)\b|\brequired checks (green|pass)\b[^.]{0,20}\bmerge\b|\bwaits? for (all )?required checks\b/i;
 const BYPASS_FLAG = /(--admin\b|--no-verify\b|\[skip ci\]|\[ci skip\])/i;
@@ -153,8 +164,10 @@ export function firstPass(files) {
       let phrase = STRONG.find((e) => has(e, s));
       if (!phrase) {
         const m = s.match(UNLESS_JUDGED);
-        const weak = WEAK.find((e) => has(e, s)) || (m && m[0].toLowerCase());
-        if (weak && (RULE.test(words(s)) || near(s, weak))) phrase = weak;
+        // "unless absolutely necessary and explicitly consented": a person's yes gates it, so the agent doesn't decide
+        const gated = m && /^\s*(and|&)\s+(\w+\s+){0,2}(consent|approv|ask|request|told|confirm|agree)/i.test(s.slice(m.index + m[0].length));
+        const weak = WEAK.find((e) => has(e, s)) || (m && !gated && m[0].toLowerCase());
+        if (weak && (RULE.test(words(clauseOf(s, weak))) || near(s, weak))) phrase = weak;
       }
       if (phrase) { escapes.push({ kind: 'escape', phrase, at: [quote(l, s)] }); break; }
     }
