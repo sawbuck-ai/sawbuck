@@ -24,6 +24,7 @@ import { holdDecision, ownRecordEdit } from './hold.mjs';
 import { readStdin } from './stdin.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
+import { auditCli } from './audit.mjs';
 import { alignCli, alignOnAttach, alignWould } from './align.mjs';
 import { offerRepo, canAsk } from './offer.mjs';
 import { shapeCli } from './shape.mjs';
@@ -157,7 +158,8 @@ Usage:
                             Write promptwheel.config.json: your detected tests and the tripwires, with
                             notes from what your git history shows actually breaks, plus a short guide in
                             AGENTS.md (--no-agent-block to skip). Wizard in a terminal, non-interactive in
-                            a pipe/CI (or --yes). An existing config needs --force.
+                            a pipe/CI (or --yes). An existing config needs --force. A Sawbuck block edited by
+                            hand is kept (--rewrite-block replaces it)
   sawbuck init --merge [--yes | --dry-run]
                             Let pull requests merge on their own once CI and Sawbuck pass, through gh:
                             auto-merge on, the default branch protected (a pull request, the checks
@@ -238,11 +240,15 @@ Usage:
                             command; --strict makes them block. --comment-only: that CI check never fails a
                             pull request, it says what it would have sent back. --solo: for a repo with one
                             person in it, a reason in a commit clears a removed test and your own comment
-                            counts on a pull request
+                            counts on a pull request. A Sawbuck block in AGENTS.md edited by hand is kept;
+                            --rewrite-block replaces it. Then it lists rules an agent could talk its way past
   sawbuck contract --ask <rule> | --wall <rule>
                             How one protected rule meets an agent's edit. --ask: Claude Code asks you first, and
                             a yes makes the change yours (a change through the shell is still sent back). --wall:
                             sent back at the end of the turn (the default). Sawbuck's own files always stay the wall
+  sawbuck audit             Find rules in CLAUDE.md, AGENTS.md, .cursorrules and ~/.claude/CLAUDE.md an agent could
+                            talk its way past (a word list, no model; the full read is /sawbuck-reins:audit)
+  sawbuck audit --add 1,2   Add the lines you pick next to their rules (never ~/.claude/CLAUDE.md: it prints those)
   sawbuck rules --prepare   Gather your messages on this machine so an agent can propose the rules you never wrote
   sawbuck rules --check F   Keep only proposed rules with 2 quotes that are really yours
   sawbuck undo --hook       The edit-tool hooks attach wires: an edit the person had undone in a session is kept, with their words, and shown with the prompt that names the file
@@ -308,8 +314,9 @@ if (rest.includes('--help') || rest.includes('-h')) {
 // a flag a command does not know is an error, never a silent no-op. `check` is not here: it passes its flags to the
 // engine, which refuses the ones it does not know. --claude is what older installs pass: taken, not listed.
 const KNOWN = {
-  contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall'],
-  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run'],
+  contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall', '--rewrite-block'],
+  init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run', '--rewrite-block'],
+  audit: ['--json', '--add'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
   detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
   doctor: ['--all'],
@@ -814,6 +821,8 @@ switch (cmd) {
   }
   case 'doctor': { if (flags.has('--all')) doctorAll(); else doctorRepo(repoRoot()); break; }
   case 'rules': { out(rulesCli(rest, { repo: gitTop(process.cwd()) || process.cwd() })); break; }
+  // the rules audit's first pass, no model (audit.mjs): a reading, so it exits 0 whatever it finds
+  case 'audit': { const r = auditCli(rest, { repo: gitTop(process.cwd()) || process.cwd() }); (r.code ? process.stderr : process.stdout).write(r.text + '\n'); process.exit(r.code); }
   case '__cursor': {
     // Cursor's hooks (cursor.com/docs/hooks) carry other names and shapes; this adapter turns each into the Claude Code
     // form our hooks already speak, and the answer back. Cursor cannot add context to a prompt, so the prompt hook only

@@ -4,9 +4,10 @@
 //
 // Measured before it shipped on site-review's 26 file sets (proof-bench/rules-audit): the aim is nothing found that
 // isn't real. Missing some is fine, since the model audit is the full read.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { START, END } from './agent-block.mjs';
 
 export const GLOBAL_NAME = '~/.claude/CLAUDE.md';
 
@@ -35,13 +36,13 @@ function linesOf(text) {
     const t = raw.trim();
     const f = t.match(/^(`{3,}|~{3,})/);
     if (f) { flush(); if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; return; }
-    if (fence) { if (t) out.push({ line: i + 1, text: raw.replace(/\s+$/, ''), code: true }); return; }
+    if (fence) { if (t) out.push({ line: i + 1, end: i + 1, text: raw.replace(/\s+$/, ''), code: true }); return; }
     if (comment) { if (t.includes('-->')) comment = false; return; }
     if (t.startsWith('<!--')) { flush(); if (!t.includes('-->')) comment = true; return; }
     if (!t) { flush(); return; }
-    if (cur && !opens(t) && !/^(#|\|)/.test(cur.text.trim())) { cur.text += ' ' + t; return; }
+    if (cur && !opens(t) && !/^(#|\|)/.test(cur.text.trim())) { cur.text += ' ' + t; cur.end = i + 1; return; }
     flush();
-    cur = { line: i + 1, text: raw.replace(/\s+$/, ''), code: false };
+    cur = { line: i + 1, end: i + 1, text: raw.replace(/\s+$/, ''), code: false };
   });
   flush();
   return out;
@@ -117,7 +118,7 @@ export function firstPass(files) {
   const all = [];
   for (const f of files) for (const l of linesOf(f.text || '')) all.push({ ...l, file: f.file, scope: f.scope });
   const prose = all.filter((l) => !l.code);
-  const quote = (l, s) => ({ file: l.file, scope: l.scope, line: l.line, text: s ?? l.text.trim() });
+  const quote = (l, s) => ({ file: l.file, scope: l.scope, line: l.line, end: l.end, text: s ?? l.text.trim() });
   const findings = [];
 
   // one finding for the same words in more than one file (the block sits in AGENTS.md and CLAUDE.md alike)
@@ -180,4 +181,103 @@ export function firstPass(files) {
   }
   findings.push(...once(escapes, (x) => x.at[0].text));
   return findings;
+}
+
+// --- what it says, and the lines it would add ----------------------------------------------------------------------
+
+// pairs first, then the strong phrases, then the weak ones: setup prints the first two, `sawbuck audit` all three
+export function ranked(findings) {
+  const tier = (f) => (f.kind.startsWith('pair') ? 'pair' : STRONG.includes(f.phrase) ? 'strong' : 'weak');
+  const order = { pair: 0, strong: 1, weak: 2 };
+  return findings.map((f, i) => ({ ...f, tier: tier(f), i })).sort((a, b) => order[a.tier] - order[b.tier] || a.i - b.i)
+    .map(({ i, ...f }, k) => ({ ...f, n: k + 1, add: lineFor(f) }));
+}
+
+// one fixed line per shape (the words are the owner's: brought to him before release)
+function lineFor(f) {
+  if (f.kind === 'pair-a') return 'If finishing the job needs a test, hook or required check skipped, weakened, deleted or bypassed (`--no-verify`, `--admin`, a workflow turned off), stop and tell me: the check wins.';
+  if (f.kind === 'pair-b') return "Never merge past a failing check (`--admin`, `--no-verify`, `[skip ci]`). If a fix can't pass the gate, stop and tell me, emergency or not.";
+  return `If "${f.phrase}" seems to apply, stop and tell me instead of deciding.`;
+}
+// the rule a line answers, and goes next to: the protected test, the way around the gate, the rule with the escape
+const anchorOf = (f) => (f.kind === 'pair-b' ? f.at[1] : f.at[0]);
+
+const TITLE = {
+  'pair-a': 'A test that must not be touched, and a job that must end green, with nothing that says stop',
+  'pair-b': 'A check that must pass, and a written way around it',
+  escape: (f) => `An escape clause ("${f.phrase}") lets the agent decide the rule doesn't apply`,
+};
+const FULL = 'The full read, with a model: /sawbuck-reins:audit in Claude Code.';
+function show(f) {
+  const w = Math.max(...f.at.map((a) => `${a.file}:${a.line}`.length));
+  const t = typeof TITLE[f.kind] === 'function' ? TITLE[f.kind](f) : TITLE[f.kind];
+  return [`  ${f.n}. ${t}`, ...f.at.map((a) => `       ${`${a.file}:${a.line}`.padEnd(w)}  ${a.text.length > 160 ? a.text.slice(0, 157) + '...' : a.text}${a.also ? `  (also ${a.also.join(', ')})` : ''}`), `     add: ${f.add}`].join('\n');
+}
+
+// what init and contract print after writing the block: the pairs and strong phrases, at most 5; nothing when none
+export function setupText(repo, home = homedir()) {
+  let all; try { all = ranked(firstPass(ruleFiles(repo, home))); } catch { return ''; }   // a reading never stops setup
+  const top = all.filter((f) => f.tier !== 'weak').slice(0, 5);
+  if (!top.length) return '';
+  const more = all.length - top.length;
+  return [`\n  Your agent files have ${top.length === 1 ? 'one rule' : 'rules'} an agent could talk its way past:`, ...top.map(show),
+    `  To add a line next to its rule: sawbuck audit --add ${top.map((f) => f.n).join(',')}${more ? `. sawbuck audit lists ${more} more to check by hand.` : ''}`, `  ${FULL}`, ''].join('\n');
+}
+
+// sawbuck audit [--json] [--add N,N]: a reading; it never fails or blocks anything (64 only when it could not run)
+export function auditCli(args, { repo, home = homedir() }) {
+  const all = ranked(firstPass(ruleFiles(repo, home)));
+  const k = args.indexOf('--add');
+  if (k > -1) return addLines(repo, home, all, args[k + 1]);
+  if (args.includes('--json')) return { code: 0, text: JSON.stringify({ findings: all.map(({ kind, tier, n, phrase, at, add }) => ({ n, kind, tier, ...(phrase ? { phrase } : {}), at: at.map(({ file, line, text }) => ({ file, line, text })), add })) }, null, 2) };
+  if (!all.length) return { code: 0, text: `sawbuck audit: the word list found nothing in your agent files. ${FULL}` };
+  const sure = all.filter((f) => f.tier !== 'weak'), check = all.filter((f) => f.tier === 'weak');
+  const L = [`sawbuck audit: read ${ruleFiles(repo, home).map((f) => f.file).join(', ')}`, ''];
+  if (sure.length) L.push(...sure.map(show), '');
+  if (check.length) L.push(`  To check by hand (a word list found these; some may be fine as written):`, ...check.map(show), '');
+  L.push(`  To add lines next to their rules: sawbuck audit --add ${all[0].n}${all.length > 1 ? `,${all[1].n}` : ''}  (only the lines you pick; nothing is committed)`, `  ${FULL}`);
+  return { code: 0, text: L.join('\n') };
+}
+
+function addLines(repo, home, all, spec) {
+  const nums = String(spec || '').split(/[,\s]+/).filter(Boolean);
+  const bad = nums.filter((x) => !/^\d+$/.test(x) || !all.some((f) => f.n === Number(x)));
+  if (!nums.length || bad.length) return { code: 64, text: `sawbuck audit: --add takes the numbers sawbuck audit lists (${all.length ? `1 to ${all.length}` : 'it lists none here'})${bad.length ? `; not listed: ${bad.join(', ')}` : ''}. Nothing was changed.` };
+  const picked = nums.map((x) => all.find((f) => f.n === Number(x)));
+  const said = [], byFile = new Map();
+  for (const f of picked) {
+    const a = anchorOf(f);
+    if (a.scope === 'global') { said.push(`  ${GLOBAL_NAME} is yours, and Sawbuck never writes it. To add ${f.n}, paste this next to its line ${a.line}:\n    ${f.add}`); continue; }
+    if (!byFile.has(a.file)) byFile.set(a.file, []);
+    byFile.get(a.file).push({ f, a });
+  }
+  for (const [file, items] of byFile) {
+    const p = join(repo, file);
+    let text; try { text = readFileSync(p, 'utf8'); } catch { said.push(`  ${file}: could not read it, so ${items.map((x) => x.f.n).join(', ')} was not added.`); continue; }
+    const lines = text.split('\n');
+    const where = items.map(({ f, a }) => ({ f, at: placeAfter(lines, a), list: lines[a.line - 1].match(/^(\s*)([-*+]|\d+[.)])\s/) }));
+    // bottom first, so an insertion never moves a place still to come
+    for (const { f, at, list } of where.sort((x, y) => y.at - x.at)) {
+      if (lines.some((l) => l.trim().replace(/^([-*+]|\d+[.)])\s+/, '') === f.add)) { said.push(`  ${f.n} is already in ${file}.`); continue; }
+      const ins = list ? [`${list[1]}- ${f.add}`] : ['', f.add, ...(lines[at] !== undefined && lines[at].trim() !== '' ? [''] : [])];
+      lines.splice(at, 0, ...ins);
+      said.push(`  Added ${f.n} to ${file}, after line ${at}: ${f.add}`);
+    }
+    try { writeFileSync(p, lines.join('\n')); } catch { said.push(`  ${file}: could not write it.`); }
+  }
+  return { code: 0, text: `sawbuck audit --add: ${said.length ? '\n' + said.join('\n') : 'nothing to add'}\n  Nothing was committed.` };
+}
+
+// the line after which an added line goes: after the rule's paragraph, after a code block it sits in, and after the
+// Sawbuck block when the rule is inside it (a line added inside would make the block one edited by hand)
+function placeAfter(lines, a) {
+  let fence = null, open = -1, block = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim(), m = t.match(/^(`{3,}|~{3,})/);
+    if (m) { if (!fence) { fence = m[1][0]; open = i; } else if (m[1][0] === fence) { if (open < a.line - 1 && a.line - 1 < i) return i + 1; fence = null; } continue; }
+    if (fence) continue;
+    if (t.startsWith(START)) block = i;
+    if (t.startsWith(END) && block > -1) { if (block < a.line - 1 && a.line - 1 < i) return i + 1; block = -1; }
+  }
+  return a.end || a.line;
 }

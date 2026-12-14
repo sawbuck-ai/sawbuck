@@ -18,7 +18,8 @@
 //                     with --yes it makes the changes, with --dry-run it lists them
 
 import './pipe.mjs';
-import { writeAgentBlock } from './agent-block.mjs';
+import { writeAgentBlock, keptLine } from './agent-block.mjs';
+import { setupText } from './audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,6 +44,7 @@ const forceWizard = has('--wizard');
 const investigate = !has('--no-investigate');
 const force = has('--force');
 const noBlock = has('--no-agent-block');
+const rewriteBlock = has('--rewrite-block');
 const presetIdx = argv.indexOf('--preset');
 const preset = presetIdx > -1 ? argv[presetIdx + 1] : null;
 
@@ -115,10 +117,16 @@ function writeCfg() { writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n'
 
 function report() {
   out('sawbuck: wrote promptwheel.config.json');
-  if (!noBlock) { const w = writeAgentBlock(repo); if (w.length) out(`sawbuck: wrote the agent guide (the contract rules) to ${w.join(', ')}`); }
+  if (!noBlock) {
+    const w = writeAgentBlock(repo, { rewrite: rewriteBlock });
+    if (w.length) out(`sawbuck: wrote the agent guide (the contract rules) to ${w.join(', ')}`);
+    if (w.kept.length) out(keptLine(w.kept));
+  }
   out("\n  the contract (what a win must satisfy):");
   for (const m of cfg.metrics) out('    - ' + describeMetric(m));
   if (evidence) { out('\n  investigated this repo:'); for (const l of evidenceLines()) out(l); }
+  // the rules audit's first pass (audit.mjs): the pairs and strong phrases only, and nothing when there are none
+  if (!noBlock) { const a = setupText(repo); if (a) process.stdout.write(a); }
   out('\n  next:  sawbuck attach           # enforce the contract every commit');
   out('         sawbuck check            # verify your uncommitted changes now');
   out('         sawbuck contract --full  # the pull request check; then sawbuck init --merge lets pull requests merge on their own');

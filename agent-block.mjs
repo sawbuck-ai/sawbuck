@@ -29,6 +29,9 @@ const hash = (core) => createHash('sha256').update(core).digest('hex').slice(0, 
 const coreOf = (block) => block.replace(/\r\n/g, '\n').replace(RECORD, '').replace(/\n### Standing rules[\s\S]*?\n(?=<!-- \/sawbuck:contract -->$)/, '');
 const written = (block) => { const m = block.replace(/\r\n/g, '\n').match(RECORD), core = coreOf(block); return m ? m[1] === hash(core) : core === CORE || PAST.has(core); };
 
+// a block edited by hand stays as it is: what init and contract say, and how to replace it
+export const keptLine = (files) => `sawbuck: the Sawbuck block in ${files.join(' and ')} was edited by hand, so it was kept. To replace it with Sawbuck's: sawbuck contract --rewrite-block`;
+
 // returns the files written; `.kept` lists the files whose block was edited by hand and so left as it is
 export function writeAgentBlock(repo, { rewrite = false } = {}) {
   const block = `${START}\n<!-- sawbuck:block ${hash(CORE)} -->${CORE.slice(START.length)}\n`;

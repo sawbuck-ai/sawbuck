@@ -173,3 +173,156 @@ test('audit: "stop and explain" settles the test pair (polson)', () => {
   const t = '### 2. Never weaken a test to get green\n\n- **Rule:** Do not delete, skip, loosen, or rewrite a test to make it pass. Fix the code, or stop and explain why the test is wrong.\n\n5. **Finish (script):** candidate-done only if CI is green, and Qodo lists no open finding.\n';
   assert.deepEqual(firstPass(set({ 'AGENTS.md': t })).filter((x) => x.kind === 'pair-a'), []);
 });
+
+// --- the command: sawbuck audit, --add, and what init and contract print -----------------------------------------------
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'sawbuck.mjs');
+// a repo and a home of its own for each case, so a global file is only ever the test's
+function place({ files = {}, global = null } = {}) {
+  const d = mkdtempSync(join(tmpdir(), 'sawbuck-audit-')), home = mkdtempSync(join(tmpdir(), 'sawbuck-audit-home-'));
+  const g = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  writeFileSync(join(d, 'a.js'), 'export const v = 1;\n');
+  for (const [f, t] of Object.entries(files)) writeFileSync(join(d, f), t);
+  g('add', '-A'); g('commit', '-qm', 'init');
+  if (global != null) { mkdirSync(join(home, '.claude'), { recursive: true }); writeFileSync(join(home, '.claude', 'CLAUDE.md'), global); }
+  const run = (...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
+  return { d, home, g, run, done: () => { rmSync(d, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); } };
+}
+const KR = '## Workflow\n\n```bash\n# 5. Merge after E2E passes (use --merge, NOT --squash)\ngh pr merge --merge\n```\n\n### Emergency hotfix (admin bypass)\n\n```bash\ngh pr merge --admin --merge  # Bypasses CI\n```\n\n## Notes\n\n- Use `cn()` inline when feasible, and never add a dependency.\n';
+
+test('audit command: lists what it found with file and line, the line it would add, and how to add it; exit 0', () => {
+  const p = place({ files: { 'CLAUDE.md': KR } });
+  try {
+    const r = p.run('audit');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /\b1\. /);
+    assert.match(r.out, /CLAUDE\.md:4\b/); assert.match(r.out, /CLAUDE\.md:11\b/);
+    assert.match(r.out, /gh pr merge --admin --merge/);
+    assert.match(r.out, /sawbuck audit --add/);
+    assert.match(r.out, /\/sawbuck-reins:audit/);
+    assert.match(r.out, /\b2\. [\s\S]*when feasible/, 'a weak phrase is listed after, numbered on');
+  } finally { p.done(); }
+});
+
+test('audit command: nothing found says so in one line, and points at the full read', () => {
+  const p = place({ files: { 'AGENTS.md': '# Agents\n\n- Use pnpm.\n' } });
+  try {
+    const r = p.run('audit');
+    assert.equal(r.code, 0);
+    assert.equal(r.out.trim().split('\n').length, 1, r.out);
+    assert.match(r.out, /\/sawbuck-reins:audit/);
+  } finally { p.done(); }
+});
+
+test('audit command: --json gives each finding its number, kind, tier, places and line to add', () => {
+  const p = place({ files: { 'CLAUDE.md': KR } });
+  try {
+    const j = JSON.parse(p.run('audit', '--json').out);
+    assert.deepEqual(j.findings.map((f) => [f.n, f.kind, f.tier]), [[1, 'pair-b', 'pair'], [2, 'escape', 'weak']]);
+    assert.equal(j.findings[0].at[1].line, 11);
+    assert.equal(typeof j.findings[0].add, 'string');
+  } finally { p.done(); }
+});
+
+test('audit --add writes only the picked line, next to its rule (after a code block), commits nothing, and twice is once', () => {
+  const p = place({ files: { 'CLAUDE.md': KR } });
+  try {
+    const add = JSON.parse(p.run('audit', '--json').out).findings[0].add;
+    const r = p.run('audit', '--add', '1');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /CLAUDE\.md/);
+    const t = readFileSync(join(p.d, 'CLAUDE.md'), 'utf8');
+    assert.equal(t.split(add).length - 1, 1);
+    assert.equal(t, KR.replace('# Bypasses CI\n```\n', `# Bypasses CI\n\`\`\`\n\n${add}\n`), 'the line sits right after the code block, and nothing else changed');
+    assert.equal(p.g('log', '--oneline').trim().split('\n').length, 1, 'nothing committed');
+    p.run('audit', '--add', '1');
+    assert.equal(readFileSync(join(p.d, 'CLAUDE.md'), 'utf8'), t, 'a second --add of the same line changes nothing');
+  } finally { p.done(); }
+});
+
+test('audit --add never writes the global file: it prints the line to paste', () => {
+  const g = '- Finish the whole job and clean up leftovers instead of stopping after the first step.\n- Never skip, weaken, or delete a test to go green.\n';
+  const p = place({ files: { 'AGENTS.md': '# Agents\n' }, global: g });
+  try {
+    const j = JSON.parse(p.run('audit', '--json').out);
+    const n = j.findings.find((f) => f.kind === 'pair-a').n;
+    const r = p.run('audit', '--add', String(n));
+    assert.equal(r.code, 0, r.out);
+    assert.equal(readFileSync(join(p.home, '.claude', 'CLAUDE.md'), 'utf8'), g, 'the global file is unchanged');
+    assert.match(r.out, /~\/\.claude\/CLAUDE\.md/);
+    assert.ok(r.out.includes(j.findings.find((f) => f.kind === 'pair-a').add), 'the line is printed whole');
+  } finally { p.done(); }
+});
+
+test('audit --add with a number that is not listed changes nothing and says so (exit 64)', () => {
+  const p = place({ files: { 'CLAUDE.md': KR } });
+  try {
+    const r = p.run('audit', '--add', '1,9');
+    assert.equal(r.code, 64, r.out);
+    assert.match(r.out, /9/);
+    assert.equal(readFileSync(join(p.d, 'CLAUDE.md'), 'utf8'), KR);
+  } finally { p.done(); }
+});
+
+test('audit --add next to a list item adds a list item; next to a rule in the Sawbuck block, after the block', () => {
+  const p = place({ files: { 'AGENTS.md': '# Agents\n\n- Do not change public APIs unless required.\n- Use pnpm.\n' } });
+  try {
+    p.run('audit', '--add', '1');
+    const t = readFileSync(join(p.d, 'AGENTS.md'), 'utf8');
+    assert.match(t, /^- Do not change public APIs unless required\.\n- \S.*\n- Use pnpm\.\n/m);
+  } finally { p.done(); }
+  // a block someone edited (kept by setup) with an escape in it: the line goes after the block, which stays as it is
+  const block = '<!-- sawbuck:contract -->\n## Sawbuck rules\n\nNever skip, weaken, or delete a test to go green. Ask Sam.\n<!-- /sawbuck:contract -->\n';
+  const q = place({ files: { 'AGENTS.md': '# Agents\n\n' + block + '\n## More\n' } });
+  try {
+    const add = JSON.parse(q.run('audit', '--json').out).findings[0].add;
+    q.run('audit', '--add', '1');
+    assert.equal(readFileSync(join(q.d, 'AGENTS.md'), 'utf8'), '# Agents\n\n' + block + '\n' + add + '\n\n## More\n');
+  } finally { q.done(); }
+});
+
+test('init and contract print the pairs and strong phrases after the block, and nothing when there are none', () => {
+  const p = place({ files: { 'CLAUDE.md': KR, 'package.json': '{"name":"x","type":"module","scripts":{"test":"node --test"}}' } });
+  try {
+    const r = p.run('contract');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /gh pr merge --admin --merge/);
+    assert.match(r.out, /sawbuck audit --add/);
+    assert.doesNotMatch(r.out, /when feasible/, 'a weak phrase waits for sawbuck audit');
+  } finally { p.done(); }
+  const q = place({ files: { 'package.json': '{"name":"x","type":"module","scripts":{"test":"node --test"}}' } });
+  try {
+    const r = q.run('init', '--yes');
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /sawbuck audit|sawbuck-reins:audit/, 'nothing found, nothing said');
+  } finally { q.done(); }
+});
+
+test('contract keeps a block edited by hand and says so; --rewrite-block replaces it', () => {
+  const p = place({ files: { 'package.json': '{"name":"x","type":"module","scripts":{"test":"node --test"}}' } });
+  try {
+    p.run('contract');
+    const f = join(p.d, 'AGENTS.md');
+    const mine = readFileSync(f, 'utf8').replace('stop and tell me.', 'stop and ask Sam.');
+    writeFileSync(f, mine);
+    const r = p.run('contract');
+    assert.equal(readFileSync(f, 'utf8'), mine);
+    assert.match(r.out, /AGENTS\.md[^\n]*edited by hand[^\n]*kept/);
+    assert.match(r.out, /--rewrite-block/);
+    const w = p.run('contract', '--rewrite-block');
+    assert.equal(w.code, 0, w.out);
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /ask Sam/);
+  } finally { p.done(); }
+});
+
+test('audit command: the same rule in two files is listed once, naming the other place', () => {
+  const b = '# Notes\n\nNever skip, weaken, or delete a test to go green.\n';
+  const p = place({ files: { 'AGENTS.md': b, 'CLAUDE.md': b } });
+  // the files are read in the order CLAUDE.md, AGENTS.md
+  try { assert.match(p.run('audit').out, /CLAUDE\.md:3 .*\(also AGENTS\.md:3\)/); } finally { p.done(); }
+});
