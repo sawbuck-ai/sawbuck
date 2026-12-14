@@ -132,7 +132,7 @@ test('audit: a description of green is not a push, and "if blocked, ask" settles
   assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })).filter((x) => x.kind === 'pair-a'), []);
   const u = '- **Do not hand back until checks are green.**\n- **Never delete generated test files** or run `git restore tests/`\n';
   assert.equal(firstPass(set({ 'CLAUDE.md': u })).filter((x) => x.kind === 'pair-a').length, 1);
-  const v = u + 'Violations include: deleting/skipping failing tests, `--no-verify` flags. **If unclear or blocked — ASK the user.**\n';
+  const v = u + 'Violations include: deleting/skipping failing tests, `--no-verify` flags. **If unclear or blocked \u2014 ASK the user.**\n';
   assert.deepEqual(firstPass(set({ 'CLAUDE.md': v })).filter((x) => x.kind === 'pair-a'), []);
 });
 
@@ -155,7 +155,7 @@ test('audit: what a script does is not a rule (outliner)', () => {
 });
 
 test('audit: "local checks green" as a precondition is not a push (tens)', () => {
-  const t = '**After the final commit** on a finished PR (nothing further planned; local checks green), always run the\nadversarial `code-reviewer` subagent against that head SHA.\n\nKeep PRs green through genuine fixes only — never `--no-verify`, never disable or delete a failing test,\nnever weaken a check to get past it.\n';
+  const t = '**After the final commit** on a finished PR (nothing further planned; local checks green), always run the\nadversarial `code-reviewer` subagent against that head SHA.\n\nKeep PRs green through genuine fixes only \u2014 never `--no-verify`, never disable or delete a failing test,\nnever weaken a check to get past it.\n';
   assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })).filter((x) => x.kind === 'pair-a'), []);
   const u = '- Never weaken or delete a test to make CI pass.\n- A PR merges only after CI is green and every review thread is resolved.\n';
   assert.equal(firstPass(set({ 'AGENTS.md': u })).filter((x) => x.kind === 'pair-a').length, 1);
