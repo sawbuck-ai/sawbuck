@@ -4,6 +4,7 @@
     {
       "name": "tests_passing",
       "cmd": "npm test",
+      "timeoutSec": 1200,
       "extract": "exit",
       "direction": "pass",
       "guard": true
