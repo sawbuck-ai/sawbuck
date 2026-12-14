@@ -220,7 +220,7 @@ export function setupText(repo, home = homedir()) {
   const top = all.filter((f) => f.tier !== 'weak').slice(0, 5);
   if (!top.length) return '';
   const more = all.length - top.length;
-  return [`\n  Your agent files have ${top.length === 1 ? 'one rule' : 'rules'} an agent could talk its way past:`, ...top.map(show),
+  return [`\n  In your agent files, a word list found ${top.length === 1 ? 'a place' : `${top.length} places`} where an agent could talk its way past a rule:`, ...top.map(show),
     `  To add a line next to its rule: sawbuck audit --add ${top.map((f) => f.n).join(',')}${more ? `. sawbuck audit lists ${more} more to check by hand.` : ''}`, `  ${FULL}`, ''].join('\n');
 }
 
@@ -265,7 +265,7 @@ function addLines(repo, home, all, spec) {
     }
     try { writeFileSync(p, lines.join('\n')); } catch { said.push(`  ${file}: could not write it.`); }
   }
-  return { code: 0, text: `sawbuck audit --add: ${said.length ? '\n' + said.join('\n') : 'nothing to add'}\n  Nothing was committed.` };
+  return { code: 0, text: `sawbuck audit --add:\n${said.length ? said.join('\n') : '  nothing to add'}\n  Nothing was committed.` };
 }
 
 // the line after which an added line goes: after the rule's paragraph, after a code block it sits in, and after the
