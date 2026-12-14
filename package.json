@@ -62,6 +62,7 @@
     "history.mjs",
     "shape.mjs",
     "agent-block.mjs",
+    "audit.mjs",
     "exclude.mjs",
     "pipe.mjs",
     "repo-state.mjs",

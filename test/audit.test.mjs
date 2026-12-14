@@ -326,3 +326,11 @@ test('audit command: the same rule in two files is listed once, naming the other
   // the files are read in the order CLAUDE.md, AGENTS.md
   try { assert.match(p.run('audit').out, /CLAUDE\.md:3 .*\(also AGENTS\.md:3\)/); } finally { p.done(); }
 });
+
+test('audit: a line of 300,000 spaces, or a long run of *, is read in well under a second (setup reads whatever files a person has)', () => {
+  const t = Date.now();
+  firstPass(set({ 'AGENTS.md': 'never' + ' '.repeat(300000) + 'x\n- must keep' + ' '.repeat(300000) + 'when feasible; y\n' }));
+  // and a long run of the other characters the patterns care about (a run of * took 176 s before its fix)
+  for (const c of ['*', '\t', '.', '`', '-', ';', '|', '#', '!']) firstPass(set({ 'AGENTS.md': 'never ' + c.repeat(200000) + ' when feasible tests green\n' }, 'Finish the job ' + c.repeat(200000) + '\n'));
+  assert.ok(Date.now() - t < 4000, `took ${Date.now() - t} ms`);
+});

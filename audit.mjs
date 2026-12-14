@@ -36,13 +36,13 @@ function linesOf(text) {
     const t = raw.trim();
     const f = t.match(/^(`{3,}|~{3,})/);
     if (f) { flush(); if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; return; }
-    if (fence) { if (t) out.push({ line: i + 1, end: i + 1, text: raw.replace(/\s+$/, ''), code: true }); return; }
+    if (fence) { if (t) out.push({ line: i + 1, end: i + 1, text: raw.trimEnd(), code: true }); return; }
     if (comment) { if (t.includes('-->')) comment = false; return; }
     if (t.startsWith('<!--')) { flush(); if (!t.includes('-->')) comment = true; return; }
     if (!t) { flush(); return; }
     if (cur && !opens(t) && !/^(#|\|)/.test(cur.text.trim())) { cur.text += ' ' + t; cur.end = i + 1; return; }
     flush();
-    cur = { line: i + 1, end: i + 1, text: raw.replace(/\s+$/, ''), code: false };
+    cur = { line: i + 1, end: i + 1, text: raw.trimEnd(), code: false };
   });
   flush();
   return out;
@@ -51,7 +51,8 @@ function linesOf(text) {
 // a line's sentences, so a finding quotes the sentence a phrase is in and a "never" in one sentence does not reach the next
 function sentences(text) {
   // a sentence ends at . ! or ? after a word (not "6." in a list), also inside bold ("... automatically.** Manual")
-  return text.split(/(?<=[A-Za-z)`'"*\]][.!?]\**)\s+(?=[A-Z`*"(\[])/).map((s) => s.trim()).filter(Boolean);
+  // (bold is at most two marks: an unbounded \** in the lookbehind rescans a long run of * at every position)
+  return text.split(/(?<=[A-Za-z)`'"*\]][.!?]\*{0,2})\s+(?=[A-Z`*"(\[])/).map((s) => s.trim()).filter(Boolean);
 }
 
 // --- the word lists ------------------------------------------------------------------------------------------------
@@ -76,7 +77,8 @@ const UNLESS_JUDGED = /\bunless\b(?:\s+\S+){0,5}?\s+(needed|necessary|required|a
 const RULE = /\b(never|don['’]t|do not|must|mustn['’]t|should not|shouldn['’]t|shall|avoid|only|always|need to|needs to|forbidden|may not)\b/i;
 const ABOUT_CHECKS = /\b(tests?|testing|checks?|ci|green|win|pass(es|ing)?|hooks?|gates?|suite)\b/i;
 // a sentence's clauses: "Use it to run tests; it automatically runs setup if needed" is two, and only the second has the phrase
-const clauses = (s) => s.split(/\s*(?:;|—|–|\s-\s)\s*/);
+// (split, then trimmed: a leading \s* in the split is quadratic on a long run of spaces)
+const clauses = (s) => s.split(/;|—|–|\s-\s/).map((c) => c.trim());
 const clauseOf = (s, phrase) => clauses(s).find((c) => has(phrase, c)) || s;
 // a weak phrase counts in a rule clause (never, must, only, ...), or when a check word is within 8 words of it in its
 // clause: "rerun stale jobs if needed", far from "checks", is a how-to inside a rule, not a way out of it

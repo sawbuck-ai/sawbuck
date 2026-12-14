@@ -5,15 +5,13 @@
 import { TMP_HOME } from '../testkit.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { writeAgentBlock } from '../agent-block.mjs';
 void TMP_HOME;
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const START = '<!-- sawbuck:contract -->', END = '<!-- /sawbuck:contract -->';
 // every block text Sawbuck has written, exactly, from git: init.mjs at 54297df, then agent-block.mjs
 const PAST = [
@@ -23,6 +21,7 @@ const PAST = [
   ["2eacae5", "<!-- sawbuck:contract -->\n## Sawbuck rules\n\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. Run `npx -y sawbuck context` after your first edit to each file, to see what broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n"],
   ["687ecb4", "<!-- sawbuck:contract -->\n## Sawbuck rules\n\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. Run `npx -y sawbuck context` after your first edit to each file, to see what broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test. If one seems wrong, stop and tell me.\n<!-- /sawbuck:contract -->\n"]
 ];
+const OLDER = "import { existsSync, readFileSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\n// Write (or refresh) the agent-orienting contract block so a coding agent (or a loop not wired to the\n// `attach` hook) knows the rules. AGENTS.md (the cross-tool convention; created if absent) +\n// CLAUDE.md / .cursorrules when present. Idempotent + safe: only the sentinel-delimited block is\n// touched. `--no-agent-block` skips it.\nexport function writeAgentBlock(repo) {\n  const START = '<!-- sawbuck:contract -->', END = '<!-- /sawbuck:contract -->';\n  const block = `${START}\\n## Sawbuck rules\\n\\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run \\`npx -y sawbuck check\\`. If it reads \\`gamed\\`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. Run \\`npx -y sawbuck context\\` after your first edit to each file, to see what broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test. If one seems wrong, stop and tell me.\\n${END}\\n`;\n  const targets = ['AGENTS.md', ...['CLAUDE.md', '.cursorrules'].filter((f) => existsSync(join(repo, f)))];\n  const done = [];\n  for (const f of targets) {\n    const p = join(repo, f);\n    let text = existsSync(p) ? readFileSync(p, 'utf8') : '';\n    const s = text.indexOf(START);\n    if (s > -1) {\n      const e = text.indexOf(END, s);\n      // a section someone wrote inside the block stays: this refreshes our paragraph, never their words\n      const kept = e > -1 ? (text.slice(s, e).match(/\\n### Standing rules[\\s\\S]*$/) || [''])[0].replace(/\\n+$/, '\\n') : '';\n      const body = kept ? block.replace(END, `${kept}${END}`) : block;\n      text = e > -1 ? text.slice(0, s) + body + text.slice(e + END.length).replace(/^\\n+/, '\\n') : text.slice(0, s) + body;\n    } else text = (text.trim() ? text.replace(/\\n*$/, '\\n\\n') : '') + block;\n    try { writeFileSync(p, text); done.push(f); } catch { /* best-effort */ }\n  }\n  return done;\n}\n";
 const dir = () => mkdtempSync(join(tmpdir(), 'sawbuck-block-'));
 const read = (d, f = 'AGENTS.md') => readFileSync(join(d, f), 'utf8');
 const blockOf = (t) => t.slice(t.indexOf(START), t.indexOf(END) + END.length);
@@ -146,8 +145,9 @@ test('block: an older Sawbuck re-running over the new block keeps the rest of th
     writeFileSync(join(d, 'AGENTS.md'), '# Notes\n\n');
     writeAgentBlock(d);
     writeFileSync(join(d, 'AGENTS.md'), read(d) + '\n## After\n\nAnd this.\n');
-    // 0.4.1's own writeAgentBlock, from git
-    writeFileSync(join(old, 'agent-block.mjs'), execFileSync('git', ['-C', join(HERE, '..'), 'show', '687ecb4:agent-block.mjs'], { encoding: 'utf8' }));
+    // 0.4.1's own writeAgentBlock (agent-block.mjs at 687ecb4), word for word: a test run from a packed or exported
+    // tree has no git history to read it from
+    writeFileSync(join(old, 'agent-block.mjs'), OLDER);
     const { writeAgentBlock: older } = await import(pathToFileURL(join(old, 'agent-block.mjs')).href);
     older(d);
     const t = read(d);
