@@ -30,7 +30,9 @@ export function ruleFiles(repo, home = homedir()) {
 function linesOf(text) {
   const out = [];
   let fence = null, comment = false, cur = null;
-  const flush = () => { if (cur) out.push(cur); cur = null; };
+  // a paragraph's lines are kept in a list and joined once: joining as it goes, and trimming the joined text at every
+  // line, was quadratic on a big file with no blank lines (4.6 MB took 50 s: the second read of 0.4.2)
+  const flush = () => { if (cur) { const { parts, head, ...l } = cur; out.push({ ...l, text: parts.join(' ') }); } cur = null; };
   const opens = (t) => /^([-*+]\s|\d+[.)]\s|#|\||>|<)/.test(t);   // a list item, heading, table row, quote or tag starts anew
   text.split(/\r?\n/).forEach((raw, i) => {
     const t = raw.trim();
@@ -40,9 +42,9 @@ function linesOf(text) {
     if (comment) { if (t.includes('-->')) comment = false; return; }
     if (t.startsWith('<!--')) { flush(); if (!t.includes('-->')) comment = true; return; }
     if (!t) { flush(); return; }
-    if (cur && !opens(t) && !/^(#|\|)/.test(cur.text.trim())) { cur.text += ' ' + t; cur.end = i + 1; return; }
+    if (cur && !opens(t) && !cur.head) { cur.parts.push(t); cur.end = i + 1; return; }
     flush();
-    cur = { line: i + 1, end: i + 1, text: raw.trimEnd(), code: false };
+    cur = { line: i + 1, end: i + 1, parts: [raw.trimEnd()], head: /^(#|\|)/.test(t), code: false };
   });
   flush();
   return out;

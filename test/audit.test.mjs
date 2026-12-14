@@ -334,3 +334,10 @@ test('audit: a line of 300,000 spaces, or a long run of *, is read in well under
   for (const c of ['*', '\t', '.', '`', '-', ';', '|', '#', '!']) firstPass(set({ 'AGENTS.md': 'never ' + c.repeat(200000) + ' when feasible tests green\n' }, 'Finish the job ' + c.repeat(200000) + '\n'));
   assert.ok(Date.now() - t < 4000, `took ${Date.now() - t} ms`);
 });
+
+test('audit: a big file of lines with no blank line between them is read in well under a second per megabyte (the second read of 0.4.2)', () => {
+  const text = 'Keep the release notes short and say what changed in this version of the tool, then stop.\n'.repeat(50000);   // 4.6 MB
+  const t = Date.now();
+  firstPass(set({ 'CLAUDE.md': text }, text));
+  assert.ok(Date.now() - t < 5000, `took ${Date.now() - t} ms`);
+});

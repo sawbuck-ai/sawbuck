@@ -25,8 +25,13 @@ const PAST = new Set([
 ]);
 
 const hash = (core) => createHash('sha256').update(core).digest('hex').slice(0, 12);
-// a block's own text: line endings as LF, without its record and without a Standing rules section
-const coreOf = (block) => block.replace(/\r\n/g, '\n').replace(RECORD, '').replace(/\n### Standing rules[\s\S]*?\n(?=<!-- \/sawbuck:contract -->$)/, '');
+// a block's own text: line endings as LF, without its record and without a Standing rules section, with what comes
+// before the end marker as one newline (a section written with no blank line before it, or none before the marker,
+// leaves the block Sawbuck's: the second read of 0.4.2)
+const coreOf = (block) => {
+  const b = block.replace(/\r\n/g, '\n').replace(RECORD, '').replace(/\n### Standing rules[\s\S]*?(?=<!-- \/sawbuck:contract -->$)/, '\n');
+  return b.slice(0, -END.length).replace(/\n*$/, '\n') + END;
+};
 const written = (block) => { const m = block.replace(/\r\n/g, '\n').match(RECORD), core = coreOf(block); return m ? m[1] === hash(core) : core === CORE || PAST.has(core); };
 
 // a block edited by hand stays as it is: what init and contract say, and how to replace it

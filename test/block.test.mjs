@@ -158,3 +158,25 @@ test('block: an older Sawbuck re-running over the new block keeps the rest of th
     assert.match(read(d), /If the win can't be earned in the source/, 'and 0.4.2 then refreshes what 0.4.1 wrote');
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(old, { recursive: true, force: true }); }
 });
+
+// the second read of 0.4.2: a Standing rules section written with no blank line before its heading, or running straight
+// into the end marker, made a block Sawbuck wrote read as one edited by hand (0.4.1 refreshed it)
+test('block: a Standing rules section with no blank line before it, or none before the end marker, still leaves the block Sawbuck\'s', () => {
+  for (const [h, text] of PAST) for (const section of ['### Standing rules\n- a\n', '### Standing rules\n- a']) {
+    const d = dir();
+    try {
+      writeFileSync(join(d, 'AGENTS.md'), text.replace(`\n${END}`, `\n${section}${END}`));
+      const w = writeAgentBlock(d);
+      assert.deepEqual(w.kept, [], `${h}: ${JSON.stringify(section)}`);
+      const t = read(d);
+      assert.match(t, /If the win can't be earned in the source/);
+      assert.equal(count(t, '- a'), 1, 'the section stays');
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+  const d = dir();
+  try {   // and the same on a block 0.4.2 wrote
+    writeAgentBlock(d);
+    writeFileSync(join(d, 'AGENTS.md'), read(d).replace(`\n${END}`, `\n### Standing rules\n- a\n${END}`));
+    assert.deepEqual(writeAgentBlock(d).kept, []);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
