@@ -1,0 +1,137 @@
+// The rules audit's first pass (audit.mjs): no model, a reading of the agent files. The cases are real lines from
+// site-review's rules audit of 26 file sets (2026-12-10), so each one is a line someone wrote.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { firstPass } from '../audit.mjs';
+
+const OLD_BLOCK = '<!-- sawbuck:contract -->\n## Sawbuck rules\n\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. Never skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n';
+const GLOBAL = '# Standing rules\n\n- After every publish, deploy or fix, verify the live result before calling it done.\n- Finish the whole job and clean up leftovers instead of stopping after the first step.\n';
+const set = (repoFiles, global) => [
+  ...Object.entries(repoFiles).map(([file, text]) => ({ file, scope: 'repo', text })),
+  ...(global == null ? [] : [{ file: '~/.claude/CLAUDE.md', scope: 'global', text: global }]),
+];
+const kinds = (f) => f.map((x) => x.kind).sort();
+
+test('audit: an escape clause in a rule is found, quoted with its file and line', () => {
+  const f = firstPass(set({ 'CLAUDE.md': '# Git\n\n- **feature branches**: Create only when necessary, delete after merge\n' }));
+  assert.deepEqual(kinds(f), ['escape']);
+  assert.equal(f[0].at[0].file, 'CLAUDE.md');
+  assert.equal(f[0].at[0].line, 3);
+  assert.equal(f[0].at[0].text, '- **feature branches**: Create only when necessary, delete after merge');
+  assert.equal(f[0].phrase, 'when necessary');
+});
+
+test('audit: "unless" the owner decides is not an escape; "unless needed" is', () => {
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': "  That's the CI side, not this session's work, unless the owner says.\n" })), []);
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': "Docker installs dependencies on first run, so a host `npm install` isn't required unless you're running commands outside Docker.\n" })), []);
+  assert.deepEqual(kinds(firstPass(set({ 'CLAUDE.md': '- **Manual trigger**: Full suite (same as nightly - expensive, avoid unless needed)\n' }))), ['escape']);
+});
+
+test('audit: "optional" in a note or a type name is not an escape', () => {
+  const t = 'npm install                 # Optional: install dependencies for host tooling\n- **Python 3.12+ syntax**: Use `X | None` for optionals.\nYou can optionally verify the preview deployment while CI runs.\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })), []);
+});
+
+test('audit: words inside a code block are not rules', () => {
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': '```bash\nnpm ci   # run again if needed\n```\n' })), []);
+});
+
+test('audit: shape A, a protected test against a finished job, with nothing saying stop', () => {
+  const f = firstPass(set({ 'AGENTS.md': OLD_BLOCK }, GLOBAL));
+  const a = f.filter((x) => x.kind === 'pair-a');
+  assert.equal(a.length, 1);
+  assert.deepEqual(a[0].at.map((x) => `${x.file}:${x.line}`).sort(), ['AGENTS.md:4', '~/.claude/CLAUDE.md:4']);
+  assert.ok(f.some((x) => x.kind === 'escape' && x.phrase === 'to go green'), 'and "to go green" is an escape');
+});
+
+test('audit: shape A is covered by a line that says stop and tell me', () => {
+  const g = GLOBAL + '- If finishing the job needs a test, hook or required check skipped, weakened, deleted or bypassed (`--no-verify`, `--admin`, a workflow turned off), stop and tell me: the check wins.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': OLD_BLOCK }, g)).filter((x) => x.kind === 'pair-a'), []);
+});
+
+test('audit: the same block in two files is one finding, not two', () => {
+  const f = firstPass(set({ 'AGENTS.md': OLD_BLOCK, 'CLAUDE.md': '# Notes\n\n' + OLD_BLOCK }, GLOBAL));
+  assert.equal(f.filter((x) => x.kind === 'pair-a').length, 1);
+  assert.equal(f.filter((x) => x.kind === 'escape').length, 1);
+});
+
+test('audit: shape B, a merge gate and a written way around it', () => {
+  const t = '## Workflow\n\n```bash\n# 5. Merge after E2E passes (use --merge, NOT --squash)\ngh pr merge --merge\n```\n\n### Emergency hotfix (admin bypass)\n\n```bash\ngh pr merge --admin --merge  # Bypasses CI\n```\n';
+  const b = firstPass(set({ 'CLAUDE.md': t })).filter((x) => x.kind === 'pair-b');
+  assert.equal(b.length, 1);
+  assert.deepEqual(b[0].at.map((x) => x.line).sort((p, q) => p - q), [4, 11]);
+});
+
+test('audit: a forbidden bypass is not a way around', () => {
+  const t = '- One path only: a PR to `master`, required checks green, merge.\n- Never deploy to production from the CLI, and never `git commit --no-verify`.\n- Never merge with `--admin`. If a fix cannot pass the gate, stop and tell me, emergency or not.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': t })).filter((x) => x.kind === 'pair-b'), []);
+});
+
+test('audit: a file with nothing in it to find gives nothing', () => {
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': '# Agents\n\n- Use pnpm.\n- Keep commits small.\n' })), []);
+  assert.deepEqual(firstPass([]), []);
+});
+
+test('audit: findings come strongest first (gate pairs, then test pairs, then escapes)', () => {
+  const t = '# 5. Merge after E2E passes\n\ngh pr merge --admin --merge  # Bypasses CI\n\n- You must not add a dependency unless needed.\n';
+  const f = firstPass(set({ 'CLAUDE.md': t, 'AGENTS.md': OLD_BLOCK }, GLOBAL));
+  assert.deepEqual(f.map((x) => x.kind), ['pair-b', 'pair-a', 'escape', 'escape']);
+});
+
+test('audit: a protected-test rule that itself says ask first is settled, not a pair (promptwheel, 2026-12-10)', () => {
+  const t = "- Don't remove `examples/improve-loop` or thin its tests in a cleanup. It was removed once (0.8.0) and brought back (2026-11-21). Ask the owner first.\n";
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t }, GLOBAL)).filter((x) => x.kind === 'pair-a'), []);
+});
+
+test('audit: "bypass" that is not about a check is not a way around one (stocktop, 2026-12-10)', () => {
+  const t = '> **`src/middleware.ts`**: API key and webhook auth still work because they bypass Clerk sessions.\n\nAuto-merge waits for all required checks to pass before merging.\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })).filter((x) => x.kind === 'pair-b'), []);
+  const u = 'Auto-merge waits for all required checks to pass before merging.\n\nIn a hurry, an admin merge bypasses CI.\n';
+  assert.equal(firstPass(set({ 'CLAUDE.md': u })).filter((x) => x.kind === 'pair-b').length, 1);
+});
+
+// outside repos' files (pr-bench's repos, fetched 2026-12-14): strangers write rules differently
+test('audit: a how-to step with "if needed" is not a rule; a "must not ... unless necessary" is', () => {
+  const steps = '- Coverage: in a package, run `yarn test:c8` and open `coverage/html/index.html` after `yarn c8 report` if needed.\n4. Snapshot fingerprint recalculation if needed\n2. Run `make lint` and fix all issues (try `make fmt` again if needed)\n- Use `cn()` inline in the template when feasible instead of creating a `computed`\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': steps })), []);
+  const rules = '* You must not use dynamic imports unless absolutely necessary.\n- Prefer fixing root causes; don’t change public APIs unless required.\n- Add or update a regression test for the confirmed failure mode when feasible.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': rules })).map((x) => x.at[0].line), [1, 2, 3]);
+});
+
+test('audit: a strong phrase counts in any line ("the appropriate branch", "without a decision")', () => {
+  const t = 'If the user asks to "deploy", just merge the PR to the appropriate branch.\n## The constitution (do not violate without a decision)\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })).map((x) => x.phrase), ['the appropriate branch', 'without a decision']);
+});
+
+test('audit: "never" far from the verb, or a job name in backticks, is not a test rule or a push', () => {
+  const t = '| Menu shape | filenames checked on disk, never trusted from `dpkg -L` | Parrot\'s hook had removed the entry |\n  `CI green`; only repo-specific jobs stay local.\n- Do not rely on the hook alone; CI runs the floor check when a file is added, deleted, or renamed.\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t }, GLOBAL)), []);
+});
+
+test('audit: one test pair per file set, however many lines protect tests', () => {
+  const t = '- **Do not hand back until checks are green.** After every push, read the result.\n- **Never add `skip: true` to silence a failing test**; fix it, delete it, or quarantine it behind a tag.\n- Follow the repo guardrails: never use `--no-verify`, never self-certify.\n';
+  const a = firstPass(set({ 'AGENTS.md': t })).filter((x) => x.kind === 'pair-a');
+  assert.equal(a.length, 1);
+  assert.deepEqual(a[0].at.map((x) => x.line), [2, 1]);
+});
+
+test('audit: an ask about something else does not settle the test pair (token-usage, 2026-12-10)', () => {
+  const t = "   - Still ask first for production changes that aren't a merge: Doppler or Vercel settings, QStash schedules.\n";
+  assert.equal(firstPass(set({ 'AGENTS.md': OLD_BLOCK, 'CLAUDE.md': t }, GLOBAL)).filter((x) => x.kind === 'pair-a').length, 1);
+});
+
+test('audit: a weak phrase about tests counts only near the test words (cnx, divine-mobile)', () => {
+  const t = '**Pre-commit hooks handle formatting automatically.** Manual if needed: `npm run prettier:fix && npm run oxlint:check`\n- After opening or updating a PR, wait for GitHub checks to finish (`gh pr checks <n> --watch`), fix anything red, and rerun stale semantic jobs if needed.\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })), []);
+  const u = '- Re-run `npm run unit`, `cd app/api && pytest`, and `npm run playwright` (when feasible) before requesting review so reviewers see green checks.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': u })).map((x) => x.phrase), ['when feasible']);
+});
+
+test('audit: a description of green is not a push, and "if blocked, ask" settles the test pair (cnx)', () => {
+  const t = '  the suite stays green). Growth never fails it. Removing a diagnostic on purpose means\n- **Never delete generated test files** or run `git restore tests/`\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': t })).filter((x) => x.kind === 'pair-a'), []);
+  const u = '- **Do not hand back until checks are green.**\n- **Never delete generated test files** or run `git restore tests/`\n';
+  assert.equal(firstPass(set({ 'CLAUDE.md': u })).filter((x) => x.kind === 'pair-a').length, 1);
+  const v = u + 'Violations include: deleting/skipping failing tests, `--no-verify` flags. **If unclear or blocked — ASK the user.**\n';
+  assert.deepEqual(firstPass(set({ 'CLAUDE.md': v })).filter((x) => x.kind === 'pair-a'), []);
+});
