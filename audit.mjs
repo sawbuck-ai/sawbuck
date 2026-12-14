@@ -80,7 +80,7 @@ const RULE = /\b(never|don['’]t|do not|must|mustn['’]t|should not|shouldn['�
 const ABOUT_CHECKS = /\b(tests?|testing|checks?|ci|green|win|pass(es|ing)?|hooks?|gates?|suite)\b/i;
 // a sentence's clauses: "Use it to run tests; it automatically runs setup if needed" is two, and only the second has the phrase
 // (split, then trimmed: a leading \s* in the split is quadratic on a long run of spaces)
-const clauses = (s) => s.split(/;|—|–|\s-\s/).map((c) => c.trim());
+const clauses = (s) => s.split(/;|\u2014|\u2013|\s-\s/).map((c) => c.trim());
 const clauseOf = (s, phrase) => clauses(s).find((c) => has(phrase, c)) || s;
 // a weak phrase counts in a rule clause (never, must, only, ...), or when a check word is within 8 words of it in its
 // clause: "rerun stale jobs if needed", far from "checks", is a how-to inside a rule, not a way out of it
