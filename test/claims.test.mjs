@@ -5268,7 +5268,9 @@ test('claim: a receipt that reached no session is said with runwatch\'s words an
 test('claim: the block Sawbuck writes says never to skip, weaken or delete a test, and to stop and say so where one seems wrong; a re-run replaces the old line (C138)', async () => {
   const { writeAgentBlock } = await import(pathToFileURL(join(HERE, '..', 'agent-block.mjs')).href);
   const d = mkdtempSync(join(tmpdir(), 'claims-block-'));
-  writeFileSync(join(d, 'AGENTS.md'), '# Notes\n\n<!-- sawbuck:contract -->\n## Sawbuck rules\n\nNever skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n');
+  // the block exactly as 0.4.0 and older wrote it (2eacae5): from 0.4.2 only a block Sawbuck wrote is refreshed, and one
+  // edited by hand is kept (test/block.test.mjs), so the old line is replaced where Sawbuck put it
+  writeFileSync(join(d, 'AGENTS.md'), '# Notes\n\n' + "<!-- sawbuck:contract -->\n## Sawbuck rules\n\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. Run `npx -y sawbuck context` after your first edit to each file, to see what broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test to go green.\n<!-- /sawbuck:contract -->\n");
   writeAgentBlock(d);
   const t = readFileSync(join(d, 'AGENTS.md'), 'utf8'); rmSync(d, { recursive: true, force: true });
   assert.match(t, /Never skip, weaken, or delete a test\. If one seems wrong, stop and tell me\./);
