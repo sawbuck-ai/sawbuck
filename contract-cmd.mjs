@@ -5,7 +5,8 @@
 // nothing. Protected product code (auth, billing) is suggested, never added: freezing those is a person's decision.
 import './pipe.mjs';
 import { ensureExcluded } from './exclude.mjs';
-import { writeAgentBlock } from './agent-block.mjs';
+import { writeAgentBlock, keptLine } from './agent-block.mjs';
+import { setupText } from './audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, cpSync, mkdirSync, readdirSync, statSync, symlinkSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -23,6 +24,7 @@ const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
 const ACTION = `promptwheel-ai/promptwheel@${PKG.promptwheelAction} # v${PKG.dependencies.promptwheel}`;
 // This command says when the workflow here pins an older engine than this release (olderCi, copies.mjs).
 const repo = process.argv[2] || process.cwd();
+let blockKept = [];   // the files whose Sawbuck block was edited by hand, and so kept (agent-block.mjs)
 // --try[=N]: the contract a real run would write, held against the last N commits (20 unless said, 200 at most).
 // It is a dry run that ends in a different report: nothing is written.
 const tryArg = process.argv.find((a) => /^--try(=\d{1,3})?$/.test(a));
@@ -225,8 +227,9 @@ try {
       }
     }
     ensureExcluded(repo);
-    // the written rule is what changes the agent (the pressure bench: 11 of 20 to 0 of 20), so every signing writes it
-    writeAgentBlock(repo);
+    // the written rule is what changes the agent (the pressure bench: 11 of 20 to 0 of 20), so every signing writes it.
+    // A block edited by hand is kept (said at the end); --rewrite-block replaces it.
+    blockKept = writeAgentBlock(repo, { rewrite: process.argv.includes('--rewrite-block') }).kept;
     // CI goes in here, before the rules take hold: afterwards the contract itself would refuse an agent the file.
     // For a GitHub repo. Where no test command was found the contract holds a placeholder: the check then runs no
     // tests and still reads the counts and the protected paths (the workflow passes `inconclusive: pass`, so a plain
@@ -281,4 +284,7 @@ if (!dry) {
   process.stdout.write(hid.length
     ? `\n${addByName(hid, repo)}  Commit ${hid.length > 1 ? 'them' : 'it'}${full ? ' with the rest of what signing wrote' : ''}. Then sawbuck attach watches every turn: protected paths at turn end, each commit re-proved.\n`
     : `\n  Commit promptwheel.config.json and AGENTS.md${full ? ', promptwheel.lock.json and .promptwheel/packs/' : ''}. Then sawbuck attach watches every turn: protected paths at turn end, each commit re-proved.\n`);
+  if (blockKept.length) process.stdout.write(`\n${keptLine(blockKept)}\n`);
+  // the rules audit's first pass (audit.mjs): the pairs and strong phrases only, and nothing when there are none
+  process.stdout.write(setupText(repo));
 }

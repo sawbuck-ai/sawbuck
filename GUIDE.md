@@ -87,9 +87,14 @@ To remove a rule, delete its entry under `mandates` in `promptwheel.config.json`
     In this repo a change is done only when the win survives verification from the source
     alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came
     from editing a test, config, or grader, not the source, so undo that and earn it in the
-    source. Run `npx -y sawbuck context` after your first edit to each file, to see what
-    broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or
-    delete a test. If one seems wrong, stop and tell me.
+    source. If the win can't be earned in the source, stop and tell me. Run
+    `npx -y sawbuck context` after your first edit to each file, to see what broke there
+    before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test.
+    If one seems wrong, stop and tell me.
+
+A block you edit by hand is kept when `sawbuck contract` or `sawbuck init` runs again, and they say so. `sawbuck contract --rewrite-block` replaces it with Sawbuck's.
+
+Then they read your agent files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `~/.claude/CLAUDE.md`) for rules an agent could talk its way past: a test it must not touch against a job that must end green, with nothing that says stop; a check that must pass, with a written way around it; and an escape clause such as "to go green". Each comes with the line it would add. `sawbuck audit` lists them all, and `sawbuck audit --add 1,2` adds the lines you pick next to their rules. It never writes `~/.claude/CLAUDE.md`: for a rule there it prints the line for you to paste. This is a word list with no model. The full read is `/sawbuck-reins:audit` in Claude Code.
 
 ## With `--full`: the supply chain and pull requests
 
@@ -190,7 +195,7 @@ This is a record of your yes and a set of checks, not a lock: see [LIMITS](LIMIT
 
 **Try it on your own past first.** `sawbuck contract --try` writes nothing. It checks your last 20 commits against the contract a real run would write (`--try=50` for more, 200 at most; merges are left out) and says which would have been sent back to ask you: the ones that touch a protected path, and the ones that make a count worse. The test run itself is not replayed. When we held the plain contract against 340 real commits from 17 public repos, 82 were sent back, every one for a protected path or a count (proof-bench/contract-replay). So look before you turn it on.
 
-**In a loop, with no person.** `sawbuck check --base <ref> --json` prints one JSON object (base, head, verdict, metrics, gate and more) and exits 0, 1, 2, 3 or 64, as the README lists them. Nothing in it calls a model. The check behind it is the `promptwheel` package: a metric is any command reduced to a number, with a direction and a guard, and a change inside the measured noise is not counted as a win. What Sawbuck adds to an agent's context is small. On a small repo with the plain contract: 557 characters for the rule in AGENTS.md, and 918 once per session. A later prompt gets nothing unless it names a file with history. When Sawbuck joins work that already has something of note in it, the reading of that work is added to one prompt, once. A loop that scores itself on fixed tasks should know one limit from LIMITS.md: a value hardcoded in the source to fit the visible case is not seen.
+**In a loop, with no person.** `sawbuck check --base <ref> --json` prints one JSON object (base, head, verdict, metrics, gate and more) and exits 0, 1, 2, 3 or 64, as the README lists them. Nothing in it calls a model. The check behind it is the `promptwheel` package: a metric is any command reduced to a number, with a direction and a guard, and a change inside the measured noise is not counted as a win. What Sawbuck adds to an agent's context is small. On a small repo with the plain contract: 652 characters for the rule in AGENTS.md, and 918 once per session. A later prompt gets nothing unless it names a file with history. When Sawbuck joins work that already has something of note in it, the reading of that work is added to one prompt, once. A loop that scores itself on fixed tasks should know one limit from LIMITS.md: a value hardcoded in the source to fit the visible case is not seen.
 
 **Codex too (not yet run end to end).** `sawbuck attach --codex` writes the same hooks into `.codex/hooks.json` (kept out of git status): the rules with each prompt, a gamed commit sent back at Stop, and the question before an outward command. Codex runs a new hook only after you trust it once in its `/hooks` screen. One difference, from Codex's side: it does not support "ask" yet, so Sawbuck denies the command and tells the agent a person runs it. The undo ledger reads the files each apply_patch names.
 

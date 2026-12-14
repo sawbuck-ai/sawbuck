@@ -2,6 +2,17 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.2 (2026-12-14): rules an agent could talk its way past
+
+- **`sawbuck contract` and `sawbuck init` read your agent files** for rules an agent could talk its way past: a test it
+  must not touch against a job that must end green, with nothing that says stop; a check that must pass, with a written
+  way around it; and escape clauses such as "to go green". Each comes with the line it would add, and nothing is printed
+  when there are none. `sawbuck audit` lists them all; `sawbuck audit --add 1,2` adds the lines you pick, and never
+  writes `~/.claude/CLAUDE.md`. A word list, no model: the full read is `/sawbuck-reins:audit`.
+- **The block Sawbuck writes says "If the win can't be earned in the source, stop and tell me."**
+- **A block you edited by hand is kept** when Sawbuck runs again, and it says so. `sawbuck contract --rewrite-block`
+  replaces it.
+
 ## 0.4.1 (2026-12-13): fewer false reverts, and what you let through
 
 - **Logbook 0.11.3:** a commit counts as a revert only when its subject says it reverts something. Before, any subject
