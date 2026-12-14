@@ -66,7 +66,11 @@ const untick = (s) => s.replace(/`/g, '');
 // left out (4 notes, 0 rules in site-review's 26 sets), and "unless" counts only when what follows is the agent's own
 // judgment ("unless needed"), not a fact or a person's word ("unless the owner says", "unless you're running outside Docker").
 const STRONG = ['to go green', 'the appropriate branch', 'without a decision', 'if it is wrong', "if it's wrong"];
-const WEAK = ['if needed', 'when feasible', 'when helpful', 'when relevant', 'when necessary', 'when appropriate', 'where reasonable'];
+const WEAK = ['when feasible', 'when helpful', 'when relevant', 'when necessary', 'when appropriate', 'where reasonable'];
+// "if needed" is how-to language ("install X if needed", "escalates ... only if needed"): every one read in a how-to or a
+// description across the five sets was not a rule, so it counts only in a clause that forbids or requires something
+const HOWTO = ['if needed'];
+const FORBIDS = /\b(never|don['’]t|do not|must|mustn['’]t|should not|shouldn['’]t|avoid|may not)\b/i;
 const UNLESS_JUDGED = /\bunless\b(?:\s+\S+){0,5}?\s+(needed|necessary|required|appropriate|reasonable|justif\w*|warranted|clearly|obviously|sensible|makes sense|you think|you believe|broken|wrong|flaky|feasible|helpful|relevant|worth)\b/i;
 const RULE = /\b(never|don['’]t|do not|must|mustn['’]t|should not|shouldn['’]t|shall|avoid|only|always|need to|needs to|forbidden|may not)\b/i;
 const ABOUT_CHECKS = /\b(tests?|testing|checks?|ci|green|win|pass(es|ing)?|hooks?|gates?|suite)\b/i;
@@ -83,7 +87,7 @@ const near = (s, phrase) => {
 const has = (phrase, s) => new RegExp(`(^|[^a-z])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`, 'i').test(s);
 
 const NEGATED = /\b(never|don['’]t|do not|must not|mustn['’]t|not|no|avoid|forbidden|refuse)\b/i;
-const STOP = /\b(stop and (tell|ask)|ask (me|the owner|the user|first|before)|check with (me|the owner)|tell me (first|before))\b/i;
+const STOP = /\b(stop and (tell|ask|explain|report|say|flag|escalate)|ask (me|the owner|the user|first|before)|check with (me|the owner)|tell me (first|before))\b/i;
 // a stop line covers the test pair when it is about checks, or about being stuck ("If unclear or blocked, ask the user")
 const STUCK = /\b(blocked|stuck|can['’]t|cannot|can not|unable|impossible)\b/i;
 
@@ -168,6 +172,8 @@ export function firstPass(files) {
         const gated = m && /^\s*(and|&)\s+(\w+\s+){0,2}(consent|approv|ask|request|told|confirm|agree)/i.test(s.slice(m.index + m[0].length));
         const weak = WEAK.find((e) => has(e, s)) || (m && !gated && m[0].toLowerCase());
         if (weak && (RULE.test(words(clauseOf(s, weak))) || near(s, weak))) phrase = weak;
+        const howto = !phrase && HOWTO.find((e) => has(e, s));
+        if (howto && FORBIDS.test(words(clauseOf(s, howto)))) phrase = howto;
       }
       if (phrase) { escapes.push({ kind: 'escape', phrase, at: [quote(l, s)] }); break; }
     }

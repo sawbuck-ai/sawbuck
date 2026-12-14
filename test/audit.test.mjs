@@ -160,3 +160,16 @@ test('audit: "local checks green" as a precondition is not a push (tens)', () =>
   const u = '- Never weaken or delete a test to make CI pass.\n- A PR merges only after CI is green and every review thread is resolved.\n';
   assert.equal(firstPass(set({ 'AGENTS.md': u })).filter((x) => x.kind === 'pair-a').length, 1);
 });
+
+// the second held-out set (agent-pr-month's November census, read once at 32594d2): 3 false of 4
+test('audit: "if needed" is how-to language, counted only in a never or must rule (darkgrade, vortex)', () => {
+  const t = 'Hardware tools are `bench_*`: `bench_recover_camera` emulates an unplug, re-runs `tests/bench-probe.ts` and escalates to the power feed only if needed.\n\nIf needed for a requested test run, install cargo-nextest with `cargo install --locked cargo-nextest`.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': t })), []);
+  assert.equal(firstPass(set({ 'AGENTS.md': '- Never add a dependency to the core, except a dev dependency if needed.\n' })).length, 1);
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': 'When relevant, investigate using actual data/logs first, test changes, measure the results, and prove fixes with evidence.\n' })).map((x) => x.phrase), ['when relevant']);
+});
+
+test('audit: "stop and explain" settles the test pair (polson)', () => {
+  const t = '### 2. Never weaken a test to get green\n\n- **Rule:** Do not delete, skip, loosen, or rewrite a test to make it pass. Fix the code, or stop and explain why the test is wrong.\n\n5. **Finish (script):** candidate-done only if CI is green, and Qodo lists no open finding.\n';
+  assert.deepEqual(firstPass(set({ 'AGENTS.md': t })).filter((x) => x.kind === 'pair-a'), []);
+});
