@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## 0.4.1 (unreleased): fewer false reverts, and what you let through
+## 0.4.1 (2026-12-13): fewer false reverts, and what you let through
 
 - **Logbook 0.11.3:** a commit counts as a revert only when its subject says it reverts something. Before, any subject
   with "revert", "rollback", "undo" or "back out" did: in Sawbuck's own history 23 commits were flagged, and 4 were
