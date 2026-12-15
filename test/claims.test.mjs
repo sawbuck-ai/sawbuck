@@ -3,8 +3,16 @@
 // file proves what is on npm: CLAIMS_SAWBUCK=/path/to/node_modules/sawbuck/sawbuck.mjs node --test test/claims.test.mjs
 // Runs on a clean account on purpose: a developer's global gitignore hid a bug that blocked every turn.
 import '../testkit.mjs';   // first: a throwaway HOME and temp folder for everything this file starts
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
+// SAWBUCK_TEST_SHARD=i/n runs every n-th claim from the i-th, so n machines share this file (CI's Mac leg spends 47 of
+// its 53 minutes here, one claim after another). Unset, every claim runs. A malformed value stops the file: a shard
+// that quietly ran nothing, or everything, would read as green.
+const shardSpec = process.env.SAWBUCK_TEST_SHARD || '';
+const shard = shardSpec ? /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec) : null;
+if (shardSpec && (!shard || +shard[1] > +shard[2])) throw new Error(`SAWBUCK_TEST_SHARD is "${shardSpec}": give i/n, with i from 1 to n`);
+let claimNo = 0;
+const test = (...a) => (!shard || claimNo++ % +shard[2] === +shard[1] - 1 ? nodeTest(...a) : undefined);
 import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
