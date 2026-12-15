@@ -2173,11 +2173,11 @@ test('claim: attach --shared --words writes the word into the team file, and sta
 });
 test('claim: detach --purge removes the notes sawbuck handed on, from Claude Code\'s notes folder and a Markdown folder, and leaves notes it did not write', () => {
   const d = notesOut(repo(false)); const w = wiredWords(d); wordsScene(d, w);
-  const nd = notesDir(d); put(nd, 'mine.md', '---\nname: mine\n---\n\nmy own note\n'); writeFileSync(join(nd, 'MEMORY.md'), readFileSync(join(nd, 'MEMORY.md'), 'utf8') + '- [mine](mine.md) — my own\n');
+  const nd = notesDir(d); put(nd, 'mine.md', '---\nname: mine\n---\n\nmy own note\n'); writeFileSync(join(nd, 'MEMORY.md'), readFileSync(join(nd, 'MEMORY.md'), 'utf8') + '- [mine](mine.md) \u2014 my own\n');
   put(d, 'notes-out/mine.md', 'my own\n');
   assert.ok(anywhere(nd, 'logged people out').length, 'before: the person\'s words are in a note there');
   const r = sb(d, 'detach', '--purge'); assert.equal(r.code, 0, r.out);
-  assert.deepEqual(readdirSync(nd).sort(), ['MEMORY.md', 'mine.md'], 'only the notes sawbuck wrote are gone'); assert.equal(readFileSync(join(nd, 'MEMORY.md'), 'utf8').trim(), '- [mine](mine.md) — my own', 'and only its lines in the index');
+  assert.deepEqual(readdirSync(nd).sort(), ['MEMORY.md', 'mine.md'], 'only the notes sawbuck wrote are gone'); assert.equal(readFileSync(join(nd, 'MEMORY.md'), 'utf8').trim(), '- [mine](mine.md) \u2014 my own', 'and only its lines in the index');
   assert.deepEqual(readdirSync(join(d, 'notes-out')), ['mine.md']);
   assert.deepEqual(anywhere(join(HOME, '.claude', 'projects', claudeDir(d)), 'logged people out'), [], 'the words are nowhere in that folder'); assert.match(r.out, /purged .*memory/);
   // with nothing of anyone else's there, the index goes too
