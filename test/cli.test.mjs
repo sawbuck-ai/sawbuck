@@ -1191,7 +1191,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
     const note = readFileSync(join(proj, 'memory', 'rule-reply-in-at-most-3-lines.md'), 'utf8');
     assert.match(note, /^---\nname: rule-reply-in-at-most-3-lines\ndescription: Reply in at most 3 lines\.\nmetadata:\n  type: feedback\n  source: sawbuck\n---/);
     assert.match(note, /\*\*Why:\*\* keep your reply to three lines/); assert.match(note, /\*\*How to apply:\*\* Hold to this/);
-    assert.match(readFileSync(join(proj, 'memory', 'MEMORY.md'), 'utf8'), /- \[Reply in at most 3 lines\.\]\(rule-reply-in-at-most-3-lines\.md\) — rule, from Sawbuck/);
+    assert.match(readFileSync(join(proj, 'memory', 'MEMORY.md'), 'utf8'), /- \[Reply in at most 3 lines\.\]\(rule-reply-in-at-most-3-lines\.md\) \u2014 rule, from Sawbuck/);
     // the Markdown folder got one file with front matter
     const md = readFileSync(join(d, 'notes', 'sawbuck', 'rule-reply-in-at-most-3-lines.md'), 'utf8'); assert.match(md, /^---\ntitle: Reply in at most 3 lines\.\nkind: rule\n/);
     assert.equal(readFileSync(join(d, '.sawbuck', 'shared.jsonl'), 'utf8').trim().split('\n').length, 3);

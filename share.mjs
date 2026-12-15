@@ -54,7 +54,7 @@ const sinks = {
     const body = `---\nname: ${name}\ndescription: ${f.title.replace(/\n/g, ' ')}\nmetadata:\n  type: feedback\n  source: sawbuck\n---\n\n${f.title}\n\n**Why:** ${f.text || 'Found by Sawbuck in this repo.'}\n**How to apply:** ${applyLine[f.kind]}${f.files && f.files.length ? ` Files: ${f.files.join(', ')}.` : ''}\n`;
     writeFileSync(file, body);
     const idx = join(dir, 'MEMORY.md'); let have = ''; try { have = readFileSync(idx, 'utf8'); } catch {}
-    const line = `- [${f.title.replace(/[\[\]]/g, '')}](${name}.md) — ${f.kind}, from Sawbuck`;
+    const line = `- [${f.title.replace(/[\[\]]/g, '')}](${name}.md) \u2014 ${f.kind}, from Sawbuck`;
     if (!have.includes(`](${name}.md)`)) appendFileSync(idx, (have && !have.endsWith('\n') ? '\n' : '') + line + '\n');
     return { where: file };
   },
