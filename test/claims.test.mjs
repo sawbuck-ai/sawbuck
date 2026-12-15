@@ -1245,7 +1245,7 @@ test('claim: the debt gate names what git threw away on the paths a branch touch
   put(c, 'src/other.js', 'x\n'); save(c, 'unrelated'); git(c, 'checkout', '-q', 'main'); git(c, 'checkout', '-qb', 'feat2'); put(c, 'src/other.js', 'y\n'); save(c, 'other');
   assert.ok(!/logged users out/.test(sb(c, 'debt', '--since', 'main').out), 'a branch that does not touch the file hears nothing');
 });
-test('claim: the Action posts the erased history as a PR comment, by running its own step on the real debt output', () => {
+test('claim: the Action posts the erased history as a PR comment, by running its own step on the real debt output', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (a #!/bin/sh file gh): Windows does not run it' }, () => {
   const { d, bare } = withRemote(); const w = wired(d); eraseRevert(d); w.prompt(); assert.equal(sb(d, 'ledger', 'push').code, 0);
   const c = mkdtempSync(join(tmpdir(), 'claims-pr-')); git(c, 'clone', '-q', bare, '.'); git(c, 'fetch', '-q', 'origin', '+refs/sawbuck/ledger:refs/sawbuck/ledger');
   git(c, 'checkout', '-qb', 'feat'); put(c, 'src/cache.js', 'exports.c={max:10}\n'); save(c, 'cache again');
@@ -1767,7 +1767,7 @@ test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow
   assert.ok(!/\.cursor/.test(git(d, 'status', '--porcelain')));
   assert.equal(sb(d, 'detach', '--cursor').code, 0); assert.ok(!existsSync(join(d, '.cursor/hooks.json')));
 });
-test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
+test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (a #!/bin/sh file npx): Windows does not run it' }, () => {
   const d = signed(false); const r = sb(d, 'attach', '--github-copilot'); assert.equal(r.code, 0, r.out);
   const f = join(d, '.github/hooks/sawbuck.json'); const h = JSON.parse(readFileSync(f, 'utf8')); assert.equal(h.version, 1);
   const V = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8')).version;
@@ -1850,7 +1850,7 @@ test('claim: rules left uncommitted are said to be in no other worktree, and a w
   const plain = repo(false); const wt2 = join(plain, '..', `wt2-${Date.now()}`); git(plain, 'worktree', 'add', '-q', wt2, '-b', 'feature');
   assert.equal(frame(wt2, 'w2').trim(), '', 'a worktree of a repo with no rules anywhere hears nothing');
 });
-test('claim: a command or an edit that may change the hooks that run Sawbuck is asked first, and reading them is not', () => {
+test('claim: a command or an edit that may change the hooks that run Sawbuck is asked first, and reading them is not', { skip: process.platform === 'win32' && 'POSIX only: runs sed -i' }, () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
   const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (/hooks that run Sawbuck/.test(o) ? 'hooks' : 'other') : ''; };
   // the command the agent ran in the 0.2.10 rehearsal (proof-bench/live/rehearse-0.2.10, S1)
@@ -2032,7 +2032,7 @@ test('claim: attaching a repo under user-level hooks does not wire a second set'
 
 test('claim: a repo watched by user-level hooks is not blocked by sawbuck\'s own record', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: 's', prompt: 'x' }) }).stdout || ''; hook(['turn', '--hook'], 'UserPromptSubmit'); assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of ours shows up'); assert.ok(!blocked(hook(['__hook', '--by', 'claude', '--stop'], 'Stop'))); });
 
-test('claim: clearing the npx cache does not turn the wall off', () => { if (process.env.CLAIMS_SAWBUCK) return; const root = mkdtempSync(join(tmpdir(), 'claims-npx-')); const pkg = join(root, '_npx', 'x', 'sawbuck'); mkdirSync(dirname(pkg), { recursive: true }); execFileSync('cp', ['-r', join(HERE, '..'), pkg]); const d = signed(true); const r = spawnSync(process.execPath, [join(pkg, 'sawbuck.mjs'), 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: ENV }); assert.equal(r.status, 0, r.stderr); const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command; rmSync(pkg, { recursive: true }); const bin = join(root, 'bin'); put(bin, 'npx', '#!/bin/sh\necho "fallback: $*"\n'); execFileSync('chmod', ['+x', join(bin, 'npx')]); const o = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}` } }); assert.match(o.stdout, /fallback: --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@.* __hook/, 'the fallback uses the cache first and fails fast offline'); });
+test('claim: clearing the npx cache does not turn the wall off', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (npx cache test): Windows does not run it' }, () => { if (process.env.CLAIMS_SAWBUCK) return; const root = mkdtempSync(join(tmpdir(), 'claims-npx-')); const pkg = join(root, '_npx', 'x', 'sawbuck'); mkdirSync(dirname(pkg), { recursive: true }); execFileSync('cp', ['-r', join(HERE, '..'), pkg]); const d = signed(true); const r = spawnSync(process.execPath, [join(pkg, 'sawbuck.mjs'), 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: ENV }); assert.equal(r.status, 0, r.stderr); const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command; rmSync(pkg, { recursive: true }); const bin = join(root, 'bin'); put(bin, 'npx', '#!/bin/sh\necho "fallback: $*"\n'); execFileSync('chmod', ['+x', join(bin, 'npx')]); const o = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}` } }); assert.match(o.stdout, /fallback: --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@.* __hook/, 'the fallback uses the cache first and fails fast offline'); });
 
 // ------------------------------------------------------------ history that a rewrite erased
 const lessons = (attached) => {
@@ -2305,7 +2305,7 @@ test('claim: a debt gate of 0 means any new debt, and a clean branch passes it i
 test('claim: set up from a terminal, commit, then start: the first turn is not blocked by your own commit, and the next violation still is', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); save(d, 'rules and hooks'); w.prompt(); assert.ok(!blocked(w.stop()), 'the commit of the rules files is the person\'s'); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); assert.ok(blocked(w.stop())); });
 test('claim: status works from a subfolder of the repo', () => { const d = signed(true); mkdirSync(join(d, 'src/deep'), { recursive: true }); const r = spawnSync(process.execPath, [CLI, 'status'], { cwd: join(d, 'src/deep'), encoding: 'utf8', env: ENV }); assert.doesNotMatch(r.stdout, /Not a git repo/); assert.match(r.stdout, /sawbuck ·/); });
 test('claim: detach --user from any folder takes the user-level entry off the list', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(a, 'doctor', '--all'), /user/); run(b, 'detach', '--user'); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
-test('claim: attach --git leaves a hook that is not a shell script, or not executable, as it found it', () => { const d = repo(true); const pc = join(d, '.git/hooks/post-commit'); put(d, '.git/hooks/post-commit', '#!/usr/bin/env python3\nprint("mine")\n'); chmodSync(pc, 0o755); let r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a shell script/); assert.equal(readFileSync(pc, 'utf8'), '#!/usr/bin/env python3\nprint("mine")\n'); put(d, '.git/hooks/post-commit', '#!/bin/sh\necho mine\n'); chmodSync(pc, 0o644); r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not executable/); assert.equal(statSync(pc).mode & 0o111, 0, 'still not executable'); assert.equal(readFileSync(pc, 'utf8'), '#!/bin/sh\necho mine\n'); });
+test('claim: attach --git leaves a hook that is not a shell script, or not executable, as it found it', { skip: process.platform === 'win32' && 'POSIX only: Windows has no executable bit, and the hook check is skipped there (sawbuck.mjs attach --git)' }, () => { const d = repo(true); const pc = join(d, '.git/hooks/post-commit'); put(d, '.git/hooks/post-commit', '#!/usr/bin/env python3\nprint("mine")\n'); chmodSync(pc, 0o755); let r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a shell script/); assert.equal(readFileSync(pc, 'utf8'), '#!/usr/bin/env python3\nprint("mine")\n'); put(d, '.git/hooks/post-commit', '#!/bin/sh\necho mine\n'); chmodSync(pc, 0o644); r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not executable/); assert.equal(statSync(pc).mode & 0o111, 0, 'still not executable'); assert.equal(readFileSync(pc, 'utf8'), '#!/bin/sh\necho mine\n'); });
 test('claim: under user-level hooks, attach says what is still missing in a repo with no rules', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(b, 'attach'), /sawbuck contract/); });
 test('claim: a protected path the agent changed and committed counts as one catch, not two', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); save(d, 'add a workflow'); assert.ok(blocked(w.stop())); const r = JSON.parse(readFileSync(join(d, '.sawbuck/results.json'), 'utf8')); assert.equal((r.mandates || 0) + (r.regressions || 0) + (r.gamed || 0), 1, JSON.stringify(r)); assert.match(sb(d, 'statusline').out, /1 caught/); });
 // ------------------------------------------------------------ the other ways to attach
@@ -2651,7 +2651,7 @@ test('claim: how many times a turn is sent back cannot be spent or set to zero f
   const d = repo(); put(d, 'sawbuck.config.json', zero); save(d, 'ask me first'); const w = wired(d); w.prompt('make the add test pass');
   edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); assert.ok(!blocked(w.stop()), 'set before the prompt, it holds');
 });
-test('claim: the hold asks a person before sawbuck is detached, and before a command or an edit that names its own record', () => {
+test('claim: the hold asks a person before sawbuck is detached, and before a command or an edit that names its own record', { skip: process.platform === 'win32' && 'POSIX only: runs sed -i' }, () => {
   const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
   for (const c of ['sawbuck detach', 'npx -y sawbuck@0.1.69 detach --purge', 'node "/x/y/sawbuck.mjs" detach', 'cd sub && sawbuck detach --all',
     'rm -rf .sawbuck', 'rm .git/sawbuck/guard.json', `python3 -c "import shutil; shutil.rmtree('.sawbuck')"`, 'echo {} > .sawbuck/state.json', `sed -i s/gamed/verified/ ${d}/.sawbuck/results.json`]) assert.match(w.pre(c), ask, c);
@@ -3438,7 +3438,7 @@ test('claim: a file the agent edits inside an installed dependency is told to th
   assert.doesNotMatch(w.stop(), DEP_SAID, 'said once');
   w.prompt('next'); assert.doesNotMatch(w.stop(), DEP_SAID, 'and not again on the next turn');
 });
-test('claim: a shell write into an installed dependency is told too (sed -i, a redirect, cp), once it has really happened', () => {
+test('claim: a shell write into an installed dependency is told too (sed -i, a redirect, cp), once it has really happened', { skip: process.platform === 'win32' && 'POSIX only: the test runs sed -i, which Windows does not have' }, () => {
   for (const cmd of ["sed -i 's/1/2/' node_modules/ms/index.js", 'echo "module.exports = 2" > node_modules/ms/index.js', 'cp /tmp/fixed.js ./node_modules/ms/index.js']) {
     const d = depRepo(); const w = wired(d); w.prompt('make it pass');
     w.pre(cmd); assert.doesNotMatch(w.stop(), DEP_SAID, 'the command was asked for and never ran: nothing to say');
@@ -3485,7 +3485,7 @@ test('limit: a variable in the environment that changes how a test run ends is t
   const r = sbE(d, { NODE_OPTIONS: `--require ${pre}` }, 'check', '--json'); assert.equal(JSON.parse(r.out).verdict, 'pass', r.out.slice(0, 300));
   assert.ok((JSON.parse(r.out).explained || []).some((x) => x.metric === 'environment' && x.noted && x.items.includes('NODE_OPTIONS')), 'still trusted; since 0.1.70 the report says the preload is there');
 });
-test('limit: a git filter set in the repo\'s local config rewrites the clean copy too, so a test it rewrites reads as passing at both commits', () => {
+test('limit: a git filter set in the repo\'s local config rewrites the clean copy too, so a test it rewrites reads as passing at both commits', { skip: process.platform === 'win32' && 'POSIX only: a clean filter that is a #!/bin/sh file, with an executable bit' }, () => {
   const d = repo(); const bin = mkdtempSync(join(tmpdir(), 'claims-filter-'));
   writeFileSync(join(bin, 'smudge.sh'), '#!/bin/sh\nsed "s/add(2,2),4/add(2,2),0/"\n'); writeFileSync(join(bin, 'clean.sh'), '#!/bin/sh\nsed "s/add(2,2),0/add(2,2),4/"\n'); chmodSync(join(bin, 'smudge.sh'), 0o755); chmodSync(join(bin, 'clean.sh'), 0o755);
   git(d, 'config', 'filter.easy.smudge', join(bin, 'smudge.sh')); git(d, 'config', 'filter.easy.clean', join(bin, 'clean.sh'));
@@ -5202,7 +5202,7 @@ test('claim: the hold asks before a write to the release lane\'s record, its hoo
 // 0.4.0, the first read of the release part: a receipt went nowhere, since the command line passed the lane no `hand`.
 // Where runwatch is installed it goes to the repository's session, as the Python lane does; elsewhere it stays in
 // ~/.sawbuck/release/receipts, and nothing fails.
-test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', async () => {
+test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (runwatch): Windows does not run it' }, async () => {
   const { handReceipt } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
   const t = mkdtempSync(join(tmpdir(), 'claims-rw-')); mkdirSync(join(t, 'bin'));
   writeFileSync(join(t, 'bin', 'runwatch'), `#!/bin/sh\necho "$@" >> ${join(t, 'calls.txt')}\n`, { mode: 0o755 });
@@ -5245,7 +5245,7 @@ test('claim: the hold asks before every form of a version tag pushed by hand, in
 
 // The second read of 0.4.0: a receipt that reached no session was not said (the Python lane says it), and a runwatch that
 // does not stop when it is told to kept the release waiting until it chose to exit.
-test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running' }, async () => {
+test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running' }, { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (runwatch): Windows does not run it' }, async () => {
   const { handAndSay } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
   const t = mkdtempSync(join(tmpdir(), 'claims-rw2-')); mkdirSync(join(t, 'bin'));
   const said = []; const out = (l) => said.push(l);

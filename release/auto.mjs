@@ -214,7 +214,7 @@ export function autoAll(store, root, opts = {}) {
   for (const d of found.sort()) {
     const top = git(d, ['rev-parse', '--show-toplevel'], env); if (top.rc) continue;
     const common = git(d, ['rev-parse', '--path-format=absolute', '--git-common-dir'], env).out;
-    if (realpathSync(dirname(common)) !== realpathSync(top.out) || realpathSync(dirname(top.out)) !== realpathSync(root)) continue;   // a worktree, or a clone nested in a folder: not the tool's home
+    if (realpathSync.native(dirname(common)) !== realpathSync.native(top.out) || realpathSync.native(dirname(top.out)) !== realpathSync.native(root)) continue;   // a worktree, or a clone nested in a folder: not the tool's home
     let m; try { m = readManifest(d); } catch { continue; }
     if (m.release || m.version === 'ask' || names.has(m.name)) continue;
     names.add(m.name);

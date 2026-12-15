@@ -5,7 +5,7 @@
 // token is stored anywhere: each registry trusts the workflow (trusted publishing), set up once by the owner. The
 // commands release.json holds are shell lines run on the release machine and on GitHub's Linux runners.
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
-import { join, basename, dirname, relative, resolve as absolute } from 'node:path';
+import { join, basename, dirname, relative, resolve as absolute, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { git, sh, lastLine } from './request.mjs';
 import { readManifest, versionReads } from './checks.mjs';
@@ -95,7 +95,7 @@ export function facts(repo, env = process.env) {
   const common = git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'], env).out;
   f.main = basename(common) === '.git' ? dirname(common) : repo;   // a worktree's folder is not the tool's name
   const top = git(repo, ['rev-parse', '--show-toplevel'], env); f.top = top.rc === 0 ? top.out : repo;
-  f.sub = realpathSync(f.top) === realpathSync(repo) ? '' : relative(f.top, repo);   // a package in a folder of the repository
+  f.sub = realpathSync.native(f.top) === realpathSync.native(repo) ? '' : relative(f.top, repo);   // a package in a folder of the repository
   if (m) f.name = m[1].split('/')[1]; else if (f.main !== repo) f.name = basename(f.main);
   const site = ex('vercel.json', '.vercel') && !pj?.bin;
   if (pj?.name && !site) {
@@ -235,13 +235,13 @@ export function draft(repo, f, { env = process.env, cli = plainCli } = {}) {
 /** Write the drafts where there are none: {said: [lines], wrote: [paths]}. Refuses a folder that publishes nothing, and
  * a package marked private. */
 export function init(repoArg, opts = {}) {
-  const { env = process.env, cli = plainCli } = opts; const repo = realpathSync(absolute(repoArg));
+  const { env = process.env, cli = plainCli } = opts; const repo = realpathSync.native(absolute(repoArg));
   const f = facts(repo, env);
   if (!f) throw new Error(`nothing in ${repo} says what it publishes (a package.json with a name, pyproject.toml, a Cargo.toml with a [package], composer.json, action.yml, a .tmux file, a plugin manifest)`);
   if (f.private && !f.kinds.length) throw new Error(`${f.name} is marked private in package.json: it does not publish`);
   const { manifest: m, workflow: wf, tell } = draft(repo, f, { env, cli }); const wrote = []; const said = [];
   const rj = join(repo, 'release.json'); const p = f.sub ? m.tag.split('-v{version}')[0] : '';
-  const wp = join(f.top, '.github', 'workflows', f.sub ? `publish-${p}.yml` : 'publish.yml'); const wd = dirname(wp); const wrel = relative(f.top, wp);
+  const wp = join(f.top, '.github', 'workflows', f.sub ? `publish-${p}.yml` : 'publish.yml'); const wd = dirname(wp); const wrel = relative(f.top, wp).split(sep).join('/');   // always '/': the name a person reads, and what the tests compare
   const others = (existsSync(wd) ? readdirSync(wd) : []).filter((x) => { const t = read(wd, x); return /npm (stage )?publish|pypi-publish|twine upload|cargo publish/.test(t) && (f.sub ? t.includes(`working-directory: ${f.sub}`) : !t.includes('working-directory:')); });
   if (!existsSync(rj)) { writeFileSync(rj, `${JSON.stringify(m, null, 2)}\n`); wrote.push('release.json'); }
   if (wf && !existsSync(wp) && !others.length) { mkdirSync(wd, { recursive: true }); writeFileSync(wp, wf); wrote.push(wrel); }
@@ -261,7 +261,7 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * [package] table's version; elsewhere the old version as a whole token; package-lock.json's and Cargo.lock's own
  * entry follow; the prepare steps run with {version} and {old}. Nothing is committed. {ok, said}. */
 export function bump(repoArg, neu, opts = {}) {
-  const { env = process.env } = opts; const repo = realpathSync(absolute(repoArg)); const m = readManifest(repo); let old = opts.old;
+  const { env = process.env } = opts; const repo = realpathSync.native(absolute(repoArg)); const m = readManifest(repo); let old = opts.old;
   let files = m.versions ?? [];
   if (!files.length) files = ['package.json', 'pyproject.toml', 'Cargo.toml', '.claude-plugin/plugin.json', 'composer.json'].filter((f) => m.version.includes(f) && existsSync(join(repo, f))).slice(0, 1);
   if (!versionReads(neu)) throw new Error(`${neu} is not a version`);

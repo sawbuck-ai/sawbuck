@@ -105,7 +105,7 @@ export function request(arg, opts = {}) {
   let { fromBranch } = opts;
   const logs = opts.logs ?? join(store.dir, 'logs');
   const where = absolute(resolveRepo(arg, store));
-  const repo = existsSync(where) ? realpathSync(where) : where;
+  const repo = existsSync(where) ? realpathSync.native(where) : where;   // .native: Windows' long form, the one git prints (a temp folder's 8.3 name differs)
   const m = readManifest(repo);
   const remote = m.remote ?? 'origin'; const branch = m.branch ?? 'main';
   const steps = [];
@@ -120,7 +120,7 @@ export function request(arg, opts = {}) {
     const pattern = m.tag ?? 'v{version}'; const same = [];
     for (const rel of git(top.out, ['ls-files', '-z', '--', 'release.json', '*/release.json'], env).out.split('\0').filter(Boolean)) {
       const other = join(top.out, rel);
-      if (realpathSync(dirname(other)) === repo) continue;
+      if (realpathSync.native(dirname(other)) === repo) continue;
       const x = readJson(other);
       if (x && (x.tag ?? 'v{version}') === pattern) same.push(rel);
     }
