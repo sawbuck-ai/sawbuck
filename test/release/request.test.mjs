@@ -5,7 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openStore } from '../../release/store.mjs';
 import { request } from '../../release/request.mjs';
@@ -262,7 +262,7 @@ test('a check marked packed runs on the packed build when npm warns on stderr', 
     version: 'node -p "require(\'./package.json\').version"',
     preflight: [{ what: 'the package loads from what was packed', run: 'node -e "if (require(\'packtool\') !== \'shipped\') process.exit(1)"', packed: true }],
   }, { 'package.json': { name: 'packtool', version: '2.0.0', files: ['lib'], main: 'lib/index.js' }, 'lib/index.js': "module.exports = 'shipped'\n" }).push();
-  const r = ask(R.d, store(), { env: { ...ENV, PATH: `${bin}:${ENV.PATH}` } });
+  const r = ask(R.d, store(), { env: { ...ENV, PATH: [bin, ENV.PATH].join(delimiter) } });
   assert.equal(r.ok, true, JSON.stringify(r.steps));
   assert.match(r.integrity, /^sha512-/);
 });

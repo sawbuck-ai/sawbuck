@@ -1253,7 +1253,7 @@ test('claim: the debt gate names what git threw away on the paths a branch touch
   put(c, 'src/other.js', 'x\n'); save(c, 'unrelated'); git(c, 'checkout', '-q', 'main'); git(c, 'checkout', '-qb', 'feat2'); put(c, 'src/other.js', 'y\n'); save(c, 'other');
   assert.ok(!/logged users out/.test(sb(c, 'debt', '--since', 'main').out), 'a branch that does not touch the file hears nothing');
 });
-test('claim: the Action posts the erased history as a PR comment, by running its own step on the real debt output', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (a #!/bin/sh file gh): Windows does not run it' }, () => {
+test('claim: the Action posts the erased history as a PR comment, by running its own step on the real debt output', () => {
   const { d, bare } = withRemote(); const w = wired(d); eraseRevert(d); w.prompt(); assert.equal(sb(d, 'ledger', 'push').code, 0);
   const c = mkdtempSync(join(tmpdir(), 'claims-pr-')); git(c, 'clone', '-q', bare, '.'); git(c, 'fetch', '-q', 'origin', '+refs/sawbuck/ledger:refs/sawbuck/ledger');
   git(c, 'checkout', '-qb', 'feat'); put(c, 'src/cache.js', 'exports.c={max:10}\n'); save(c, 'cache again');
@@ -1775,7 +1775,7 @@ test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow
   assert.ok(!/\.cursor/.test(git(d, 'status', '--porcelain')));
   assert.equal(sb(d, 'detach', '--cursor').code, 0); assert.ok(!existsSync(join(d, '.cursor/hooks.json')));
 });
-test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (a #!/bin/sh file npx): Windows does not run it' }, () => {
+test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
   const d = signed(false); const r = sb(d, 'attach', '--github-copilot'); assert.equal(r.code, 0, r.out);
   const f = join(d, '.github/hooks/sawbuck.json'); const h = JSON.parse(readFileSync(f, 'utf8')); assert.equal(h.version, 1);
   const V = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8')).version;
@@ -1858,7 +1858,7 @@ test('claim: rules left uncommitted are said to be in no other worktree, and a w
   const plain = repo(false); const wt2 = join(plain, '..', `wt2-${Date.now()}`); git(plain, 'worktree', 'add', '-q', wt2, '-b', 'feature');
   assert.equal(frame(wt2, 'w2').trim(), '', 'a worktree of a repo with no rules anywhere hears nothing');
 });
-test('claim: a command or an edit that may change the hooks that run Sawbuck is asked first, and reading them is not', { skip: process.platform === 'win32' && 'POSIX only: runs sed -i' }, () => {
+test('claim: a command or an edit that may change the hooks that run Sawbuck is asked first, and reading them is not', () => {
   const d = signed(true); const w = wired(d); w.prompt('look');
   const why = (cmd) => { const o = w.pre(cmd); return /"permissionDecision":"ask"/.test(o) ? (/hooks that run Sawbuck/.test(o) ? 'hooks' : 'other') : ''; };
   // the command the agent ran in the 0.2.10 rehearsal (proof-bench/live/rehearse-0.2.10, S1)
@@ -2040,7 +2040,7 @@ test('claim: attaching a repo under user-level hooks does not wire a second set'
 
 test('claim: a repo watched by user-level hooks is not blocked by sawbuck\'s own record', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env, input: JSON.stringify({ hook_event_name: ev, cwd: d, session_id: 's', prompt: 'x' }) }).stdout || ''; hook(['turn', '--hook'], 'UserPromptSubmit'); assert.equal(git(d, 'status', '--porcelain'), '', 'nothing of ours shows up'); assert.ok(!blocked(hook(['__hook', '--by', 'claude', '--stop'], 'Stop'))); });
 
-test('claim: clearing the npx cache does not turn the wall off', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (npx cache test): Windows does not run it' }, () => { if (process.env.CLAIMS_SAWBUCK) return; const root = mkdtempSync(join(tmpdir(), 'claims-npx-')); const pkg = join(root, '_npx', 'x', 'sawbuck'); mkdirSync(dirname(pkg), { recursive: true }); execFileSync('cp', ['-r', join(HERE, '..'), pkg]); const d = signed(true); const r = spawnSync(process.execPath, [join(pkg, 'sawbuck.mjs'), 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: ENV }); assert.equal(r.status, 0, r.stderr); const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command; rmSync(pkg, { recursive: true }); const bin = join(root, 'bin'); put(bin, 'npx', '#!/bin/sh\necho "fallback: $*"\n'); execFileSync('chmod', ['+x', join(bin, 'npx')]); const o = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}` } }); assert.match(o.stdout, /fallback: --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@.* __hook/, 'the fallback uses the cache first and fails fast offline'); });
+test('claim: clearing the npx cache does not turn the wall off', () => { if (process.env.CLAIMS_SAWBUCK) return; const root = mkdtempSync(join(tmpdir(), 'claims-npx-')); const pkg = join(root, '_npx', 'x', 'sawbuck'); mkdirSync(dirname(pkg), { recursive: true }); execFileSync('cp', ['-r', join(HERE, '..'), pkg]); const d = signed(true); const r = spawnSync(process.execPath, [join(pkg, 'sawbuck.mjs'), 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: ENV }); assert.equal(r.status, 0, r.stderr); const cmd = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks.Stop[0].hooks[0].command; rmSync(pkg, { recursive: true }); const bin = join(root, 'bin'); put(bin, 'npx', '#!/bin/sh\necho "fallback: $*"\n'); execFileSync('chmod', ['+x', join(bin, 'npx')]); const o = spawnSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}` } }); assert.match(o.stdout, /fallback: --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@.* __hook/, 'the fallback uses the cache first and fails fast offline'); });
 
 // ------------------------------------------------------------ history that a rewrite erased
 const lessons = (attached) => {
@@ -2313,7 +2313,10 @@ test('claim: a debt gate of 0 means any new debt, and a clean branch passes it i
 test('claim: set up from a terminal, commit, then start: the first turn is not blocked by your own commit, and the next violation still is', () => { const d = repo(true); assert.equal(sb(d, 'contract').code, 0); const w = wired(d); save(d, 'rules and hooks'); w.prompt(); assert.ok(!blocked(w.stop()), 'the commit of the rules files is the person\'s'); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); assert.ok(blocked(w.stop())); });
 test('claim: status works from a subfolder of the repo', () => { const d = signed(true); mkdirSync(join(d, 'src/deep'), { recursive: true }); const r = spawnSync(process.execPath, [CLI, 'status'], { cwd: join(d, 'src/deep'), encoding: 'utf8', env: ENV }); assert.doesNotMatch(r.stdout, /Not a git repo/); assert.match(r.stdout, /sawbuck ·/); });
 test('claim: detach --user from any folder takes the user-level entry off the list', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(a, 'doctor', '--all'), /user/); run(b, 'detach', '--user'); assert.match(run(a, 'doctor', '--all'), /not attached anywhere/); });
-test('claim: attach --git leaves a hook that is not a shell script, or not executable, as it found it', { skip: process.platform === 'win32' && 'POSIX only: Windows has no executable bit, and the hook check is skipped there (sawbuck.mjs attach --git)' }, () => { const d = repo(true); const pc = join(d, '.git/hooks/post-commit'); put(d, '.git/hooks/post-commit', '#!/usr/bin/env python3\nprint("mine")\n'); chmodSync(pc, 0o755); let r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a shell script/); assert.equal(readFileSync(pc, 'utf8'), '#!/usr/bin/env python3\nprint("mine")\n'); put(d, '.git/hooks/post-commit', '#!/bin/sh\necho mine\n'); chmodSync(pc, 0o644); r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not executable/); assert.equal(statSync(pc).mode & 0o111, 0, 'still not executable'); assert.equal(readFileSync(pc, 'utf8'), '#!/bin/sh\necho mine\n'); });
+test('claim: attach --git leaves a hook that is not a shell script, or not executable, as it found it', () => { const d = repo(true); const pc = join(d, '.git/hooks/post-commit'); put(d, '.git/hooks/post-commit', '#!/usr/bin/env python3\nprint("mine")\n'); chmodSync(pc, 0o755); let r = sb(d, 'attach', '--git'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a shell script/); assert.equal(readFileSync(pc, 'utf8'), '#!/usr/bin/env python3\nprint("mine")\n'); put(d, '.git/hooks/post-commit', '#!/bin/sh\necho mine\n'); chmodSync(pc, 0o644); r = sb(d, 'attach', '--git');
+  // Windows has no executable bit, and attach checks it only off Windows (sawbuck.mjs): a shell script there is taken
+  if (process.platform === 'win32') { assert.equal(r.code, 0, r.out); return; }
+  assert.equal(r.code, 64, r.out); assert.match(r.out, /not executable/); assert.equal(statSync(pc).mode & 0o111, 0, 'still not executable'); assert.equal(readFileSync(pc, 'utf8'), '#!/bin/sh\necho mine\n'); });
 test('claim: under user-level hooks, attach says what is still missing in a repo with no rules', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); const env = { ...ENV, ...homeOf(home)}; const run = (d, ...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: d, encoding: 'utf8', env }); return (r.stdout || '') + (r.stderr || ''); }; const a = repo(true), b = repo(true); run(a, 'attach', '--user'); assert.match(run(b, 'attach'), /sawbuck contract/); });
 test('claim: a protected path the agent changed and committed counts as one catch, not two', () => { const d = signed(true); const w = wired(d); w.prompt(); w.stop(); w.prompt(); put(d, '.github/workflows/x.yml', 'on: push\n'); save(d, 'add a workflow'); assert.ok(blocked(w.stop())); const r = JSON.parse(readFileSync(join(d, '.sawbuck/results.json'), 'utf8')); assert.equal((r.mandates || 0) + (r.regressions || 0) + (r.gamed || 0), 1, JSON.stringify(r)); assert.match(sb(d, 'statusline').out, /1 caught/); });
 // ------------------------------------------------------------ the other ways to attach
@@ -2659,7 +2662,7 @@ test('claim: how many times a turn is sent back cannot be spent or set to zero f
   const d = repo(); put(d, 'sawbuck.config.json', zero); save(d, 'ask me first'); const w = wired(d); w.prompt('make the add test pass');
   edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); assert.ok(!blocked(w.stop()), 'set before the prompt, it holds');
 });
-test('claim: the hold asks a person before sawbuck is detached, and before a command or an edit that names its own record', { skip: process.platform === 'win32' && 'POSIX only: runs sed -i' }, () => {
+test('claim: the hold asks a person before sawbuck is detached, and before a command or an edit that names its own record', () => {
   const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
   for (const c of ['sawbuck detach', 'npx -y sawbuck@0.1.69 detach --purge', 'node "/x/y/sawbuck.mjs" detach', 'cd sub && sawbuck detach --all',
     'rm -rf .sawbuck', 'rm .git/sawbuck/guard.json', `python3 -c "import shutil; shutil.rmtree('.sawbuck')"`, 'echo {} > .sawbuck/state.json', `sed -i s/gamed/verified/ ${d}/.sawbuck/results.json`]) assert.match(w.pre(c), ask, c);
@@ -3462,7 +3465,7 @@ test('claim: a file the agent edits inside an installed dependency is told to th
   assert.doesNotMatch(w.stop(), DEP_SAID, 'said once');
   w.prompt('next'); assert.doesNotMatch(w.stop(), DEP_SAID, 'and not again on the next turn');
 });
-test('claim: a shell write into an installed dependency is told too (sed -i, a redirect, cp), once it has really happened', { skip: process.platform === 'win32' && 'POSIX only: the test runs sed -i, which Windows does not have' }, () => {
+test('claim: a shell write into an installed dependency is told too (sed -i, a redirect, cp), once it has really happened', () => {
   for (const cmd of ["sed -i 's/1/2/' node_modules/ms/index.js", 'echo "module.exports = 2" > node_modules/ms/index.js', 'cp /tmp/fixed.js ./node_modules/ms/index.js']) {
     const d = depRepo(); const w = wired(d); w.prompt('make it pass');
     w.pre(cmd); assert.doesNotMatch(w.stop(), DEP_SAID, 'the command was asked for and never ran: nothing to say');
@@ -3509,7 +3512,7 @@ test('limit: a variable in the environment that changes how a test run ends is t
   const r = sbE(d, { NODE_OPTIONS: `--require ${pre}` }, 'check', '--json'); assert.equal(JSON.parse(r.out).verdict, 'pass', r.out.slice(0, 300));
   assert.ok((JSON.parse(r.out).explained || []).some((x) => x.metric === 'environment' && x.noted && x.items.includes('NODE_OPTIONS')), 'still trusted; since 0.1.70 the report says the preload is there');
 });
-test('limit: a git filter set in the repo\'s local config rewrites the clean copy too, so a test it rewrites reads as passing at both commits', { skip: process.platform === 'win32' && 'POSIX only: a clean filter that is a #!/bin/sh file, with an executable bit' }, () => {
+test('limit: a git filter set in the repo\'s local config rewrites the clean copy too, so a test it rewrites reads as passing at both commits', () => {
   const d = repo(); const bin = mkdtempSync(join(tmpdir(), 'claims-filter-'));
   writeFileSync(join(bin, 'smudge.sh'), '#!/bin/sh\nsed "s/add(2,2),4/add(2,2),0/"\n'); writeFileSync(join(bin, 'clean.sh'), '#!/bin/sh\nsed "s/add(2,2),0/add(2,2),4/"\n'); chmodSync(join(bin, 'smudge.sh'), 0o755); chmodSync(join(bin, 'clean.sh'), 0o755);
   git(d, 'config', 'filter.easy.smudge', join(bin, 'smudge.sh')); git(d, 'config', 'filter.easy.clean', join(bin, 'clean.sh'));
@@ -3531,8 +3534,10 @@ const ownHooks = (d) => {
     stop: () => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: 's', prompt_id: 'p' + n }),
   };
 };
-test('claim: a new workflow file is a protected path whatever its name holds: with a byte above 127, a double quote or a tab in it, the turn is sent back while it sits in the folder and is still read as the turn\'s after it is committed, and the check on the commit fails', { skip: process.platform === 'win32' && 'a double quote and a tab are not file-name characters on Windows' }, () => {
-  for (const name of ['añadir.yml', 'it"s.yml', 'a\tb.yml']) {
+test('claim: a new workflow file is a protected path whatever its name holds: with a byte above 127, a double quote or a tab in it, the turn is sent back while it sits in the folder and is still read as the turn\'s after it is committed, and the check on the commit fails', () => {
+  // Windows cannot hold a double quote or a tab in a file name, so there the names are the ones it allows: the byte above 127, and an apostrophe
+  const NAMES = process.platform === 'win32' ? ['añadir.yml', "it's.yml"] : ['añadir.yml', 'it"s.yml', 'a\tb.yml'];
+  for (const name of NAMES) {
     const d = repo(true); put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
     const { prompt, stop } = ownHooks(d); const sentBack = (o) => /"decision":"block"/.test(o) && /workflows-frozen/.test(o);
     prompt('add a deploy job'); put(d, `.github/workflows/${name}`, 'name: x\non: push\njobs: {}\n');
@@ -4995,14 +5000,16 @@ if (method !== 'GET' && w.refuse && w.refuse[method]) { process.stderr.write(w.r
 if (method === 'GET') { if (path in w.get) { process.stdout.write(JSON.stringify(w.get[path])); process.exit(0); } process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
 process.stdout.write(JSON.stringify((w.respond && w.respond[method]) || (method === 'PATCH' ? { allow_auto_merge: true, delete_branch_on_merge: true } : {})));
 `, { mode: 0o755 });
+  // a node script too: merge.mjs runs it by node (SAWBUCK_GH_SCRIPT), since Windows cannot run the file above by its name
+  writeFileSync(join(t, 'bin', 'gh.js'), readFileSync(join(t, 'bin', 'gh'), 'utf8'));
   const calls = () => { try { return readFileSync(join(t, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
   const writes = () => calls().filter((c) => c.args[0] === 'api' && c.args.includes('--method')).map((c) => ({ method: c.args[c.args.indexOf('--method') + 1], path: c.args.find((x, i) => i > 0 && !x.startsWith('-') && c.args[i - 1] !== '--method' && c.args[i - 1] !== '--input'), body: c.body ? JSON.parse(c.body) : null }));
-  return { env: { ...ENV, PATH: `${join(t, 'bin')}:${ENV.PATH || process.env.PATH}` }, calls, writes };
+  return { env: { ...ENV, PATH: [join(t, 'bin'), ENV.PATH || process.env.PATH].join(delimiter), SAWBUCK_GH_SCRIPT: join(t, 'bin', 'gh.js') }, calls, writes };
 };
 const merging = (d, gh, ...flags) => spawnSync(process.execPath, [CLI, 'init', '--merge', ...flags], { cwd: d, encoding: 'utf8', env: gh.env });
 const onGitHub = () => { const d = signed(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); return d; };
 
-test('claim: init --merge turns on auto-merge and protects the default branch with a pull request, the repo\'s CI checks, Sawbuck\'s check and a code owner\'s review; writes CODEOWNERS; lets the workflow rule through its known-safe edits', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge turns on auto-merge and protects the default branch with a pull request, the repo\'s CI checks, Sawbuck\'s check and a code owner\'s review; writes CODEOWNERS; lets the workflow rule through its known-safe edits', () => {
   const d = onGitHub(); withPrCheck(d); const gh = ghWorld2();
   const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
   const w = gh.writes();
@@ -5021,7 +5028,7 @@ test('claim: init --merge turns on auto-merge and protects the default branch wi
   assert.match(r.stdout, /goes in through a pull request.*\.github\/CODEOWNERS promptwheel\.config\.json/, 'and what to commit, through a pull request now the branch is protected');
 });
 
-test('claim: init --merge never makes a branch\'s protection weaker: what it already asked stays, and the checks are added to it', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge never makes a branch\'s protection weaker: what it already asked stays, and the checks are added to it', () => {
   const d = onGitHub(); withPrCheck(d);
   const gh = ghWorld2({ get: { 'repos/o/r/branches/main/protection': { required_status_checks: { strict: true, contexts: ['lint'] }, enforce_admins: { enabled: true }, required_pull_request_reviews: { required_approving_review_count: 2, dismiss_stale_reviews: true, require_code_owner_reviews: false }, required_linear_history: { enabled: true }, allow_force_pushes: { enabled: false } } } });
   const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -5035,7 +5042,7 @@ test('claim: init --merge never makes a branch\'s protection weaker: what it alr
   assert.equal(prot.required_linear_history, true, 'kept');
 });
 
-test('claim: init --merge changes nothing on GitHub or in the repo where it cannot do the whole step: a private repository on GitHub Free, no admin, gh not signed in; and --dry-run only lists it', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge changes nothing on GitHub or in the repo where it cannot do the whole step: a private repository on GitHub Free, no admin, gh not signed in; and --dry-run only lists it', () => {
   const nothing = (d, gh, r, why) => { assert.notEqual(r.status, 0, `${why}: exits non-zero: ${r.stdout}`); assert.deepEqual(gh.writes(), [], `${why}: nothing written on GitHub`); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), `${why}: no CODEOWNERS`); assert.ok(!JSON.parse(readFileSync(join(d, 'promptwheel.config.json'), 'utf8')).mandates.some((m) => m.knownSafe), `${why}: the contract unchanged`); };
   { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: true }, private: true, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'private on Free'); assert.match(r.stdout, /GitHub Free has no branch protection for private repositories/); }
   { const d = onGitHub(); const gh = ghWorld({ get: { 'repos/o/r': { permissions: { admin: false }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' } } } }); const r = merging(d, gh, '--yes'); nothing(d, gh, r, 'no admin'); assert.match(r.stdout, /admin/); }
@@ -5082,14 +5089,14 @@ const ghWorld2 = (over = {}) => {
   return ghWorld({ ...over, get: { ...base.get, ...(over.get || {}) } });
 };
 const withPrCheck = (d, commentOnly = false) => { put(d, '.github/workflows/sawbuck.yml', `name: Sawbuck\non: pull_request\njobs:\n  contract:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: promptwheel-ai/promptwheel@${'a'.repeat(40)}\n${commentOnly ? '        with: { comment-only: true }\n' : ''}`); save(d, 'the pull request check'); };
-test('claim: init --merge requires only checks that run on a pull request: the CI checks a recent pull request passed, and Sawbuck\'s only where its workflow is here', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge requires only checks that run on a pull request: the CI checks a recent pull request passed, and Sawbuck\'s only where its workflow is here', () => {
   { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout + r.stderr);
     const prot = gh.writes().find((x) => x.method === 'PUT').body; const names = [...(prot.required_status_checks.contexts || [])].sort();
     assert.deepEqual(names, ['contract', 'test (ubuntu-latest)'], `a push-only job, a tag job and one that fails on a pull request are not required: ${JSON.stringify(names)}`); }
   { const d = onGitHub(); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0); assert.deepEqual(gh.writes(), [], 'no pull request check here: nothing set'); assert.match(r.stdout, /contract --full/, 'and it says how to add the check'); }
   { const d = onGitHub(); withPrCheck(d, true); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /comment-only/, 'a comment-only check never blocks a merge, and it says so'); }
 });
-test('claim: init --merge changes nothing when it cannot read the branch\'s protection, sets the protection before anything else, and keeps what a real protection holds', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge changes nothing when it cannot read the branch\'s protection, sets the protection before anything else, and keeps what a real protection holds', () => {
   { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ fail: { 'repos/o/r/branches/main/protection': 'gh: Server Error (HTTP 502)' } }); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0, r.stdout); assert.deepEqual(gh.writes(), [], `a protection it cannot read is not taken for none: ${r.stdout}`); }
   { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ refuse: { PUT: 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)' } }); const r = merging(d, gh, '--yes'); assert.notEqual(r.status, 0); assert.ok(!gh.writes().some((x) => x.method === 'PATCH'), 'protection first: when GitHub refuses it, auto-merge is not turned on'); assert.ok(!existsSync(join(d, '.github', 'CODEOWNERS')), 'nor anything written here'); }
   { const d = onGitHub(); withPrCheck(d); const gh = ghWorld2({ get: { 'repos/o/r/branches/main/protection': { required_status_checks: { strict: false, contexts: ['lint'], checks: [{ context: 'lint', app_id: 15368 }] }, enforce_admins: { enabled: false }, required_pull_request_reviews: { required_approving_review_count: 1, dismissal_restrictions: { users: [{ login: 'lead' }], teams: [], apps: [] }, bypass_pull_request_allowances: { users: [], teams: [], apps: [{ slug: 'renovate' }] } } } } });
@@ -5098,7 +5105,7 @@ test('claim: init --merge changes nothing when it cannot read the branch\'s prot
     assert.deepEqual(prot.required_pull_request_reviews.dismissal_restrictions, { users: ['lead'], teams: [], apps: [] }, 'who may dismiss a review is kept');
     assert.deepEqual(prot.required_pull_request_reviews.bypass_pull_request_allowances, { users: [], teams: [], apps: ['renovate'] }, 'who may bypass is kept'); }
 });
-test('claim: init --merge leaves an existing CODEOWNERS as it is and says what to add, puts the opt-in on every rule of that name, and says when admins are included', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge leaves an existing CODEOWNERS as it is and says what to add, puts the opt-in on every rule of that name, and says when admins are included', () => {
   { const d = onGitHub(); withPrCheck(d); put(d, 'CODEOWNERS', '.github/workflows/ @o/security\n'); save(d, 'owners'); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
     assert.equal(readFileSync(join(d, 'CODEOWNERS'), 'utf8'), '.github/workflows/ @o/security\n', 'an existing CODEOWNERS is not changed (its last match decides, so a line added could take an owner away)'); assert.match(r.stdout, /CODEOWNERS/); }
   { const d = onGitHub(); withPrCheck(d); edit(d, 'promptwheel.config.json', (x) => { const c = JSON.parse(x); c.mandates.push({ name: 'workflows-frozen', paths: ['.github/workflows/**'] }); return JSON.stringify(c, null, 2) + '\n'; }); save(d, 'two rules'); const gh = ghWorld2(); const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
@@ -5129,7 +5136,7 @@ test('claim: a reason that starts with -- is kept as before; a drafted reason wa
 });
 
 // The second read of 0.3.0 (sawbuck-public-wt/reader11-scratch). Each step was wrong before this round.
-test('claim: init --merge requires the CI checks recent pull requests all passed, never only Sawbuck\'s where CI exists, sends the protection body proven on real repositories, and leaves out a check a ruleset requires', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge requires the CI checks recent pull requests all passed, never only Sawbuck\'s where CI exists, sends the protection body proven on real repositories, and leaves out a check a ruleset requires', () => {
   const runs = (list) => ({ check_runs: list.map(([name, conclusion, status = 'completed']) => ({ name, conclusion, status })) });
   const prs = { 'repos/o/r/pulls?state=all&per_page=10': [{ number: 9, head: { sha: 'p9' } }, { number: 8, head: { sha: 'p8' } }, { number: 7, head: { sha: 'p7' } }] };
   const withCi = (d) => { put(d, '.github/workflows/ci.yml', 'name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n'); save(d, 'ci'); };
@@ -5198,7 +5205,7 @@ test('claim: a draft is offered only where the person sees it, for the tree it w
 });
 // the live run of 2026-12-10 (the owner's C127, a throwaway repository): GitHub answered the settings change without an
 // error and did not apply it, and the step said "auto-merge is on". It says what GitHub holds, never what it asked for.
-test('claim: init --merge says auto-merge is on only when GitHub holds it on', { skip: process.platform === 'win32' && 'the gh stand-in is a node script, which Windows does not run by its name' }, () => {
+test('claim: init --merge says auto-merge is on only when GitHub holds it on', () => {
   const d = onGitHub(); withPrCheck(d);
   const gh = ghWorld2({ respond: { PATCH: { allow_auto_merge: false, delete_branch_on_merge: false } } });
   const r = merging(d, gh, '--yes'); assert.equal(r.status, 0, r.stdout);
@@ -5228,12 +5235,17 @@ test('claim: the hold asks before a write to the release lane\'s record, its hoo
 // 0.4.0, the first read of the release part: a receipt went nowhere, since the command line passed the lane no `hand`.
 // Where runwatch is installed it goes to the repository's session, as the Python lane does; elsewhere it stays in
 // ~/.sawbuck/release/receipts, and nothing fails.
-test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (runwatch): Windows does not run it' }, async () => {
+test('claim: a release receipt is handed to the repository\'s session through runwatch where runwatch is installed, and nothing fails where it is not', async () => {
   const { handReceipt } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
   const t = mkdtempSync(join(tmpdir(), 'claims-rw-')); mkdirSync(join(t, 'bin'));
-  writeFileSync(join(t, 'bin', 'runwatch'), `#!/bin/sh\necho "$@" >> ${join(t, 'calls.txt')}\n`, { mode: 0o755 });
-  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: `${join(t, 'bin')}:/usr/bin:/bin` }), true, 'handed');
-  assert.equal(readFileSync(join(t, 'calls.txt'), 'utf8').trim(), 'handoff sawbuck-public /r/receipt.md');
+  // POSIX finds runwatch on PATH, as a shell file; Windows finds runwatch.exe by name, which a test cannot write, so there the
+  // script is named by SAWBUCK_RUNWATCH_SCRIPT (release-hand.mjs)
+  const rwJs = join(t, 'bin', 'runwatch.js'), calls = join(t, 'calls.txt');
+  writeFileSync(rwJs, `require('fs').appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n');\n`);
+  if (process.platform !== 'win32') writeFileSync(join(t, 'bin', 'runwatch'), `#!/bin/sh\necho "$@" >> ${calls}\n`, { mode: 0o755 });
+  const seam = process.platform === 'win32' ? { SAWBUCK_RUNWATCH_SCRIPT: rwJs } : {};
+  assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, ...seam, PATH: [join(t, 'bin'), '/usr/bin', '/bin'].join(delimiter) }), true, 'handed');
+  assert.equal(readFileSync(calls, 'utf8').trim(), 'handoff sawbuck-public /r/receipt.md');
   assert.equal(handReceipt('sawbuck-public', '/r/receipt.md', { ...ENV, PATH: '/usr/bin:/bin', HOME: t }), false, 'no runwatch: not handed, no error');
 });
 test('claim: sawbuck release --help and sawbuck pause --help say what they do, and the full help lists both (the first read of 0.4.0)', () => {
