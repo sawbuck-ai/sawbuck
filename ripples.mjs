@@ -4,7 +4,7 @@
 // check's verdicts, reverts, and whether the same push came back in a later session. Reads only; no model; a time join is
 // a lead, not proof of cause, and the report says so.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, isAbsolute } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { readSteers, steerKey } from './steers.mjs';
@@ -24,7 +24,7 @@ function commitsIn(repo, a, b) {
 // the plugin keeps a repo's folder name, not its path: find the path in the attach registry, then beside where you stand
 function resolveRepo(name, home) {
   if (!name) return '';
-  if (name.startsWith('/')) return name;
+  if (isAbsolute(name)) return name;   // a path the steer kept: C:\... on Windows, /... elsewhere
   try { const r = JSON.parse(readFileSync(join(home, '.sawbuck', 'registry.json'), 'utf8')); const hit = (r.repos || []).map((x) => x.repo).find((p) => basename(p) === name); if (hit) return hit; } catch {}
   for (const base of [process.cwd(), join(process.cwd(), '..'), join(home, 'IdeaProjects'), home]) { const p = join(base, name); if (existsSync(join(p, '.git'))) return p; if (basename(base) === name && existsSync(join(base, '.git'))) return base; }
   return '';
@@ -33,7 +33,7 @@ function resolveRepo(name, home) {
 // a steer from a folder that is not a repo (a session over several projects) kept that folder: the repos it could have
 // moved are the folder's own repo, or the repos one level under it
 function reposUnder(dir) {
-  if (!dir || !dir.startsWith('/')) return [];
+  if (!dir || !isAbsolute(dir)) return [];
   if (existsSync(join(dir, '.git'))) return [dir];
   try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(dir, e.name, '.git'))).map((e) => join(dir, e.name)).sort(); } catch { return []; }
 }
