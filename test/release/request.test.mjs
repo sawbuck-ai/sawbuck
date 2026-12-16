@@ -226,7 +226,7 @@ test('a package with dependencies and no node_modules is installed first; a fail
 // give the path; a repository with no release.json does not take part.
 test("request NAME resolves to the repository the lane knows; an unknown name, and no release.json, are said", () => {
   const R = repo(); const s = store(); ask(R.d, s);
-  assert.equal(ask(R.name, s).repo, realpathSync(R.d));
+  assert.equal(ask(R.name, s).repo, realpathSync.native(R.d));
   assert.throws(() => ask('no-such-tool', s), /give the repository's path/);
   renameSync(join(R.d, 'release.json'), join(R.d, 'r.json'));
   assert.throws(() => ask(R.d, s), /does not take part yet/);
