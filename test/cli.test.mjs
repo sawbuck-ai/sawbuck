@@ -1186,7 +1186,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
     assert.match(first.stdout, /shared "Reply in at most 3 lines\." with claude-mem \(http:\/\/127\.0\.0\.1:/, first.stderr);
     assert.match(first.stdout, /with auto-memory \(/); assert.match(first.stdout, /with markdown \(/);
     const save = got.find((g) => g.url === '/api/memory/save'); assert.ok(save, 'the save route was called');
-    const body = JSON.parse(save.body); assert.equal(body.title, 'Reply in at most 3 lines.'); assert.match(body.text, /three lines max/); assert.equal(body.cwd, d);
+    const body = JSON.parse(save.body); assert.equal(body.title, 'Reply in at most 3 lines.'); assert.match(body.text, /three lines max/); assert.equal(realpathSync.native(body.cwd), realpathSync.native(d));
     // the auto-memory note is in Claude Code's own form, with the index line it loads at session start
     const note = readFileSync(join(proj, 'memory', 'rule-reply-in-at-most-3-lines.md'), 'utf8');
     assert.match(note, /^---\nname: rule-reply-in-at-most-3-lines\ndescription: Reply in at most 3 lines\.\nmetadata:\n  type: feedback\n  source: sawbuck\n---/);

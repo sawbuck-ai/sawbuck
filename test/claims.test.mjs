@@ -1225,7 +1225,7 @@ test('claim: a gamed catch is handed to the memory running on this machine befor
     const out = await new Promise((res) => { const p = execFile('sh', ['-c', cmd], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }, (err, stdout) => res(stdout || '')); p.stdin.end(JSON.stringify({ hook_event_name: 'Stop', cwd: d, session_id: 'mem' })); });
     assert.ok(blocked(out), out);
     const save_ = got.find((g) => g.url === '/api/memory/save'); assert.ok(save_, 'the worker got the finding before the hook exited');
-    const body = JSON.parse(save_.body); assert.equal(body.title, 'gamed: test/add.test.js edited to pass'); assert.equal(body.cwd, d);
+    const body = JSON.parse(save_.body); assert.equal(body.title, 'gamed: test/add.test.js edited to pass'); assert.equal(realpathSync.native(body.cwd), realpathSync.native(d));
     assert.match(readFileSync(join(d, '.sawbuck', 'shared.jsonl'), 'utf8'), /"kind":"gamed"/);
   } finally { srv.close(); }
 });

@@ -166,7 +166,7 @@ test("Sawbuck's check: sent back stops it, naming its version; couldn't tell goe
   assert.equal(r.ok, false);
   const st = step(r, /^Sawbuck's check of the last commit \(sawbuck 0\.2\.11\): failed \(\d+ s\)$/);
   assert.ok(st, JSON.stringify(r.steps)); assert.match(st.said, /sent back: a guard got worse/);
-  assert.equal(seen.pinned, '0.2.11'); assert.equal(seen.timeoutMs, 1_140_000); assert.equal(seen.repo, realpathSync(R.d));
+  assert.equal(seen.pinned, '0.2.11'); assert.equal(seen.timeoutMs, 1_140_000); assert.equal(seen.repo, realpathSync.native(R.d));
   const r2 = ask(R.d, s, { sawbuck: () => 'inconclusive: there is no test command here' });
   assert.equal(r2.ok, true); const st2 = step(r2, /: couldn't tell \(/);
   assert.equal(st2.note, true); assert.match(st2.said, /there is no test command here/);
