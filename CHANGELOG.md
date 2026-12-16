@@ -2,6 +2,11 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.3 (2026-12-15): the engine is 0.9.1
+
+- **The engine is 0.9.1.** When your tests run past their time limit, the check says so and how to give them longer
+  (`timeoutSec`), where it said your tests fail before and after the change.
+
 ## 0.4.2 (2026-12-14): rules an agent could talk its way past
 
 - **`sawbuck contract` and `sawbuck init` read your agent files** for rules an agent could talk its way past: a test it

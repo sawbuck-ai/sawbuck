@@ -3,8 +3,16 @@
 // file proves what is on npm: CLAIMS_SAWBUCK=/path/to/node_modules/sawbuck/sawbuck.mjs node --test test/claims.test.mjs
 // Runs on a clean account on purpose: a developer's global gitignore hid a bug that blocked every turn.
 import '../testkit.mjs';   // first: a throwaway HOME and temp folder for everything this file starts
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
+// SAWBUCK_TEST_SHARD=i/n runs every n-th claim from the i-th, so n machines share this file (CI's Mac leg spends 47 of
+// its 53 minutes here, one claim after another). Unset, every claim runs. A malformed value stops the file: a shard
+// that quietly ran nothing, or everything, would read as green.
+const shardSpec = process.env.SAWBUCK_TEST_SHARD || '';
+const shard = shardSpec ? /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec) : null;
+if (shardSpec && (!shard || +shard[1] > +shard[2])) throw new Error(`SAWBUCK_TEST_SHARD is "${shardSpec}": give i/n, with i from 1 to n`);
+let claimNo = 0;
+const test = (...a) => (!shard || claimNo++ % +shard[2] === +shard[1] - 1 ? nodeTest(...a) : undefined);
 import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
@@ -3039,6 +3047,22 @@ test('claim: an inconclusive check names the cause: a failed setup, a missing de
   assert.match(o, /Run `sawbuck init`, then set linkDirs or setup in promptwheel\.config\.json/); assert.doesNotMatch(o, /\.\. |setup, with/, 'one period, and a sentence that parses');
   const setup = repo(true); put(setup, 'promptwheel.config.json', JSON.stringify({ repeat: 1, setup: 'echo "boom: no compiler" >&2; exit 7', metrics: [{ name: 'tests_pass', cmd: 'false', extract: 'exit', direction: 'pass', guard: true }] }) + '\n'); save(setup, 'cfg'); edit(setup, 'src/add.js', (s) => s + '// x\n');
   assert.match(sb(setup, 'check').out, /inconclusive: the setup command failed \(exit 7\)[^\n]*boom: no compiler/);
+});
+// engine 0.9.1 names a command stopped at its time limit (cause "timed-out", limitSec); Sawbuck's own hint said
+// "your tests fail before and after this change", the wrong fix for a suite that only needed longer (2026-12-14)
+test('claim: an inconclusive check whose tests were stopped at their time limit names the limit and timeoutSec', () => {
+  const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd: 'sleep 5', extract: 'exit', direction: 'pass', guard: true, timeoutSec: 1 }] }) + '\n'); save(d, 'cfg'); edit(d, 'src/add.js', (s) => s + '// x\n');
+  const o = sb(d, 'check').out;
+  assert.match(o, /inconclusive: your test command \("tests_pass"\) ran past its time limit of 1 s and was stopped, before and after this change, so nothing was measured/, o);
+  assert.match(o, /set "timeoutSec" \(seconds\) on it in promptwheel\.config\.json, then check again\./);
+  assert.doesNotMatch(o, /your tests fail before and after this change/);
+});
+test('claim: tests stopped at their time limit before a change, and failing after it, are named as that', () => {
+  // the engine's `ran: "head"`: stopped at the base, ran and failed at the head
+  const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd: 'if [ -f src/slow ]; then sleep 5; else exit 1; fi', extract: 'exit', direction: 'pass', guard: true, timeoutSec: 1 }] }) + '\n');
+  put(d, 'src/slow', 'x\n'); save(d, 'cfg'); rmSync(join(d, 'src/slow'));
+  const o = sb(d, 'check').out;
+  assert.match(o, /ran past its time limit of 1 s and was stopped, before this change \(after it, it ran and failed\), so nothing was measured/, o);
 });
 // found by running real repos (proof-bench/field): eslint/rewrite's tests import a sibling package's built output
 test('claim: when the tests need a build first, the inconclusive message points at sawbuck init, and following it works', () => {
