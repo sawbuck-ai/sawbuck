@@ -21,7 +21,7 @@ import { protectedAsk, setOnEdit, approvals } from './ask.mjs';
 import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_MATCHER } from './undo.mjs';
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
-import { readStdin } from './stdin.mjs';
+import { readStdin, prefetchStdin } from './stdin.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
 import { auditCli } from './audit.mjs';
@@ -138,6 +138,8 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 const rest = argv.slice(1);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
+// On Windows a hook's stdin is read first, without blocking (stdin.mjs); the synchronous reads below take what it read.
+if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
 // `-n N` (status --log), `--since REF` (align) and `--ask RULE` / `--wall RULE` (contract) are flags with a value, not a repo path.
 const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since' && !(cmd === 'contract' && (rest[i - 1] === '--ask' || rest[i - 1] === '--wall')));
 const repoArg = () => resolve(positional[0] || '.');

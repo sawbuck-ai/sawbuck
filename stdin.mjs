@@ -10,7 +10,32 @@ import { readSync } from 'node:fs';
 import { isatty } from 'node:tty';
 const FIRST = +(process.env.SAWBUCK_STDIN_FIRST_MS) || 5000, SILENCE = +(process.env.SAWBUCK_STDIN_SILENCE_MS) || 20000, TOTAL = 55000;
 const whole = (t) => { const s = t.trimEnd(); if (!s || !'}]"'.includes(s[s.length - 1])) return false; try { JSON.parse(s); return true; } catch { return false; } };
+// Windows: readSync on a pipe blocks until the writer sends or closes it, and no timer can end that read, so a writer that
+// sends nothing and never closes the pipe held a hook for ever (test: "no input took 20007 ms"). There the read is an event
+// read, which the same three limits can end, and the synchronous readStdin below returns what it took. Other platforms
+// keep the read below, which their non-blocking pipes already let the limits end.
+let prefetched = null;
+export function prefetchStdin() {
+  if (process.platform !== 'win32' || isatty(0)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const chunks = []; const t0 = Date.now(); let last = t0, size = 0, ended = false, timer = null;
+    const onData = (c) => { chunks.push(c); size += c.length; last = Date.now(); if (whole(Buffer.concat(chunks).toString('utf8'))) finish(); };
+    const finish = () => {
+      if (ended) return; ended = true; clearInterval(timer);
+      process.stdin.removeListener('data', onData); process.stdin.removeListener('end', finish); process.stdin.removeListener('error', finish);
+      prefetched = Buffer.concat(chunks).toString('utf8');
+      process.stdin.destroy();   // the hook has what it reads; a pipe left open would keep the process waiting
+      resolve();
+    };
+    process.stdin.on('data', onData); process.stdin.once('end', finish); process.stdin.once('error', finish);
+    timer = setInterval(() => {
+      const now = Date.now();
+      if (now - t0 > TOTAL || (size ? now - last > SILENCE : now - t0 > FIRST)) finish();
+    }, 50);
+  });
+}
 export function readStdin() {
+  if (prefetched !== null) return prefetched;
   if (isatty(0)) return '';
   try { void process.stdin; } catch { /* a closed descriptor: the read below says so */ }
   const chunks = [], b = Buffer.alloc(65536), nap = new Int32Array(new SharedArrayBuffer(4)); const t0 = Date.now(); let last = t0, size = 0;
