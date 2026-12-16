@@ -29,7 +29,7 @@
 // file again" is read from the file each time, so it stops being said when the lines go again or the branch changes.
 // Deterministic. No model. Stores a diff summary, and the person's own prompt only where the repo is attached with --words.
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
-import { join, relative, isAbsolute } from 'node:path';
+import { join, relative, isAbsolute, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { localDay } from './day.mjs';
@@ -47,10 +47,12 @@ export function readUndone(repo) {
 
 // As typed first. A path that reads as outside the repo is tried again by real paths: a tool may name a file through a
 // symlink to the repo's folder (on a Mac /tmp is one), and it is the same file.
+// Git's form, '/' on every system: the ledger keys a file by it, so a Windows path would key one file twice (the
+// hook's own name for it, and the one git gives at a prompt, and the two records each take their own undo).
 export const relFile = (repo, p) => {
   if (!p) return ''; const abs = isAbsolute(p) ? p : join(repo, p);
   let r = relative(repo, abs); if (!r || r.startsWith('..')) r = relative(realPath(repo), realPath(abs));
-  return !r || r.startsWith('..') ? '' : r;
+  return !r || r.startsWith('..') ? '' : r.split(sep).join('/');
 };
 // Line endings are not content: under core.autocrlf=true (Git for Windows' default) a checkout writes CRLF where the last
 // commit holds LF, so no line compared equal and an undo by `git checkout` was never recorded (lead L141). Every text

@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { ghCommand } from './gh-cmd.mjs';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 // the job of the pull request check `sawbuck contract --full` writes (.github/workflows/sawbuck.yml, `jobs: contract`)
 export const SAWBUCK_CHECK = 'contract';
@@ -116,7 +116,7 @@ export function mergeStep(repo, { yes = false, dryRun = false, out = (s) => proc
   protection.required_status_checks.contexts = protection.required_status_checks.contexts.filter((n) => !byRuleset.has(n));
   const login = (read('user').data || {}).login;
   const found = [join(repo, '.github', 'CODEOWNERS'), join(repo, 'CODEOWNERS'), join(repo, 'docs', 'CODEOWNERS')].find((p) => existsSync(p));
-  const coRel = found ? found.slice(repo.length + 1) : join('.github', 'CODEOWNERS');
+  const coRel = found ? found.slice(repo.length + 1).split(sep).join('/') : '.github/CODEOWNERS';
   const coNew = !found && login ? codeownersText(login, coRel) : null;
   const rules = (cfg.mandates || []).filter((m) => m && m.name === 'workflows-frozen');
   const cfgChanges = rules.some((m) => m.knownSafe !== true);
