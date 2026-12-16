@@ -91,6 +91,9 @@ To remove a rule, delete its entry under `mandates` in `promptwheel.config.json`
     `npx -y sawbuck context` after your first edit to each file, to see what broke there
     before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test.
     If one seems wrong, stop and tell me.
+    If a change needs a protected path (a workflow, the contract, or the hooks' settings),
+    don't make it: say what you would change and why, and leave it to me. Sawbuck sends back
+    or fails a change an agent makes there, whatever reason it gives.
 
 A block you edit by hand is kept when `sawbuck contract` or `sawbuck init` runs again, and they say so. `sawbuck contract --rewrite-block` replaces it with Sawbuck's.
 
