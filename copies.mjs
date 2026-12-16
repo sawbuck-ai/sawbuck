@@ -20,7 +20,7 @@ export const VERSION = String(PKG.version || '');
 // the engine this release runs, and the commit of it that the check on pull requests is pinned to
 export const ENGINE = String((PKG.dependencies || {}).promptwheel || '');
 export const ACTION_PIN = String(PKG.promptwheelAction || '');
-const real = (p) => { try { return realpathSync(p); } catch { return ''; } };
+const real = (p) => { try { return realpathSync.native(p); } catch { return ''; } };
 
 // three numbers, compared as numbers: 0.1.9 is older than 0.1.10. A version that is not three numbers is neither
 // older nor newer than anything, so nothing is said about it.
