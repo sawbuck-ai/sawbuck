@@ -4663,13 +4663,15 @@ function askWired(d, session = 's') {
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
   const cmd = (ev) => (h[ev] || []).find((x) => String(x.matcher || '') === 'Edit|Write|MultiEdit|NotebookEdit').hooks[0].command;
   let n = 0;
-  const hook = (ev, file, id, mode) => spawnSync('sh', ['-c', cmd(ev)], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file) }, tool_use_id: id, ...(mode === 'none' ? {} : { permission_mode: mode }), cwd: d, session_id: session }) }).stdout || '';
+  // what the last hook run exited with and wrote to stderr: a hook that gives no output says why in the failure
+  let hookErr = '';
+  const hook = (ev, file, id, mode) => { const r = spawnSync('sh', ['-c', cmd(ev)], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ hook_event_name: ev, tool_name: 'Edit', tool_input: { file_path: join(d, file) }, tool_use_id: id, ...(mode === 'none' ? {} : { permission_mode: mode }), cwd: d, session_id: session }) }); hookErr = `exit ${r.status} signal ${r.signal} error ${r.error ? r.error.message : ''} stderr ${String(r.stderr || '').slice(0, 600)}`; return r.stdout || ''; };
   // an edit through the edit tool, as the harness runs it: the hook before; on an ask, the edit only on the person's yes;
   // the hook after, only when the edit ran
   const toolEdit = (file, fn, { mode = 'default', yes = true } = {}) => {
-    const id = `toolu_${++n}`; const pre = hook('PreToolUse', file, id, mode); const asks = /"permissionDecision":"ask"/.test(pre);
-    if (asks && !yes) return { pre, asks };
-    edit(d, file, fn); hook('PostToolUse', file, id, mode); return { pre, asks };
+    const id = `toolu_${++n}`; const pre = hook('PreToolUse', file, id, mode); const err = hookErr; const asks = /"permissionDecision":"ask"/.test(pre);
+    if (asks && !yes) return { pre, asks, err };
+    edit(d, file, fn); hook('PostToolUse', file, id, mode); return { pre, asks, err };
   };
   return { ...w, toolEdit };
 }
@@ -4679,7 +4681,7 @@ test('claim: a rule set to ask asks the person before an agent\'s edit; a yes en
   const d = askRepo(); const w = askWired(d);
   w.prompt('add a line to the ci workflow');
   const r = w.toolEdit('.github/workflows/ci.yml', more);
-  assert.ok(r.asks, r.pre); assert.match(r.pre, /workflows-frozen/); assert.match(r.pre, /"systemMessage"/);
+  assert.ok(r.asks, `${r.pre} | ${r.err}`); assert.match(r.pre, /workflows-frozen/); assert.match(r.pre, /"systemMessage"/);
   const out = w.stop(); assert.ok(!blocked(out), out);
   assert.match(out, lit('you approved the change to .github/workflows/ci.yml in this session, so it counts as yours'));
   w.prompt('now something else'); const out2 = w.stop();
