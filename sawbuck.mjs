@@ -1425,7 +1425,7 @@ function wireClaude(repo, opts) {
     out(`  These hooks keep none of what you type: no prompt text in the record, an undo recorded without your words, nothing handed on to notes.${n ? ` Removed the words already kept here (${n} ${n === 1 ? 'place' : 'places'}).` : ''} attach --words turns that on.`);
   }
   if (shared) out(`  commit ${relative(repo, f)} so the team gets the check. It runs sawbuck ${version} through npx on every machine, and asks npm for that version once where a session starts.`);
-  if (shared && protectedAmong(repo, [relative(repo, f)]).length) out(`  That file is a protected path in this repo, so the check on its commit reads "sent back" unless a person passes --allow "team hooks" (on a pull request: a comment from someone who did not open it, sawbuck-allow: team hooks).`);
+  if (shared && protectedAmong(repo, [relative(repo, f).replaceAll('\\', '/')]).length) out(`  That file is a protected path in this repo, so the check on its commit reads "sent back" unless a person passes --allow "team hooks" (on a pull request: a comment from someone who did not open it, sawbuck-allow: team hooks).`);
   if (!user && !existsSync(join(repo, 'AGENTS.md')) && !existsSync(join(repo, 'CLAUDE.md'))) out('  no written rule here yet, and that is what changes the agent: run sawbuck contract.');
   if (user) out('  profile-switches by cwd: the history in any git repo, the check where a promptwheel.config.json exists.');
 }
