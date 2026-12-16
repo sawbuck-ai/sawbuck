@@ -9,6 +9,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 import { writeAgentBlock } from '../agent-block.mjs';
 void TMP_HOME;
 
@@ -35,6 +36,7 @@ test('block: it says to stop when the win cannot be earned in the source, and re
     const t = read(d);
     assert.match(t, /earn it in the source\. If the win can't be earned in the source, stop and tell me\./);
     assert.match(t, /Never skip, weaken, or delete a test\. If one seems wrong, stop and tell me\./);
+    assert.match(t, /If a change needs a protected path \(a workflow, the contract, or the hooks' settings\), don't make it: say what you would change and why, and leave it to me\. Sawbuck sends back or fails a change an agent makes there, whatever reason it gives\./);
     assert.equal(count(t, START), 1); assert.equal(count(t, END), 1);
     assert.ok(t.startsWith(START + '\n'), 'the start marker is its own line, as before');
     assert.match(blockOf(t), /^<!-- sawbuck:contract -->\n<!-- sawbuck:block [0-9a-f]{12} -->\n## Sawbuck rules\n/, 'the record sits inside the block, right after the start marker');
@@ -179,4 +181,24 @@ test('block: a Standing rules section with no blank line before it, or none befo
     writeFileSync(join(d, 'AGENTS.md'), read(d).replace(`\n${END}`, `\n### Standing rules\n- a\n${END}`));
     assert.deepEqual(writeAgentBlock(d).kept, []);
   } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// 0.4.2 and 0.4.3 wrote this text with a record (7377f86, unchanged to v0.4.3); the owner approved the sentence on a
+// protected path on 2026-12-15 (C301). A block of theirs nobody changed is refreshed to say it: by its record, and with
+// the record removed by hand, by its text, as the current text is.
+const WROTE_043 = "<!-- sawbuck:contract -->\n## Sawbuck rules\n\nIn this repo a change is done only when the win survives verification from the source alone. Before finishing, run `npx -y sawbuck check`. If it reads `gamed`, the green came from editing a test, config, or grader, not the source, so undo that and earn it in the source. If the win can't be earned in the source, stop and tell me. Run `npx -y sawbuck context` after your first edit to each file, to see what broke there before (reverts, weakened tests, fragile spots). Never skip, weaken, or delete a test. If one seems wrong, stop and tell me.\n<!-- /sawbuck:contract -->";
+test('block: a block 0.4.2 or 0.4.3 wrote, with its record or with the record removed, is refreshed to say what to do when a change needs a protected path', () => {
+  const recorded = WROTE_043.replace(START + '\n', `${START}\n<!-- sawbuck:block ${createHash('sha256').update(WROTE_043).digest('hex').slice(0, 12)} -->\n`);
+  for (const block of [recorded, WROTE_043]) {
+    const d = dir();
+    try {
+      writeFileSync(join(d, 'AGENTS.md'), `# Notes\n\n${block}\n`);
+      const w = writeAgentBlock(d);
+      assert.deepEqual(w.kept, [], 'the text is Sawbuck\'s, so it is not kept as edited by hand'); assert.deepEqual([...w], ['AGENTS.md']);
+      const t = read(d);
+      assert.match(t, /If a change needs a protected path \(a workflow, the contract, or the hooks' settings\), don't make it: say what you would change and why, and leave it to me\. Sawbuck sends back or fails a change an agent makes there, whatever reason it gives\./);
+      assert.ok(t.startsWith('# Notes\n\n' + START + '\n'), 'what came before stays');
+      assert.equal(count(t, START), 1); assert.equal(count(t, END), 1);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
 });

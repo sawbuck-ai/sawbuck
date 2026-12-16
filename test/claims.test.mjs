@@ -5286,6 +5286,16 @@ test('claim: a receipt that reached no session is said with runwatch\'s words an
   assert.deepEqual(said, [], 'where runwatch is not installed nothing is said: the receipt\'s path is printed by the lane');
 });
 
+// The block said what not to do, never what to do when a change needs a protected path, so an agent learned it by being
+// sent back (ctxtree's session, 2026-12-15). The owner approved the words on 2026-12-15 (C301).
+test('claim: the block Sawbuck writes says to leave a change to a protected path to the person, with what and why (C301)', async () => {
+  const { writeAgentBlock } = await import(pathToFileURL(join(HERE, '..', 'agent-block.mjs')).href);
+  const d = mkdtempSync(join(tmpdir(), 'claims-block-'));
+  writeAgentBlock(d);
+  const t = readFileSync(join(d, 'AGENTS.md'), 'utf8'); rmSync(d, { recursive: true, force: true });
+  assert.match(t, /If a change needs a protected path \(a workflow, the contract, or the hooks' settings\), don't make it: say what you would change and why, and leave it to me\. Sawbuck sends back or fails a change an agent makes there, whatever reason it gives\./);
+});
+
 // C138 (the owner's "Yes, change the template", 2026-12-10, after site-review's rules audit): "to go green" let a skip
 // with another reason through ("flaky", "obsolete"), and the block gave no way out but finishing. A re-run of the block
 // writes the new line where the old one was.
