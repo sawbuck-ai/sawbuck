@@ -10,6 +10,7 @@
 // Sawbuck's only where its workflow is here; an existing CODEOWNERS is left as it is (its last match decides, so a line
 // added could take an owner away).
 import { execFileSync } from 'node:child_process';
+import { ghCommand } from './gh-cmd.mjs';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -59,8 +60,9 @@ export function codeownersText(login, rel) {
     + [...JUDGES, `/${rel}`].map((p) => `${p} @${login}`).join('\n') + '\n';
 }
 
-export function mergeStep(repo, { yes = false, dryRun = false, out = (s) => process.stdout.write(s + '\n'), gh = 'gh' } = {}) {
-  const run = (args, input) => execFileSync(gh, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], input: input === undefined ? '' : input });
+export function mergeStep(repo, { yes = false, dryRun = false, out = (s) => process.stdout.write(s + '\n'), gh = ghCommand() } = {}) {
+  const [gc, ...gpre] = Array.isArray(gh) ? gh : [gh];   // gh, or node and the script it runs (gh-cmd.mjs)
+  const run = (args, input) => execFileSync(gc, [...gpre, ...args], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], input: input === undefined ? '' : input });
   const read = (path) => { try { return { ok: true, data: JSON.parse(run(['api', path])) }; } catch (e) { const err = String((e && (e.stderr || e.message)) || '').trim(); return { ok: false, err: err.split('\n').pop(), missing: /HTTP 404|Not Found|not protected/i.test(err) }; } };
   const stop = (why) => { out(`sawbuck init --merge: ${why}`); out('  nothing was changed, on GitHub or here.'); return 64; };
   let url = ''; try { url = execFileSync('git', ['-C', repo, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
