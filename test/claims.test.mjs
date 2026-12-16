@@ -3625,6 +3625,20 @@ test('claim: the send-back for a path that takes a reason says who can make the 
   const hard = stop(); assert.match(hard, /"decision":"block"/); assert.match(hard, /registry-config-frozen/);
   assert.match(hard, /To accept this change on purpose, change the rule in the contract or revert the path/); assert.doesNotMatch(hard, /Their reason goes with the commit/);
 });
+// His rule of 2026-12-16 08:33: "when X happens, do Y" goes into the engine's message at X, not into the agent file. The
+// send-back said to undo the change and make the fix elsewhere, and said nothing for a fix that can only be made in the
+// protected path (proof-bench/undo-words: a line that says what to do is followed). His yes to the words at 08:37
+// (sawbuck-notes/proposed/WORDS-wall-say-what-and-why.md); the same words as the AGENTS.md section's (sawbuck#26).
+test('claim: the send-back says what to do when the fix can\'t be made elsewhere (say what and why, and leave it to the person), for a path that takes a reason and for one that takes none', () => {
+  const d = repo(true); put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign'); assert.equal(sb(d, 'attach').code, 0);
+  const { prompt, stop } = ownHooks(d);
+  const say = "a line they type with ! in this session reads as yours. If the fix can't be made elsewhere, say what you would change and why, and leave it to the person.";
+  prompt('run CI on pull requests too'); put(d, '.github/workflows/ci.yml', 'name: ci\non: [push, pull_request]\njobs: {}\n'); save(d, 'ci: on pull requests too');
+  const wf = stop(); assert.match(wf, /"decision":"block"/); assert.match(wf, lit(`${say} Their reason goes with the commit`));
+  put(d, '.github/workflows/ci.yml', 'name: ci\non: push\njobs: {}\n'); save(d, 'undo'); assert.doesNotMatch(stop(), /"decision":"block"/);
+  prompt('use our own registry'); put(d, '.npmrc', 'registry=https://example.invalid/\n'); save(d, 'npmrc');
+  const hard = stop(); assert.match(hard, /"decision":"block"/); assert.match(hard, lit(say));
+});
 test('claim: the hold\'s question before --allow says what a yes does: it is kept as the reason for the check on the commit, and it does not let an agent\'s own edit to a protected path stand at the end of the turn', () => {
   const { w } = gamedTurn(); const q = w.pre('npx sawbuck check --allow "the spec changed"');
   assert.match(q, /"permissionDecision":"ask"/); assert.match(q, /Approve only if you decided it, not the agent/);
