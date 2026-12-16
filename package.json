@@ -84,6 +84,7 @@
     "memory.mjs",
     "release-hand.mjs",
     "gh-cmd.mjs",
+    "private-write.mjs",
     "release/",
     "README.md",
     "GUIDE.md",

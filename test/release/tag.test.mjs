@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, rmSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { userInfo } from 'node:os';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
 import { askOf, approve, approveAnswered, hook } from '../../release/approve.mjs';
@@ -310,7 +312,14 @@ test("the release lane's pause file that cannot be read (no permission, or a fol
   const p = join(K.HOME, '.local', 'state', 'release-lane', 'paused.json'); mkdirSync(dirname(p), { recursive: true });
   rmSync(p, { recursive: true, force: true });   // the test before leaves its file
   mkdirSync(p); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); rmSync(p, { recursive: true });
-  if (process.getuid?.() !== 0) { writeFileSync(p, '{}'); chmodSync(p, 0); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); chmodSync(p, 0o644); }
+  if (process.getuid?.() !== 0) {
+    writeFileSync(p, '{}');
+    if (process.platform === 'win32') {   // Windows has no mode bits to clear: a deny-read entry for the current user does it
+      const who = userInfo().username;
+      execFileSync('icacls', [p, '/deny', `${who}:R`], { stdio: 'ignore' });
+      try { assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); } finally { execFileSync('icacls', [p, '/remove:d', who], { stdio: 'ignore' }); }
+    } else { chmodSync(p, 0); assert.throws(() => tag(s, r.id, opts()), /pause file cannot be read/); chmodSync(p, 0o644); }
+  }
   assert.equal(R.remoteTags(), '');
   writeFileSync(p, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'pu on 3pm lock' }));
   assert.throws(() => tag(s, r.id, opts()), /it ends at its time, or with "hold off" typed by you in a session where the release lane's hook runs, or release-lane hold off in a terminal of your own/);

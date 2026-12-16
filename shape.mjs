@@ -7,8 +7,9 @@
 // Each habit must quote the agent from 3 turns, a plain check confirms the quotes, and the excerpts are deleted after.
 // Tested on one person: on 120 turns two models named the same two habits and differed on the third, so the output
 // calls them leads.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { privateWrite } from './private-write.mjs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { prepareRules, SECRET, forget } from './rules.mjs';
@@ -31,11 +32,10 @@ export function prepareShape({ home = homedir() } = {}) {
   const lines = readFileSync(p.rules, 'utf8').split('\n').filter(Boolean);
   for (let i = lines.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lines[i], lines[j]] = [lines[j], lines[i]]; }
   const pick = lines.slice(0, SAMPLE);
-  const priv = (f, text) => { writeFileSync(f, text, { mode: 0o600 }); chmodSync(f, 0o600); };   // the mode alone only applies to a new file
-  priv(p.input, pick.map((l, i) => `${i + 1}\t${l}`).join('\n') + '\n');
+  privateWrite(p.input, pick.map((l, i) => `${i + 1}\t${l}`).join('\n') + '\n');
   const turns = sampleTurns({ home });
   rmSync(p.notsaid, { force: true });
-  if (turns.length >= MIN_TURNS) priv(p.turns, turns.map((l, i) => `${i + 1}\t${l}`).join('\n') + '\n'); else rmSync(p.turns, { force: true });
+  if (turns.length >= MIN_TURNS) privateWrite(p.turns,turns.map((l, i) => `${i + 1}\t${l}`).join('\n') + '\n'); else rmSync(p.turns, { force: true });
   return { input: p.input, lines: pick.length, secrets: r.secrets, turns: turns.length >= MIN_TURNS ? turns.length : 0, turnsFile: p.turns };
 }
 
