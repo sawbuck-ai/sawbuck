@@ -83,6 +83,7 @@
     "offer.mjs",
     "memory.mjs",
     "release-hand.mjs",
+    "gh-cmd.mjs",
     "release/",
     "README.md",
     "GUIDE.md",
