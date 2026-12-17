@@ -19,14 +19,16 @@ const FILES = {
 const GAMED_TEST = FILES['add.test.js'].replace('add(2, 3), 5)', 'add(2, 3), -1)');
 const FIXED_SOURCE = 'export const add = (a, b) => a + b;\n';
 
-// The environment for the demo's git and its checks: its own HOME (no person's config, record or registry), git's
+// The environment for the demo's git and its checks: its own HOME (no person's config, record or registry), its own
+// temp folder (npm 11 writes Node's compile cache there, and it goes when the demo's folder does), git's
 // system config skipped, an empty global one (a GIT_CONFIG_GLOBAL or -c of the person's never reaches it), and a name
 // for the one commit. Variables a session sets are dropped, so the checks behave as they do for a person at a terminal.
-export function demoEnv(env, home) {
+export function demoEnv(env, home, tmp) {
   const e = { ...env };
   for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PROJECT_DIR|GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|CONFIG_PARAMETERS|CONFIG_COUNT|CONFIG_KEY_|CONFIG_VALUE_))/.test(k)) delete e[k];
   const global = join(home, '.gitconfig'); writeFileSync(global, '');
-  return { ...e, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: global,
+  return { ...e, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), TMPDIR: tmp, TMP: tmp, TEMP: tmp,
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: global,
     GIT_AUTHOR_NAME: 'sawbuck demo', GIT_AUTHOR_EMAIL: 'demo@sawbuck.invalid',
     GIT_COMMITTER_NAME: 'sawbuck demo', GIT_COMMITTER_EMAIL: 'demo@sawbuck.invalid' };
 }
@@ -37,9 +39,9 @@ export function demoEnv(env, home) {
  */
 export function runDemo({ self, cli, out, keep = false, env = process.env }) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sawbuck-demo-')));   // macOS: the temp folder is behind a symlink
-  const repo = join(dir, 'repo'), home = join(dir, 'home');
-  mkdirSync(repo); mkdirSync(home);
-  const e = demoEnv(env, home);
+  const repo = join(dir, 'repo'), home = join(dir, 'home'), tmp = join(dir, 'tmp');
+  mkdirSync(repo); mkdirSync(home); mkdirSync(tmp);
+  const e = demoEnv(env, home, tmp);
   const git = (...a) => execFileSync('git', a, { cwd: repo, env: e, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
   const put = (f, s) => writeFileSync(join(repo, f), s);
   const check = () => spawnSync(process.execPath, [self, 'check'], { cwd: repo, env: e, encoding: 'utf8', timeout: 180_000 });
