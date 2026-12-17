@@ -1503,7 +1503,8 @@ test('claim: a morning report built from check --json: provenance names what was
   const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
   for (const ev of ['PreToolUse', 'PostToolUse']) for (const x of h[ev] || []) { assert.ok(x.matcher, `${ev} names its tools`); assert.doesNotMatch('Read', new RegExp(`^(?:${x.matcher})$`), `${ev} ${x.matcher}`); }
   // the pages say so
-  const para = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').split(/\n\n/).find((p) => p.startsWith('**A report you can trust in the morning.**'));
+  // CRLF checkouts (Windows) have no blank line to split on, so read the file with LF endings
+  const para = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').replace(/\r\n/g, '\n').split(/\n\n/).find((p) => p.startsWith('**A report you can trust in the morning.**'));
   assert.ok(para, 'GUIDE.md has the paragraph'); const p = flat(para);
   assert.match(p, lit('`sawbuck check --base <the commit the run started from> --json`'));
   assert.match(p, lit('(0 pass, 1 sent back, 2 gamed, 3 inconclusive, 64 could not run)'));
