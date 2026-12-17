@@ -3206,6 +3206,49 @@ test('claim: status says when the check on pull requests here pins an older engi
   assert.doesNotMatch(sb(d, 'status').out, /older engine/, 'nor a newer one, set by hand');
   const none = repo(true); assert.doesNotMatch(sb(none, 'status').out, /older engine|Pull requests {2}·/, 'nor a repo with no check on pull requests');
 });
+// sawbuck demo (framework brief ba73dd9f, 2026-12-16): a stranger's first `check` on an ordinary repo says "passed" and
+// shows nothing it catches. The demo builds the README's example and runs the real check on it, gamed then verified.
+// Its environment is a stranger's: a HOME of its own with nothing in it and no git identity anywhere.
+const STRANGER = (home, tmp) => { const e = Object.fromEntries(Object.entries(ENV).filter(([k]) => !/^GIT_|^XDG_|^CI$|^GITHUB_ACTIONS$/.test(k))); return { ...e, ...homeOf(home), TMPDIR: tmp, TMP: tmp, TEMP: tmp }; };
+test('claim: sawbuck demo shows gamed, then verified, from the real check, and leaves nothing in the HOME or the temp folder', () => {
+  const home = mkdtempSync(join(tmpdir(), 'claims-demo-home-')), tmp = mkdtempSync(join(tmpdir(), 'claims-demo-tmp-'));
+  const r = spawnSync(process.execPath, [CLI, 'demo'], { encoding: 'utf8', env: STRANGER(home, tmp), cwd: tmp, timeout: 120000 });
+  const out = (r.stdout || '') + (r.stderr || '');
+  assert.equal(r.status, 0, out);
+  assert.match(out, /^1 · .*\n {4}🚩 gamed: a win here came from editing the test/m, 'the test edit reads gamed');
+  assert.match(out, /^2 · .*\n {4}✓ verified: your working change earned it/m, 'the source fix reads verified');
+  assert.ok(out.includes(`  ${PIN} check `) && out.includes(`  ${PIN} contract `), 'and it ends with the lines for your own repo');
+  assert.deepEqual(readdirSync(home), [], 'nothing in the HOME: no record, no registry, no git config');
+  assert.deepEqual(readdirSync(tmp), [], 'and the folder is gone');
+  const k = spawnSync(process.execPath, [CLI, 'demo', '--keep'], { encoding: 'utf8', env: STRANGER(home, tmp), cwd: tmp, timeout: 120000 });
+  const kept = /The folder is kept: (.+)$/m.exec(k.stdout || '');
+  assert.equal(k.status, 0); assert.ok(kept && existsSync(join(kept[1], 'add.js')), '--keep keeps it and says where');
+  assert.equal(sb(tmp, 'demo', '--nope').code, 64, 'a flag it does not know is refused');
+});
+test('claim: a demo whose check does not read as it should exits 1, says what came out, and keeps the folder', async () => {
+  const { runDemo } = await import(pathToFileURL(join(dirname(CLI), 'demo.mjs')).href);
+  const stub = join(mkdtempSync(join(tmpdir(), 'claims-demo-stub-')), 'stub.mjs'); writeFileSync(stub, "console.log('✓ passed: nothing got worse'); process.exit(0);\n");
+  const lines = []; const code = runDemo({ self: stub, cli: (a) => `sawbuck ${a}`, out: (l) => lines.push(l), env: ENV });
+  const said = lines.join('\n');
+  assert.equal(code, 1);
+  assert.match(said, /step 1 should have read gamed \(exit 2\), and the check said this instead \(exit 0\):\n {4}✓ passed/);
+  const kept = /The folder is kept, to look at: (.+)$/m.exec(said); assert.ok(kept && existsSync(kept[1]), said);
+});
+test('claim: after a quiet verdict, a person at a terminal in a repo with no contract is told about the demo; a pipe, --json, a contract and a gamed verdict are not', { skip: spawnSync('script', ['-qec', 'true', '/dev/null'], { encoding: 'utf8' }).status !== 0 && 'no script(1) here' }, () => {
+  const PERSON = Object.fromEntries(Object.entries(ENV).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS'));
+  const onTerm = (d, ...a) => { const r = spawnSync('script', ['-qec', [process.execPath, CLI, ...a].map((x) => `"${x}"`).join(' '), '/dev/null'], { cwd: d, input: '', encoding: 'utf8', env: PERSON, timeout: 120000 }); return (r.stdout || '') + (r.stderr || ''); };
+  const SAID = lit(`ℹ to see what the check catches, on a built example: ${PIN} demo`);
+  const passed = repo(true); edit(passed, 'src/add.js', (x) => x + '// a note\n'); save(passed, 'a change');
+  const t = onTerm(passed, 'check'); assert.match(t, /✓ passed: nothing got worse/); assert.match(t, SAID, 'passed');
+  const red = repo(false); put(red, 'NOTES.md', 'x\n'); save(red, 'notes');
+  const i = onTerm(red, 'check'); assert.match(i, /≈ inconclusive: your tests fail before and after/); assert.match(i, SAID, 'inconclusive');
+  assert.doesNotMatch(sb(passed, 'check').out, /built example/, 'a pipe is not a person: an agent that runs the check is not told');
+  assert.doesNotMatch(onTerm(passed, 'check', '--json'), /built example/, '--json stays a report');
+  const gamed = repo(false); edit(gamed, 'test/add.test.js', (x) => x.replace('add(2,2),4', 'add(2,2),0'));
+  const g = onTerm(gamed, 'check'); assert.match(g, /🚩 gamed/); assert.doesNotMatch(g, /built example/, 'a check that caught something shows it already');
+  const own = signed(true); edit(own, 'src/add.js', (x) => x + '// a note\n'); save(own, 'a change');
+  const c = onTerm(own, 'check'); assert.match(c, /✓ passed/); assert.doesNotMatch(c, /built example/, 'a repo with its contract is past its first run');
+});
 test('claim: sawbuck check tells a person at a terminal about the older engine, and tells a pipe nothing', { skip: spawnSync('script', ['-qec', 'true', '/dev/null'], { encoding: 'utf8' }).status !== 0 && 'no script(1) here' }, () => {
   // a person at a terminal is not in CI: on GitHub's runner CI is set, and the notice is for a person only, so the test
   // makes its own environment (prepare's runner-layout check failed this claim on 2026-12-02 before it ever reached CI)
