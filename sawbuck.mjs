@@ -1746,7 +1746,8 @@ function doctorRepo(repo) {
     // what each command starts, asked once: it runs, and it is not older than this copy (hook-version.mjs)
     // stopping at the first that fails, as 0.2.7 did: each can wait on the network (second read of 0.2.8)
     const uniq = [...new Set(cmds)]; const vers = []; let runs = true;
-    if (process.platform === 'win32') runs = uniq.every(hookRuns);
+    // on Windows the hook is not run, so its version is read from its package.json (hookVersionNamed), as status reads it
+    if (process.platform === 'win32') { runs = uniq.every(hookRuns); for (const c of uniq) { const v = hookVersionNamed(c); if (v) vers.push(v); } }
     else for (const c of uniq) { const v = hookVersion(c); if (!v) { runs = false; break; } vers.push(v); }
     checks.push({ mode, file: f, ok: !missing.length && runs, missing, behind: oldestOlder(vers, version) });
   }
