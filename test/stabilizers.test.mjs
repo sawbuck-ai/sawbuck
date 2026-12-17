@@ -149,9 +149,9 @@ test('stabilizer: the git hook runs the sawbuck that wired it, then one on PATH 
   try {
     sawbuck(['attach', '--git', '.'], d);
     const hook = readFileSync(join(d, '.git', 'hooks', 'post-commit'), 'utf8');
-    // on Windows nodeCmd gives a bare `node`, found on PATH (sawbuck.mjs nodeCmd): the path-finding form is for the others
-    const runsCopy = process.platform === 'win32' ? /\nif \[ -f "[^"]+sawbuck\.mjs" \]; then node "[^"]+sawbuck\.mjs" __hook / : /\nif \[ -f "[^"]+sawbuck\.mjs" \]; then "\$\(command -v node \|\| echo '[^']+'\)" "[^"]+sawbuck\.mjs" __hook /;
-    assert.match(hook, runsCopy, 'first the copy that wired it, by its absolute path, finding node without PATH (on Windows node comes from PATH)');
+    // the same form on every platform: node from PATH when there is one, else the node that ran this attach (hookNodeCmd)
+    const runsCopy = /\nif \[ -f "[^"]+sawbuck\.mjs" \]; then "\$\(command -v node \|\| echo '[^']+'\)" "[^"]+sawbuck\.mjs" __hook /;
+    assert.match(hook, runsCopy, 'first the copy that wired it, by its absolute path, finding node without PATH');
     assert.match(hook, /; elif command -v sawbuck >\/dev\/null 2>&1; then sawbuck __hook /, 'a sawbuck on PATH only when that file is gone');
     assert.match(hook, /; else npx --prefer-offline --fetch-retries=0 --fetch-timeout=10000 -y sawbuck@\d+\.\d+\.\d+ __hook/, 'and the same version through npx when neither is there (an npx cache gets cleared)');
     assert.ok(hook.indexOf('[ -f ') < hook.indexOf('command -v sawbuck'), 'PATH is not asked first: an older copy there would answer every commit');
