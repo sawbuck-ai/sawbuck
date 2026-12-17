@@ -2036,7 +2036,7 @@ test('claim: the list of attached repos drops a folder that is gone the next tim
   assert.deepEqual(reg().map(canonDir).sort(), [a, b].map(canonDir).sort());
   rmSync(b, { recursive: true, force: true });   // a test folder or a deleted clone
   assert.equal(run(a, 'attach', '--claude').status, 0);
-  assert.deepEqual(reg(), [a], 'the gone folder is dropped when the list is next written');
+  assert.deepEqual(reg().map(canonDir), [canonDir(a)], 'the gone folder is dropped when the list is next written');
   const d = run(a, 'detach', '--all'); assert.equal(d.status, 0, d.stderr); assert.match(d.stdout, /detached everywhere/);
 });
 test('claim: attaching a repo under user-level hooks does not wire a second set', () => { const home = mkdtempSync(join(tmpdir(), 'claims-home-')); put(home, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /x/sawbuck.mjs __hook' }] }] } })); const d = signed(true); const r = spawnSync(process.execPath, [CLI, 'attach', '--claude'], { cwd: d, encoding: 'utf8', env: { ...ENV, ...homeOf(home)} }); assert.match(r.stdout, /user-level/); assert.ok(!existsSync(join(d, '.claude/settings.local.json'))); });
