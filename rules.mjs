@@ -2,10 +2,11 @@
 // machine, with copies and likely secrets removed. The agent proposes rules from it, each with quotes. `check` proves
 // every quote is really yours: a rule with fewer than two real quotes is dropped. Nothing is added to any file here.
 // Once the check has run, the gathered messages and the candidates are deleted: they were for that one read.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, chmodSync, rmSync, readdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync, statSync, rmSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { readHistory, typedText } from './history.mjs';
+import { privateWrite } from './private-write.mjs';
 import { claudeProjectName } from './share.mjs';
 
 const MAX_LINES = 3000;
@@ -38,8 +39,7 @@ export function prepareRules({ home = homedir() } = {}) {
   const lines = found.slice(-MAX_LINES).map((x) => x.t);
   const { dir, input } = paths(home);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(input, lines.join('\n') + '\n', { mode: 0o600 });
-  chmodSync(input, 0o600);   // the mode above only applies to a new file
+  privateWrite(input, lines.join('\n') + '\n');
   return { input, lines: lines.length, secrets };
 }
 

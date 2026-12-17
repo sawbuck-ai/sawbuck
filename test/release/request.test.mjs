@@ -5,7 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openStore } from '../../release/store.mjs';
 import { request } from '../../release/request.mjs';
@@ -166,7 +166,7 @@ test("Sawbuck's check: sent back stops it, naming its version; couldn't tell goe
   assert.equal(r.ok, false);
   const st = step(r, /^Sawbuck's check of the last commit \(sawbuck 0\.2\.11\): failed \(\d+ s\)$/);
   assert.ok(st, JSON.stringify(r.steps)); assert.match(st.said, /sent back: a guard got worse/);
-  assert.equal(seen.pinned, '0.2.11'); assert.equal(seen.timeoutMs, 1_140_000); assert.equal(seen.repo, realpathSync(R.d));
+  assert.equal(seen.pinned, '0.2.11'); assert.equal(seen.timeoutMs, 1_140_000); assert.equal(seen.repo, realpathSync.native(R.d));
   const r2 = ask(R.d, s, { sawbuck: () => 'inconclusive: there is no test command here' });
   assert.equal(r2.ok, true); const st2 = step(r2, /: couldn't tell \(/);
   assert.equal(st2.note, true); assert.match(st2.said, /there is no test command here/);
@@ -226,7 +226,7 @@ test('a package with dependencies and no node_modules is installed first; a fail
 // give the path; a repository with no release.json does not take part.
 test("request NAME resolves to the repository the lane knows; an unknown name, and no release.json, are said", () => {
   const R = repo(); const s = store(); ask(R.d, s);
-  assert.equal(ask(R.name, s).repo, realpathSync(R.d));
+  assert.equal(ask(R.name, s).repo, realpathSync.native(R.d));
   assert.throws(() => ask('no-such-tool', s), /give the repository's path/);
   renameSync(join(R.d, 'release.json'), join(R.d, 'r.json'));
   assert.throws(() => ask(R.d, s), /does not take part yet/);
@@ -262,7 +262,7 @@ test('a check marked packed runs on the packed build when npm warns on stderr', 
     version: 'node -p "require(\'./package.json\').version"',
     preflight: [{ what: 'the package loads from what was packed', run: 'node -e "if (require(\'packtool\') !== \'shipped\') process.exit(1)"', packed: true }],
   }, { 'package.json': { name: 'packtool', version: '2.0.0', files: ['lib'], main: 'lib/index.js' }, 'lib/index.js': "module.exports = 'shipped'\n" }).push();
-  const r = ask(R.d, store(), { env: { ...ENV, PATH: `${bin}:${ENV.PATH}` } });
+  const r = ask(R.d, store(), { env: { ...ENV, PATH: [bin, ENV.PATH].join(delimiter) } });
   assert.equal(r.ok, true, JSON.stringify(r.steps));
   assert.match(r.integrity, /^sha512-/);
 });

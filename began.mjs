@@ -24,7 +24,7 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, statSync, 
 
 export const beganDir = (home = homedir()) => join(home, '.sawbuck', 'began');
 const fileOf = (session) => join(beganDir(), `${createHash('sha256').update(String(session)).digest('hex').slice(0, 32)}.json`);
-const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+const real = (p) => { try { return realpathSync.native(p); } catch { return p; } };
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;   // a session that never came back to a repository leaves its file; it is cleared here
 
 // the prompt hook, in a folder that is in no repository

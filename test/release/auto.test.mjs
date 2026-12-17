@@ -166,7 +166,7 @@ test("auto run on a checkout that stands on a feature branch: the branch's tip i
   assert.equal(o.released, true, o.said.join('\n')); assert.match(o.said[0], /in a worktree of its own/);
   assert.match(R.remoteTags(), /v1\.2\.4/); assert.ok(!R.remoteTags().includes('9.9.9'));
   assert.equal(R.g('rev-parse', '--abbrev-ref', 'HEAD'), 'feature'); assert.ok(existsSync(join(R.d, 'wip')));
-  assert.ok(realpathSync(o.request.repo).startsWith(realpathSync(join(s.dir, 'auto')) + sep), o.request.repo);   // resolved on both sides: a Mac's temp folder is behind a symlink
+  assert.ok(realpathSync.native(o.request.repo).startsWith(realpathSync.native(join(s.dir, 'auto')) + sep), o.request.repo);   // resolved on both sides: a Mac's temp folder is behind a symlink
 });
 
 // Reason: the rehearsal is one of the automatic checks: when it does not go through, nothing is tagged. (A file the
@@ -208,7 +208,7 @@ test("auto run with the lane's record behind a symlink: the release is made from
   const real = allowed(); const link = join(K.T, `store-link-${Date.now()}`); symlinkSync(real.dir, link); const s = openStore(link);
   const o = autoRun(s, R.d, opts());
   assert.equal(o.released, true, o.said.join('\n'));
-  assert.ok(realpathSync(o.request.repo).startsWith(realpathSync(join(s.dir, 'auto')) + sep), `${o.request.repo} is in the lane's own worktrees`);
+  assert.ok(realpathSync.native(o.request.repo).startsWith(realpathSync.native(join(s.dir, 'auto')) + sep), `${o.request.repo} is in the lane's own worktrees`);
   const again = autoRun(s, o.request.repo, opts());
   assert.doesNotMatch(again.said.join('\n'), /in a worktree of its own/, 'a path inside the lane\'s worktree is its own: no worktree of a worktree');
 });

@@ -25,6 +25,7 @@ import { load, yesHolds, inSession } from './approve.mjs';
 import { typed } from './yes.mjs';
 import { npmName, trustLeft, trustValidated, TRUST_HOURS } from './trust.mjs';
 import { post } from './post.mjs';
+import { ghCommand } from '../gh-cmd.mjs';
 
 const plainCli = (a) => `sawbuck ${a}`;
 const now = () => Date.now() / 1000;
@@ -38,7 +39,7 @@ function receiptHead(r, title, asks) {
 
 /** gh with an argument array, in the repository: its output, or null when it could not run or ended with an error. */
 function ghSays(r, args, opts, timeoutS = 60) {
-  const { env = process.env, gh = 'gh' } = opts; const [cmd, ...pre] = Array.isArray(gh) ? gh : [gh];
+  const { env = process.env, gh = ghCommand() } = opts; const [cmd, ...pre] = Array.isArray(gh) ? gh : [gh];
   const p = spawnSync(cmd, [...pre, ...args], { cwd: r.repo, env, encoding: 'utf8', timeout: timeoutS * 1000, maxBuffer: 64 << 20, windowsHide: true });
   return p.status === 0 ? p.stdout ?? '' : null;
 }

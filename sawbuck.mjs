@@ -21,7 +21,7 @@ import { protectedAsk, setOnEdit, approvals } from './ask.mjs';
 import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_MATCHER } from './undo.mjs';
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
-import { readStdin } from './stdin.mjs';
+import { readStdin, prefetchStdin } from './stdin.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
 import { auditCli } from './audit.mjs';
@@ -138,6 +138,8 @@ const argv = process.argv.slice(2);
 const cmd = argv[0];
 const rest = argv.slice(1);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
+// On Windows a hook's stdin is read first, without blocking (stdin.mjs); the synchronous reads below take what it read.
+if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
 // `-n N` (status --log), `--since REF` (align) and `--ask RULE` / `--wall RULE` (contract) are flags with a value, not a repo path.
 const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since' && !(cmd === 'contract' && (rest[i - 1] === '--ask' || rest[i - 1] === '--wall')));
 const repoArg = () => resolve(positional[0] || '.');
@@ -1423,7 +1425,7 @@ function wireClaude(repo, opts) {
     out(`  These hooks keep none of what you type: no prompt text in the record, an undo recorded without your words, nothing handed on to notes.${n ? ` Removed the words already kept here (${n} ${n === 1 ? 'place' : 'places'}).` : ''} attach --words turns that on.`);
   }
   if (shared) out(`  commit ${relative(repo, f)} so the team gets the check. It runs sawbuck ${version} through npx on every machine, and asks npm for that version once where a session starts.`);
-  if (shared && protectedAmong(repo, [relative(repo, f)]).length) out(`  That file is a protected path in this repo, so the check on its commit reads "sent back" unless a person passes --allow "team hooks" (on a pull request: a comment from someone who did not open it, sawbuck-allow: team hooks).`);
+  if (shared && protectedAmong(repo, [relative(repo, f).replaceAll('\\', '/')]).length) out(`  That file is a protected path in this repo, so the check on its commit reads "sent back" unless a person passes --allow "team hooks" (on a pull request: a comment from someone who did not open it, sawbuck-allow: team hooks).`);
   if (!user && !existsSync(join(repo, 'AGENTS.md')) && !existsSync(join(repo, 'CLAUDE.md'))) out('  no written rule here yet, and that is what changes the agent: run sawbuck contract.');
   if (user) out('  profile-switches by cwd: the history in any git repo, the check where a promptwheel.config.json exists.');
 }
@@ -1744,7 +1746,8 @@ function doctorRepo(repo) {
     // what each command starts, asked once: it runs, and it is not older than this copy (hook-version.mjs)
     // stopping at the first that fails, as 0.2.7 did: each can wait on the network (second read of 0.2.8)
     const uniq = [...new Set(cmds)]; const vers = []; let runs = true;
-    if (process.platform === 'win32') runs = uniq.every(hookRuns);
+    // on Windows the hook is not run, so its version is read from its package.json (hookVersionNamed), as status reads it
+    if (process.platform === 'win32') { runs = uniq.every(hookRuns); for (const c of uniq) { const v = hookVersionNamed(c); if (v) vers.push(v); } }
     else for (const c of uniq) { const v = hookVersion(c); if (!v) { runs = false; break; } vers.push(v); }
     checks.push({ mode, file: f, ok: !missing.length && runs, missing, behind: oldestOlder(vers, version) });
   }

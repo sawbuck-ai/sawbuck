@@ -8,10 +8,12 @@ const WEEK = 7 * 864e5;
 // A path the way git names it: through the real folders, not through a symlink someone walked in by. On a Mac the temp
 // folder and /tmp are both reached through one, and a tool call may name a file either way. A file that does not exist
 // yet is resolved from the nearest folder that does. Found when the suite first ran on a Mac (2026-11-16).
+// realpathSync.native, not realpathSync: on Windows the JS version keeps an 8.3 short name (RUNNER~1) that git and the
+// harness do not use, so a file named one way was outside a repo named the other, and the edit hooks gave no answer.
 export function realPath(p) {
   const asked = resolve(String(p || '')); let cur = asked; const tail = [];
   for (;;) {
-    try { const real = realpathSync(cur); return tail.length ? join(real, ...tail) : real; }
+    try { const real = realpathSync.native(cur); return tail.length ? join(real, ...tail) : real; }
     catch { const up = dirname(cur); if (up === cur) return asked; tail.unshift(basename(cur)); cur = up; }
   }
 }

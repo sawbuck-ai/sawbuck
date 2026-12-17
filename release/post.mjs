@@ -11,6 +11,7 @@ import { git } from './request.mjs';
 import { readManifest } from './checks.mjs';
 import { save } from './state.mjs';
 import { load } from './approve.mjs';
+import { ghCommand } from '../gh-cmd.mjs';
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -25,7 +26,7 @@ export function notesFor(text, version) {
 
 /** Post the GitHub release for a released request: {said, url}. opts: env, gh, notes (a file), cli. */
 export function post(store, id, opts = {}) {
-  const { env = process.env, gh = 'gh' } = opts;
+  const { env = process.env, gh = ghCommand() } = opts;
   const r = load(store, id, opts.cli); const m = readManifest(r.repo); const gr = typeof m.github_release === 'object' && m.github_release ? m.github_release : {};
   if (!r.after_ok) throw new Error(`release request ${r.id} is not released (its checks after release have not all passed): no GitHub release is posted for it`);
   const urls = `${git(r.repo, ['remote', 'get-url', r.remote], env).out} ${git(r.repo, ['remote', 'get-url', 'origin'], env).out} `;

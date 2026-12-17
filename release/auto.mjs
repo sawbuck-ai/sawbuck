@@ -150,7 +150,7 @@ export function autoChecks(store, repo, m, version, opts = {}) {
 /** One tool, released without the owner's yes when every check passes: {released, said: [lines], checks, request}. */
 export function autoOne(store, repoArg, opts = {}) {
   const { env = process.env } = opts; const said = [];
-  const repo = realpathSync(absolute(resolveRepo(repoArg, store))); const m = readManifest(repo);
+  const repo = realpathSync.native(absolute(resolveRepo(repoArg, store))); const m = readManifest(repo);
   if (m.release) return { released: false, said: [`auto: ${m.name}: its release is its own command, cut from a branch: not automatic yet`] };
   const v = m.version === 'ask' ? { rc: 1, out: '' } : sh(m.version, repo, { timeoutS: 120, env });
   const version = v.rc === 0 ? lastLine(v) : '';
@@ -183,17 +183,18 @@ export function autoWorktree(store, d, m, env = process.env) {
   if (git(top, ['rev-parse', '--verify', '-q', `${remote}/${branch}`], env).rc) return { here: null, why: `${remote}/${branch} is not there` };
   if (!existsSync(wt)) git(top, ['worktree', 'add', '-q', '--detach', wt, `${remote}/${branch}`], env);
   else { git(wt, ['checkout', '-q', '-f', '--detach', `${remote}/${branch}`], env); git(wt, ['clean', '-fdq'], env); }   // its own leftovers gone
-  const sub = relative(top, d); const here = sub ? join(wt, sub) : wt;
+  // both sides long: git's top is the long form, and a JS realpath keeps a temp folder's 8.3 name (RUNNER~1) on Windows
+  const sub = relative(realpathSync.native(top), realpathSync.native(d)); const here = sub ? join(wt, sub) : wt;
   return existsSync(here) ? { here, why: '' } : { here: null, why: `its worktree could not be made at ${wt}` };
 }
 
 /** `auto run` for one tool, from a worktree of its own at its branch's tip, never the checkout as it lies. */
 export function autoRun(store, path, opts = {}) {
   const { env = process.env } = opts;
-  const d = realpathSync(absolute(resolveRepo(path, store)));
+  const d = realpathSync.native(absolute(resolveRepo(path, store)));
   // the record's folder read resolved as the path is (sawbuck#9's macOS run: a Mac's temp folder is behind a symlink,
   // and the lane did not know its own worktree there)
-  const own = (() => { try { return realpathSync(join(store.dir, 'auto')); } catch { return join(store.dir, 'auto'); } })();
+  const own = (() => { try { return realpathSync.native(join(store.dir, 'auto')); } catch { return join(store.dir, 'auto'); } })();
   if (d.startsWith(own + sep)) return autoOne(store, d, opts);
   const m = readManifest(d); const { here, why } = autoWorktree(store, d, m, env);
   if (!here) return { released: false, said: [`auto: ${m.name}: ${why}: not released automatically`] };
@@ -214,7 +215,7 @@ export function autoAll(store, root, opts = {}) {
   for (const d of found.sort()) {
     const top = git(d, ['rev-parse', '--show-toplevel'], env); if (top.rc) continue;
     const common = git(d, ['rev-parse', '--path-format=absolute', '--git-common-dir'], env).out;
-    if (realpathSync(dirname(common)) !== realpathSync(top.out) || realpathSync(dirname(top.out)) !== realpathSync(root)) continue;   // a worktree, or a clone nested in a folder: not the tool's home
+    if (realpathSync.native(dirname(common)) !== realpathSync.native(top.out) || realpathSync.native(dirname(top.out)) !== realpathSync.native(root)) continue;   // a worktree, or a clone nested in a folder: not the tool's home
     let m; try { m = readManifest(d); } catch { continue; }
     if (m.release || m.version === 'ask' || names.has(m.name)) continue;
     names.add(m.name);

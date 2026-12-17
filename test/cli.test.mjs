@@ -303,7 +303,8 @@ test('doctor, status and attach say when the hooks here start an older sawbuck, 
     const old = join(home, 'old'); mkdirSync(old, { recursive: true });
     writeFileSync(join(old, 'sawbuck.mjs'), "if (process.argv.includes('--version')) console.log('0.0.1');\n");
     writeFileSync(join(old, 'package.json'), JSON.stringify({ name: 'sawbuck', version: '0.0.1' }));   // an old checkout has its own
-    writeFileSync(f, cfg.split(baked[1]).join(join(old, 'sawbuck.mjs')));
+    // the captured text is the path as the JSON file holds it (escaped twice on Windows): write the new path the same way
+    writeFileSync(f, cfg.split(baked[1]).join(JSON.stringify(JSON.stringify(join(old, 'sawbuck.mjs')).slice(1, -1)).slice(1, -1)));
     const doc = spawnSync(process.execPath, [CLI, 'doctor', '.'], { cwd: d, encoding: 'utf8', env: { ...process.env, ...homeOf(home)} });
     assert.match(doc.stdout, /OLD\s+user/, doc.stdout); assert.match(doc.stdout, /these hooks start sawbuck 0\.0\.1/, doc.stdout);
     assert.match(doc.stdout, /attach --user/, doc.stdout); assert.equal(doc.status, 1, 'old hooks are a finding');
@@ -790,7 +791,7 @@ test('attach --claude from a subdirectory wires the repository root, and inside 
   const { d, g } = tmpRepo();
   const wt = join(mkdtempSync(join(tmpdir(), 'sawbuck-wt-')), 'wt');
   try {
-    const root = realpathSync(d);
+    const root = realpathSync.native(d).replace(/\\/g, '/');   // git prints the long form, with forward slashes
     const sub = join(d, 'pkg'); mkdirSync(sub);
     sawbuck(['attach', '--claude', '.'], sub);
     const f = join(d, '.claude', 'settings.local.json');
@@ -1186,7 +1187,7 @@ test('share: a finding goes once to each memory the person runs, as a titled mem
     assert.match(first.stdout, /shared "Reply in at most 3 lines\." with claude-mem \(http:\/\/127\.0\.0\.1:/, first.stderr);
     assert.match(first.stdout, /with auto-memory \(/); assert.match(first.stdout, /with markdown \(/);
     const save = got.find((g) => g.url === '/api/memory/save'); assert.ok(save, 'the save route was called');
-    const body = JSON.parse(save.body); assert.equal(body.title, 'Reply in at most 3 lines.'); assert.match(body.text, /three lines max/); assert.equal(body.cwd, d);
+    const body = JSON.parse(save.body); assert.equal(body.title, 'Reply in at most 3 lines.'); assert.match(body.text, /three lines max/); assert.equal(realpathSync.native(body.cwd), realpathSync.native(d));
     // the auto-memory note is in Claude Code's own form, with the index line it loads at session start
     const note = readFileSync(join(proj, 'memory', 'rule-reply-in-at-most-3-lines.md'), 'utf8');
     assert.match(note, /^---\nname: rule-reply-in-at-most-3-lines\ndescription: Reply in at most 3 lines\.\nmetadata:\n  type: feedback\n  source: sawbuck\n---/);
@@ -1558,7 +1559,7 @@ test('sawbuck improve: an attempt that could not run is not a try: exit 64, noth
   const { d, g } = calcRepo();
   try {
     const base = g('rev-parse', 'HEAD').trim();
-    const r = sb2(['improve', '--attempt', `${swap('src/calc.js', 'a-b', 'a+b')}; exit 64`], d);
+    const r = sb2(['improve', '--attempt', `${swap('src/calc.js', 'a-b', 'a+b')} && exit 64`], d);
     assert.equal(r.code, 64, r.out + r.err); assert.match(r.err, /could not run/);
     assert.deepEqual(loopLines(d), []); assert.equal(g('rev-parse', 'HEAD').trim(), base); assert.equal(porcelain(d), '');
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -1591,7 +1592,7 @@ test('detach --purge removes the engine\'s record of checked runs too, and a pla
     // and a try of the loop: its own record, and the change it tried, kept as a ref
     sb2(['improve', '--target', 'tests_pass', '--attempt', "echo '// note' >> src/calc.js"], d);
     const loop = join(d, '.git', 'improve', 'attempts.jsonl'); assert.ok(existsSync(loop), 'the loop wrote its line'); assert.ok(g('for-each-ref', 'refs/improve').trim(), 'and kept the try as a ref');
-    let r = sb2(['detach'], d); assert.equal(r.code, 0, r.err); assert.match(r.out + r.err, /still on disk: .*\.git\/promptwheel\/outcomes\.jsonl/); assert.match(r.out + r.err, /\.git\/improve\/attempts\.jsonl/);
+    let r = sb2(['detach'], d); assert.equal(r.code, 0, r.err); assert.match(r.out + r.err, /still on disk: .*\.git[\\/]promptwheel[\\/]outcomes\.jsonl/); assert.match(r.out + r.err, /\.git[\\/]improve[\\/]attempts\.jsonl/);
     assert.ok(existsSync(f), 'a plain detach keeps the record');
     r = sb2(['detach', '--purge', '--dry-run'], d); assert.equal(r.code, 0, r.err); assert.match(r.out + r.err, /refs\/improve/); assert.ok(existsSync(loop), 'a dry run removes nothing');
     r = sb2(['detach', '--purge'], d); assert.equal(r.code, 0, r.err); assert.equal(existsSync(f), false, 'the purge removes it');
@@ -1603,7 +1604,7 @@ test('sawbuck improve --turns keeps a fix that takes two turns, and says so in t
   try {
     writeFileSync(join(d, 'promptwheel.config.json'), JSON.stringify({ linkNodeModules: false, metrics: [{ name: 'both', cmd: 'test -f a.js -a -f b.js && grep -q two b.js', extract: 'exit', direction: 'pass', guard: true }] }));
     g('add', '-A'); g('commit', '-qm', 'a contract with one pass-or-fail measure'); const base = g('rev-parse', 'HEAD').trim();
-    const step = 'if [ ! -f b.js ]; then echo one > b.js; else echo two > b.js; fi';
+    const step = `node -e "const f=require('fs');f.writeFileSync('b.js',f.existsSync('b.js')?'two':'one')"`;   // one line that sh and cmd.exe both run
     let r = sb2(['improve', '--target', 'both', '--attempt', step], d); assert.equal(r.code, 3, 'judged alone, the first half is put back: ' + r.err); assert.equal(existsSync(join(d, 'b.js')), false);
     r = sb2(['improve', '--target', 'both', '--turns', '3', '--attempt', step], d);
     assert.equal(r.code, 0, r.out + r.err); assert.match(r.out, / kept .*both 0 to 1 \(turn 2 of 2\)/); assert.equal(g('rev-list', '--count', `${base}..HEAD`).trim(), '1');

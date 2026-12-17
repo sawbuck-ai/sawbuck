@@ -74,7 +74,7 @@ test('a step whose commit changes a file outside may_touch stops the group: put 
 
 // Reason: a step that finds the lock in sync makes no commit, and the member is tagged at the commit the yes was for.
 test('a step that finds the lock in sync makes no commit; the member is tagged at the commit the yes was for', () => {
-  const { A, file } = pair({ step: { run: K.js("require('fs').writeFileSync('lock.txt', 'old\\n')") } });
+  const { A, file } = pair({ step: { run: K.js("require('fs').writeFileSync('lock.txt', 'old' + String.fromCharCode(10))") } });
   const s = K.store(); const { group } = requestGroup(s, file, opts()); approveGroup(s, `S${group.id}`, 'go', opts());
   const before = A.g('rev-parse', 'HEAD'); const o = tagGroup(s, `S${group.id}`, opts());
   assert.equal(o.ok, true, o.said.join('\n')); assert.equal(A.g('rev-parse', 'v1.2.3^{commit}'), before);
