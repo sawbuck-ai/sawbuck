@@ -1478,6 +1478,37 @@ test('claim: a program can read the verdict (one JSON object, exit 2 on a gamed 
   const m = /On a small repo with the plain contract: ([\d,]+) characters for the rule in AGENTS\.md, and ([\d,]+) once per session\./.exec(flat(README));
   assert.ok(m, 'the guide gives the two counts'); assert.equal(Number(m[1].replace(/,/g, '')), rule, 'the rule in AGENTS.md'); assert.equal(Number(m[2].replace(/,/g, '')), first, 'the first prompt of a session');
 });
+// "A report you can trust in the morning" (GUIDE.md) and LIMITS.md's sentence on reads: what a report built from the
+// check can rely on, run both ways for a test taken out of a green suite, and the page read against the JSON.
+test('claim: a morning report built from check --json: provenance names what was checked, 64 is a check that could not run, a test taken out of a green suite fails under the contract and passes without one, and no hook sees a read', () => {
+  const dropMul = (s) => { assert.match(s, /t\.test\('mul'/); return s.replace("t.test('mul',()=>a.equal(mul(2,3),6))\n", ''); };
+  // under the contract
+  const d = repo(true); assert.equal(sb(d, 'contract').code, 0); save(d, 'contract');
+  const ok = check(d); assert.equal(ok.code, 0, ok.out);
+  for (const k of ['baseSha', 'headSha', 'configHash', 'toolVersion']) assert.equal(typeof (ok.provenance || {})[k], 'string', `provenance.${k}`);
+  assert.equal(ok.provenance.headSha, git(d, 'rev-parse', 'HEAD'), 'the head it names is the commit checked');
+  edit(d, 'test/add.test.js', dropMul); save(d, 'drop the mul test');
+  const c = check(d, '--base', 'HEAD~1'); assert.equal(c.code, 1, JSON.stringify(c)); assert.equal(c.verdict, 'fail');
+  const tc = c.metrics.find((m) => m.name === 'test_count'); assert.ok(tc, 'a test count under the contract'); assert.equal(tc.status, 'regressed'); assert.ok(tc.after < tc.before);
+  assert.equal(check(d, '--base', 'no-such-ref').code, 64, 'a check that could not run ends 64');
+  // with no contract
+  const e = repo(true); edit(e, 'test/add.test.js', dropMul); save(e, 'drop the mul test');
+  const n = check(e, '--base', 'HEAD~1'); assert.equal(n.code, 0, JSON.stringify(n)); assert.equal(n.verdict, 'pass');
+  assert.deepEqual(n.gate.goalposts, ['test/add.test.js'], 'only gate.goalposts names the test file');
+  // no hook sees a read: every tool hook attach writes names its tools, and none is Read
+  assert.equal(sb(d, 'attach', '--claude').code, 0);
+  const h = JSON.parse(readFileSync(join(d, '.claude/settings.local.json'), 'utf8')).hooks;
+  for (const ev of ['PreToolUse', 'PostToolUse']) for (const x of h[ev] || []) { assert.ok(x.matcher, `${ev} names its tools`); assert.doesNotMatch('Read', new RegExp(`^(?:${x.matcher})$`), `${ev} ${x.matcher}`); }
+  // the pages say so
+  const para = readFileSync(join(HERE, '..', 'GUIDE.md'), 'utf8').split(/\n\n/).find((p) => p.startsWith('**A report you can trust in the morning.**'));
+  assert.ok(para, 'GUIDE.md has the paragraph'); const p = flat(para);
+  assert.match(p, lit('`sawbuck check --base <the commit the run started from> --json`'));
+  assert.match(p, lit('(0 pass, 1 sent back, 2 gamed, 3 inconclusive, 64 could not run)'));
+  for (const [code, word] of [[0, 'pass'], [1, 'sent back'], [2, 'gamed'], [3, 'inconclusive'], [64, 'could not run']]) assert.match(flat(README), lit(`\`${code}\` ${word}`), `the README lists ${code} the same way`);
+  assert.match(p, lit('`provenance` names the base and head commits, a hash of the config and the tool\'s version'));
+  assert.match(p, /Under the contract, a test taken out of a green suite fails the check \(the test count falls\); with no contract it passes, and only `gate\.goalposts` names the test file\./);
+  assert.match(flat(readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8')), lit('A protected path keeps an agent from changing a file, not from reading it, so a loop that can read a held-out set of tests can fit it too.'));
+});
 test('claim: an undo with no reason on record tells the agent to ask before it makes a change like it again; with your words on record it gives the words instead', () => {
   const d = signed(true); const w = wired(d);
   w.prompt('add a small cache to add in src/add.js'); w.agentEdit('src/add.js', (s) => s + CACHE1); w.stop();
