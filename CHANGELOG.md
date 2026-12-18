@@ -2,6 +2,21 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.4 (2026-12-17): see what it catches; the engine is 0.9.2
+
+- **sawbuck demo** shows what the check catches on a built example: an agent's test edit reads gamed, then the source
+  fix verified. After a quiet first check, a person at a terminal is told about it.
+- **The engine is 0.9.2.** A change that takes a contract rule out or loosens it needs a person's reason (`--allow`).
+  A job moved to a runner GitHub does not host is no longer a known-safe workflow edit. node:test's `{ skip }` and
+  `{ todo }` options count as skipped tests.
+- **The Sawbuck section of AGENTS.md says what to do when a change needs a protected path:** say what you would change
+  and why, and leave it to the person. `sawbuck contract` refreshes a section Sawbuck wrote that you haven't edited.
+  The send-back says the same when the fix can't be made anywhere else.
+- **GUIDE.md: a report you can trust after a loop runs overnight**, built from `sawbuck check --json`. LIMITS says a
+  protected path keeps an agent from changing a file, not from reading it.
+- **Fixes on Windows:** paths are compared in one form, a hook reads its input without blocking, runwatch is found by
+  name, and `doctor` says when a hook starts an older sawbuck.
+
 ## 0.4.3 (2026-12-15): the engine is 0.9.1
 
 - **The engine is 0.9.1.** When your tests run past their time limit, the check says so and how to give them longer
