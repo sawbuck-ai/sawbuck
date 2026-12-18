@@ -40,6 +40,7 @@ import { ownGitOn, personEnv } from './own-git.mjs';
 import { PW } from './bins.mjs';
 import { frameBlock, mandatesInForce, protectedDirty, protectedAmong, blobAt, lockState, gitNames, gitRefuses, stateOf, stateAt, sameState, hashOf } from './contract.mjs';
 import { cli, onPath, olderOnPath, newerOnPath, olderSaid, olderCi } from './copies.mjs';
+import { runDemo } from './demo.mjs';
 import { hookVersion, hookVersionNamed, ourCommands, oldestOlder } from './hook-version.mjs';
 ownGitOn();   // Sawbuck's own git calls, and those of the processes it starts: no hook, no fsmonitor, no replace object (own-git.mjs)
 
@@ -162,6 +163,10 @@ Usage:
                             Exit 0 pass (verified, passed, or allowed) · 1 sent back (a regression or a
                             protected path) · 2 gamed · 3 inconclusive · 64 could not run
                             (--working with nothing uncommitted is 64 too)
+  sawbuck demo [--keep]     See what the check catches, on a built example: a bug, an honest test, an
+                            agent that edits the test (gamed), then the source fixed (verified). The real
+                            check, in a throwaway folder with its own HOME; nothing is kept (--keep keeps
+                            the folder). Node and git, no network. Exit 0 when both read as they should
   sawbuck init [--yes] [--wizard] [--no-investigate] [--no-agent-block] [--force]
                             Write promptwheel.config.json: your detected tests and the tripwires, with
                             notes from what your git history shows actually breaks, plus a short guide in
@@ -304,6 +309,7 @@ if (cmd === '__warm') process.exit(0);
 if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
   out(flags.has('--all') ? help : `sawbuck ${version}: write down the rules your agent follows, and prove they held
 
+  sawbuck demo       see what it catches, on a built example (no install, a few seconds)
   sawbuck contract   give this repo its rules: protected paths, your tests
   sawbuck check      verify your latest change right now
   sawbuck attach     make it automatic in Claude Code: protected paths each turn, every commit re-proved
@@ -323,6 +329,7 @@ if (rest.includes('--help') || rest.includes('-h')) {
 // engine, which refuses the ones it does not know. --claude is what older installs pass: taken, not listed.
 const KNOWN = {
   contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall', '--rewrite-block'],
+  demo: ['--keep'],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run', '--rewrite-block'],
   audit: ['--json', '--add'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
@@ -355,6 +362,7 @@ switch (cmd) {
     catch (e) { process.exit(e.status || 1); }
     break;
   }
+  case 'demo': { process.exitCode = runDemo({ self: SELF, cli: (a) => cli(a, process.env), out, keep: flags.has('--keep') }); break; }
   case 'status': {
     // the inventory: one view unioning what the check has caught over time, what debt is accruing
     // now, and whether it is armed here. The "show me everything" face. --log is the recent feed.
@@ -582,6 +590,9 @@ switch (cmd) {
     if (rep.gate && rep.gate.changed) out(`⚠ the gate definition changed in this change (fingerprint ${rep.gate.fingerprint.base} -> ${rep.gate.fingerprint.head}): a metric, guard, evaluatorPath or mandate was added, removed or edited.`);
     // To a person at a terminal, and never to a pipe (an agent that runs the check): the check on pull requests here
     // pins an older engine, so a fix to it has not arrived. The workflow file is a protected path and theirs to change.
+    // a stranger's first run (framework brief ba73dd9f, 2026-12-16): a quiet verdict shows nothing the check catches, so a
+    // person at a terminal, in a repo with no contract yet, is told where to see it. Never to a pipe (an agent's run).
+    if (canAsk() && ((rep.verdict === 'pass' && !win && !rep.allowed) || rep.verdict === 'inconclusive') && !existsSync(join(topOf, 'promptwheel.config.json'))) out(`ℹ to see what the check catches, on a built example: ${cli('demo', process.env)}`);
     if (canAsk()) { const old = olderCi(join(g('rev-parse', '--show-toplevel') || repo, '.github', 'workflows', 'sawbuck.yml')); if (old) out(`ℹ the check on pull requests here runs an older engine (${old}). ${cli('contract')} gives the line to change, and it is yours to change.`); }
     process.exitCode = code;
     break;

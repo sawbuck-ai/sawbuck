@@ -20,10 +20,13 @@ The first time you open a git repository with no rules, Claude finishes your tas
 Or from the command line:
 
 ```sh
-# 1 · try it (no install, no commitment): verify your latest change right now
+# 1 · see what it catches, on a built example (no install, a few seconds)
+npx sawbuck demo
+
+# 2 · try it on your repo (no commitment): verify your latest change right now
 npx sawbuck check
 
-# 2 · give this repo its rules: the written rule, protected paths, and your tests if it has no config yet
+# 3 · give this repo its rules: the written rule, protected paths, and your tests if it has no config yet
 npm i -g sawbuck          # a global copy does not update itself: run `npm i -g sawbuck@latest` for a new release
 sawbuck contract          # --full adds supply-chain guards, a repo lock and, on a GitHub repo, a CI check
 sawbuck attach            # watch every Claude Code turn in this repo (--shared for a team file, --codex for Codex, --cursor for Cursor, --github-copilot for GitHub Copilot, --git for any other agent)

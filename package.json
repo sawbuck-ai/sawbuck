@@ -81,6 +81,7 @@
     "align.mjs",
     "lookback.mjs",
     "offer.mjs",
+    "demo.mjs",
     "memory.mjs",
     "release-hand.mjs",
     "gh-cmd.mjs",
