@@ -49,7 +49,7 @@ const ENV = { ...process.env, ...homeOf(HOME), XDG_CONFIG_HOME: join(HOME, 'cfg'
   GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c', PROMPTWHEEL_NO_ALLOW_TRAILER: '' };
 delete ENV.CLAUDECODE;
 
-const git = (d, ...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const git = (d, ...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).trim();   // stderr piped, not ignored: a failing git call's error carries git's own reason (CI 50206136053, test 452, said only "Command failed")
 const save = (d, msg) => { git(d, 'add', '-A'); git(d, 'commit', '-qm', msg); };
 const put = (d, f, c) => { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), c); };
 const edit = (d, f, fn) => put(d, f, fn(readFileSync(join(d, f), 'utf8')));
@@ -3663,7 +3663,7 @@ test('claim: with log.showSignature set and a signed history, the hooks and the 
 cat > /dev/null; printf '[GNUPG:] BEGIN_SIGNING H8\\n[GNUPG:] SIG_CREATED D 1 8 00 1700000000 0000000000000000000000000000000000000000\\n' >&2
 printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nc3RhbmQtaW4=\\n-----END PGP SIGNATURE-----\\n'`);
   const env = ownHome(`[commit]\n\tgpgsign = true\n[log]\n\tshowSignature = true\n[gpg]\n\tprogram = ${gpg}\n`);
-  const g = (d, ...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const g = (d, ...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const d = mkdtempSync(join(tmpdir(), 'claims-')); g(d, 'init', '-q', '-b', 'main');
   put(d, 'package.json', JSON.stringify({ name: 'demo', version: '1.0.0', scripts: { test: 'node --test' } }, null, 2) + '\n');
   put(d, 'src/add.js', 'exports.add=(a,b)=>a-b\nexports.mul=(a,b)=>a*b\n'); put(d, 'test/add.test.js', TEST); put(d, '.gitignore', 'node_modules\n'); put(d, 'promptwheel.config.json', NODE_TESTS);
