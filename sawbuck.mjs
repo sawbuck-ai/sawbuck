@@ -140,7 +140,7 @@ const cmd = argv[0];
 const rest = argv.slice(1);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
 // On Windows a hook's stdin is read first, without blocking (stdin.mjs); the synchronous reads below take what it read.
-if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
+if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || cmd === '__gemini' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
 // `-n N` (status --log), `--since REF` (align) and `--ask RULE` / `--wall RULE` (contract) are flags with a value, not a repo path.
 const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since' && !(cmd === 'contract' && (rest[i - 1] === '--ask' || rest[i - 1] === '--wall')));
 const repoArg = () => resolve(positional[0] || '.');
@@ -193,14 +193,16 @@ Usage:
   sawbuck pause merges [add OWNER/REPO | drop OWNER/REPO]
                             The repositories where a pause also takes pull requests out of auto-merge, and
                             puts them back when it ends. init asks, after its merge step.
-  sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
+  sawbuck attach [repo] [--user | --shared | --git | --codex | --gemini | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a
                             promptwheel.config.json. --shared: a tracked settings file a team commits.
                             --git: a post-commit hook, for any other agent or none (commits in a linked
                             worktree are not checked). --codex: the same hooks for Codex in
-                            .codex/hooks.json (trust them once in Codex's /hooks). --cursor: the check and
-                            the hold for Cursor in .cursor/hooks.json. --github-copilot: the check and the hold
+                            .codex/hooks.json (trust them once in Codex's /hooks). --gemini: the same for
+                            Gemini CLI in .gemini/settings.json, where that file is not committed (Gemini
+                            warns once before it runs them). --cursor: the check and the hold for Cursor in
+                            .cursor/hooks.json. --github-copilot: the check and the hold
                             for GitHub Copilot in .github/hooks/sawbuck.json, a file to commit (the cloud agent
                             reads it from the default branch). --dry-run prints every file it would write.
                             These hooks keep none of what you type. --words turns that on: the start of
@@ -340,8 +342,8 @@ const KNOWN = {
   mcp: [],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run', '--rewrite-block'],
   audit: ['--json', '--add'],
-  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
-  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot'],
+  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--gemini', '--cursor', '--github-copilot', '--no-words', '--words'],
+  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--gemini', '--cursor', '--github-copilot'],
   doctor: ['--all'],
   status: ['--json', '--log', '-n', '--words'],
   steering: ['--json', '--all'],
@@ -797,16 +799,17 @@ switch (cmd) {
     break;
   }
   case 'attach': {
-    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), cursor = flags.has('--cursor'), copilot = flags.has('--github-copilot');
-    if (user + shared + git + codex + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --cursor or --github-copilot');
+    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), gemini = flags.has('--gemini'), cursor = flags.has('--cursor'), copilot = flags.has('--github-copilot');
+    if (user + shared + git + codex + gemini + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --gemini, --cursor or --github-copilot');
     const top = gitTop(repoArg());
     if (!top && !user) { const no = gitRefuses(repoArg()); if (no) usage(no); await offerRepo(repoArg(), 'sawbuck attach'); }
     const repo = top || repoArg();
     const words = flags.has(WORDS), noWords = flags.has('--no-words');
     if (noWords && words) usage('attach takes --words or --no-words, not both');
     // the switch is written into the Claude Code hook lines; a mode it does not reach says so, never a silent no-op
-    if ((noWords || words) && (git || codex || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'GitHub Copilot hooks keep' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
+    if ((noWords || words) && (git || codex || gemini || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'GitHub Copilot hooks keep' : gemini ? 'Gemini CLI hooks keep' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
     if (codex) { wireCodex(repo); break; }
+    if (gemini) { wireGemini(repo); break; }
     if (cursor) { wireCursor(repo); break; }
     if (copilot) { wireCopilot(repo); break; }
     if (git) wireGit(repo); else wireClaude(repo, { user, shared, noWords, words });
@@ -823,6 +826,7 @@ switch (cmd) {
       if (flags.has('--user')) unwireClaude(repo, { user: true });
       else if (flags.has('--claude')) unwireClaude(repo, {});
       else if (flags.has('--codex')) unwireCodex(repo);
+      else if (flags.has('--gemini')) unwireGemini(repo);
       else if (flags.has('--cursor')) unwireCursor(repo);
       else if (flags.has('--github-copilot')) unwireCopilot(repo);
       else {
@@ -833,7 +837,7 @@ switch (cmd) {
         const hasClaude = !!(a.claude || a['claude-shared']) || [false, true].some((shared) => hooksIn(claudeFile(repo, { shared }).f));
         if (hasClaude) unwireClaude(repo, {});
         if (a.git || hasBlock(repo) || !hasClaude) unwireGit(repo);
-        unwireCodex(repo, { quiet: true }); unwireCursor(repo, { quiet: true }); unwireCopilot(repo, { quiet: true });
+        unwireCodex(repo, { quiet: true }); unwireGemini(repo, { quiet: true }); unwireCursor(repo, { quiet: true }); unwireCopilot(repo, { quiet: true });
       }
       if (purge) purgeRecord(repo); else markDetached(repo, true);   // the dry run lists the mark like every other change   // the record stays and says it is detached, so nothing reads it as watching
       // the hooks are gone: nothing is checked from the second copy either. But a session that is in a turn read its
@@ -851,6 +855,60 @@ switch (cmd) {
   case 'rules': { out(rulesCli(rest, { repo: gitTop(process.cwd()) || process.cwd() })); break; }
   // the rules audit's first pass, no model (audit.mjs): a reading, so it exits 0 whatever it finds
   case 'audit': { const r = auditCli(rest, { repo: gitTop(process.cwd()) || process.cwd() }); (r.code ? process.stderr : process.stdout).write(r.text + '\n'); process.exit(r.code); }
+  case '__gemini': {
+    // Gemini CLI's hooks (google-gemini/gemini-cli docs/hooks at 84cf74b, read 2026-12-18) speak nearly Claude Code's
+    // contract under other names: BeforeAgent at a prompt (additionalContext reaches the model), AfterAgent at the end of
+    // a turn (deny with a reason sends the agent back; stop_hook_active marks a retry), BeforeTool and AfterTool around
+    // run_shell_command, replace and write_file. This adapter turns each into the Claude Code form our hooks already
+    // speak, and the answer back. Gemini has no ask: the hold denies, as under Codex, and says a person runs it.
+    const [ev, r0] = rest.filter((a) => !a.startsWith('--')); const r = gitTop(r0 || '.') || r0 || process.cwd();
+    let h = {}; try { h = JSON.parse(readStdin() || '{}'); } catch {}
+    if (!h || typeof h !== 'object' || Array.isArray(h)) h = {};
+    process.env.SAWBUCK_SHARE = 'none';   // these hooks keep no prompt text and hand nothing on, as Codex's and Cursor's
+    const session = String(h.session_id || process.env.GEMINI_SESSION_ID || 'gemini');
+    const call = (args, input) => { try { return execFileSync(process.execPath, [SELF, ...args], { encoding: 'utf8', input: JSON.stringify(input), stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout || ''); } };
+    const deny = (why) => ({ decision: 'deny', reason: `${String(why).replace(/^Sawbuck asks you first: /, 'Sawbuck: ')} Gemini CLI cannot ask here, so Sawbuck stops it: tell the person, and they run it themselves.` });
+    const whyOf = (d) => (d && d.hookSpecificOutput && d.hookSpecificOutput.permissionDecisionReason) || '';
+    // a send-back's reason comes back as the prompt of Gemini's retry turn: that prompt is not the person's, so it
+    // starts no turn; the last reason is kept per session to know it, as under GitHub Copilot
+    const lastFile = join(gitDir(r) || join(r, '.git'), 'sawbuck', 'gemini.json');
+    const kept = () => { try { const j = JSON.parse(readFileSync(lastFile, 'utf8')); return (j && typeof j === 'object' && !Array.isArray(j)) ? j : {}; } catch { return {}; } };
+    if (ev === 'BeforeAgent') {
+      const p = String(h.prompt || ''), own = kept()[session];
+      if (p && own && own.reason === p) { out('{}'); break; }
+      const o = call(['turn', '--hook', r], { hook_event_name: 'UserPromptSubmit', prompt: p, session_id: session, cwd: r }).trim();
+      out(JSON.stringify(o ? { hookSpecificOutput: { hookEventName: 'BeforeAgent', additionalContext: o } } : {})); break;
+    }
+    if (ev === 'AfterAgent') {
+      const o = call(['__hook', '--repo', r, '--by', 'gemini', '--stop'], { hook_event_name: 'Stop', session_id: session, cwd: r, stop_hook_active: h.stop_hook_active === true }).trim();
+      let j = null; try { j = JSON.parse(o); } catch {}
+      if (!j || typeof j !== 'object' || Array.isArray(j)) { out('{}'); break; }
+      const said = typeof j.systemMessage === 'string' && j.systemMessage ? { systemMessage: j.systemMessage } : {};
+      if (j.decision === 'block' && typeof j.reason === 'string' && j.reason) {
+        try { const all = kept(); delete all[session]; all[session] = { reason: j.reason, at: Date.now() }; const ks = Object.keys(all).slice(-20); mkdirSync(dirname(lastFile), { recursive: true }); writeFileSync(lastFile, JSON.stringify(Object.fromEntries(ks.map((k) => [k, all[k]])))); } catch {}
+        out(JSON.stringify({ decision: 'deny', reason: j.reason, ...said }));
+      } else out(JSON.stringify(said));
+      break;
+    }
+    if (ev === 'BeforeTool' || ev === 'AfterTool') {
+      const tool = String(h.tool_name || ''), a = (h.tool_input && typeof h.tool_input === 'object' && !Array.isArray(h.tool_input)) ? h.tool_input : {};
+      const phase = ev === 'BeforeTool' ? 'PreToolUse' : 'PostToolUse';
+      if (tool === 'run_shell_command' && phase === 'PreToolUse') {
+        const body = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: String(a.command || '') }, cwd: typeof a.dir_path === 'string' && a.dir_path ? resolve(r, a.dir_path) : r });
+        dependencyEditFromHook(body, r);   // a write into an installed dependency, for the notice at the end of the turn
+        const why = whyOf(holdDecision(body, r));
+        out(JSON.stringify(why ? deny(why) : {})); break;
+      }
+      if (tool === 'replace' || tool === 'write_file') {
+        const body = JSON.stringify({ hook_event_name: phase, session_id: session, cwd: r, tool_name: tool === 'replace' ? 'Edit' : 'Write', tool_input: a });
+        const why = whyOf(ownRecordEdit(body, r));   // an edit pointed into Sawbuck's own record or its hooks: a person's
+        if (why) { out(JSON.stringify(deny(why))); break; }
+        dependencyEditFromHook(body, r);
+        undoHook(body, r);
+      }
+    }
+    out('{}'); break;
+  }
   case '__cursor': {
     // Cursor's hooks (cursor.com/docs/hooks) carry other names and shapes; this adapter turns each into the Claude Code
     // form our hooks already speak, and the answer back. Cursor cannot add context to a prompt, so the prompt hook only
@@ -1629,6 +1687,44 @@ function unwireCodex(repo, { quiet } = {}) {
   if (dry) { planned.lines.set(f, `modify  ${f}  (our Codex hooks)`); return; }
   if (!Object.keys(cfg).length || (Object.keys(cfg).length === 1 && cfg.description)) rmSync(f); else writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
   say(`sawbuck: removed the Codex hooks from ${f}`);
+}
+// --- Gemini CLI (attach --gemini) ----------------------------------------------
+// <repo>/.gemini/settings.json, the project's settings, kept out of git status: the rule with each prompt (BeforeAgent),
+// the check at the end of a turn (AfterAgent: a gamed win is sent back), the hold before shell commands and the undo
+// ledger on replace and write_file (BeforeTool, AfterTool). Gemini has no settings file of one person's beside the
+// project's, so where the team commits that file attach leaves it: these hooks name this machine's paths. Gemini warns
+// once before it runs a project hook it has not seen.
+function geminiFile(repo) { return join(repo, '.gemini', 'settings.json'); }
+function wireGemini(repo) {
+  const f = geminiFile(repo);
+  const tracked = (() => { try { execFileSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', '.gemini/settings.json'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+  if (tracked) usage(`.gemini/settings.json is committed here, so it is the team's file, and these hooks name this machine's paths: attach --gemini leaves it as it is. \`sawbuck attach --git\` checks each commit, and \`sawbuck mcp\` gives Gemini the check as a tool.`);
+  let cfg = {};
+  if (existsSync(f)) { try { cfg = JSON.parse(readFileSync(f, 'utf8')); } catch { die(`${f} exists but is not plain JSON; I will not overwrite it.`); } }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) die(`${f} is not a JSON object; I will not overwrite it.`);
+  const run = (ev) => `${nodeCmd()} ${JSON.stringify(SELF)} __gemini ${ev} ${JSON.stringify(repo)}`;
+  cfg.hooks = (cfg.hooks && typeof cfg.hooks === 'object' && !Array.isArray(cfg.hooks)) ? cfg.hooks : {};
+  // Gemini's own limit is 60 s a hook; the end of a turn re-runs the tests, so it gets 15 minutes, as Copilot's does
+  const put = (ev, matcher, name, timeout) => { cfg.hooks[ev] = [...(Array.isArray(cfg.hooks[ev]) ? cfg.hooks[ev] : []).filter((x) => !OURS.test(JSON.stringify(x))), { matcher, hooks: [{ name, type: 'command', command: run(ev), timeout }] }]; };
+  put('BeforeAgent', '*', 'sawbuck-prompt', 60000);
+  put('AfterAgent', '*', 'sawbuck-check', 900000);
+  put('BeforeTool', 'run_shell_command|replace|write_file', 'sawbuck-hold', 30000);
+  put('AfterTool', 'replace|write_file', 'sawbuck-undo', 30000);
+  if (dry) { out(dryText([`${existsSync(f) ? 'modify' : 'create'}  ${f}  (BeforeAgent + AfterAgent + BeforeTool + AfterTool for Gemini CLI)`])); return; }
+  mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+  ensureExcluded(repo);
+  try { const ex = join(gitDir(repo), 'info', 'exclude'); const t = existsSync(ex) ? readFileSync(ex, 'utf8') : ''; if (!/^\/?\.gemini\/settings\.json$/m.test(t)) { mkdirSync(dirname(ex), { recursive: true }); writeFileSync(ex, t + (t && !t.endsWith('\n') ? '\n' : '') + '.gemini/settings.json\n'); } } catch {}
+  out(`sawbuck: wired Gemini CLI hooks in ${f}. Gemini warns once before it runs a project hook it has not seen: let them run, or see them in /hooks.`);
+}
+function unwireGemini(repo, { quiet } = {}) {
+  const f = geminiFile(repo); if (!existsSync(f)) { if (!quiet) say('sawbuck: no Gemini CLI hooks found to detach'); return; }
+  let cfg; try { cfg = JSON.parse(readFileSync(f, 'utf8')); } catch { return; }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg) || !OURS.test(JSON.stringify(cfg.hooks || {}))) { if (!quiet) say('sawbuck: no Gemini CLI hooks of ours in ' + f); return; }
+  for (const ev of Object.keys(cfg.hooks)) { if (!Array.isArray(cfg.hooks[ev])) continue; cfg.hooks[ev] = cfg.hooks[ev].filter((x) => !OURS.test(JSON.stringify(x))); if (!cfg.hooks[ev].length) delete cfg.hooks[ev]; }
+  if (!Object.keys(cfg.hooks).length) delete cfg.hooks;
+  if (dry) { planned.lines.set(f, `modify  ${f}  (our Gemini CLI hooks)`); return; }
+  if (!Object.keys(cfg).length) rmSync(f); else writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+  say(`sawbuck: removed the Gemini CLI hooks from ${f}`);
 }
 // --- Cursor (attach --cursor) -------------------------------------------------
 // <repo>/.cursor/hooks.json, kept out of git status: the check at stop (a gamed commit comes back as a follow-up message),

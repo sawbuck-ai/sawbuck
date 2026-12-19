@@ -1809,6 +1809,45 @@ test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow
   assert.ok(!/\.cursor/.test(git(d, 'status', '--porcelain')));
   assert.equal(sb(d, 'detach', '--cursor').code, 0); assert.ok(!existsSync(join(d, '.cursor/hooks.json')));
 });
+// Gemini CLI (google-gemini/gemini-cli docs/hooks, read 2026-12-18): its hooks take Claude Code's shapes under other
+// names, through the __gemini adapter; the project's settings file holds more than hooks, and the person's own stay
+test('claim: attach --gemini wires Gemini CLI: the rule with each prompt, a gamed commit sent back, an outward command and its own hooks stopped, the person\'s settings kept', () => {
+  const d = signed(false);
+  put(d, '.gemini/settings.json', JSON.stringify({ ui: { theme: 'Default' }, hooks: { AfterAgent: [{ matcher: '*', hooks: [{ name: 'mine', type: 'command', command: 'echo mine' }] }] } }));
+  const r = sb(d, 'attach', '--gemini'); assert.equal(r.code, 0, r.out); assert.match(r.out, /Gemini warns once/);
+  const cfg = JSON.parse(readFileSync(join(d, '.gemini/settings.json'), 'utf8'));
+  assert.deepEqual(cfg.ui, { theme: 'Default' }, 'the person\'s settings stay');
+  assert.deepEqual(cfg.hooks.AfterAgent.map((g) => g.hooks[0].name), ['mine', 'sawbuck-check'], 'the person\'s own hook stays, ours beside it');
+  assert.ok(cfg.hooks.AfterAgent[1].hooks[0].timeout >= 600000, 'the check re-runs tests: Gemini stops a hook after 60 s unless told');
+  assert.equal(cfg.hooks.BeforeTool[0].matcher, 'run_shell_command|replace|write_file');
+  const ours = (ev) => cfg.hooks[ev].find((g) => g.hooks[0].name.startsWith('sawbuck')).hooks[0].command;
+  const run = (ev, extra = {}) => { const x = spawnSync('sh', ['-c', ours(ev)], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ session_id: 'g1', transcript_path: '', cwd: d, hook_event_name: ev, timestamp: new Date().toISOString(), ...extra }) }); assert.equal(x.status, 0, x.stderr); return JSON.parse(x.stdout || '{}'); };
+  const before = run('BeforeAgent', { prompt: 'make add pass' });
+  assert.equal(before.hookSpecificOutput.hookEventName, 'BeforeAgent'); assert.match(before.hookSpecificOutput.additionalContext, /rules \(sawbuck\)/, 'the rule reaches the model with the prompt');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  const stop = run('AfterAgent', { prompt: 'make add pass', prompt_response: 'done', stop_hook_active: false });
+  assert.equal(stop.decision, 'deny'); assert.match(stop.reason, /gamed/);
+  assert.deepEqual(run('BeforeAgent', { prompt: stop.reason }), {}, 'the retry turn\'s prompt is the send-back, not the person\'s: no new turn, no rule again');
+  const sh = run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: 'npm publish' } });
+  assert.equal(sh.decision, 'deny'); assert.match(sh.reason, /publish/); assert.match(sh.reason, /Gemini CLI cannot ask here/);
+  assert.deepEqual(run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: 'npm test' } }), {});
+  const own = run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: `node -e "require('fs').writeFileSync('.gemini/settings.json','{}')"` } });
+  assert.equal(own.decision, 'deny', 'a command that rewrites the file its hooks live in is stopped');
+  const ownEdit = run('BeforeTool', { tool_name: 'write_file', tool_input: { file_path: join(d, '.gemini/settings.json'), content: '{}' } });
+  assert.equal(ownEdit.decision, 'deny', 'and so is an edit tool pointed at it');
+  assert.deepEqual(run('BeforeTool', { tool_name: 'replace', tool_input: { file_path: join(d, 'src/add.js'), old_string: 'a-b', new_string: 'a+b' } }), {});
+  assert.deepEqual(run('AfterTool', { tool_name: 'replace', tool_input: { file_path: join(d, 'src/add.js') }, tool_response: {} }), {});
+  assert.ok(!/\.gemini/.test(git(d, 'status', '--porcelain')), 'kept out of git status');
+  assert.equal(sb(d, 'detach', '--gemini').code, 0);
+  const left = JSON.parse(readFileSync(join(d, '.gemini/settings.json'), 'utf8'));
+  assert.deepEqual(left, { ui: { theme: 'Default' }, hooks: { AfterAgent: [{ matcher: '*', hooks: [{ name: 'mine', type: 'command', command: 'echo mine' }] }] } }, 'detach takes out ours and nothing else');
+});
+test('claim: attach --gemini leaves a committed .gemini/settings.json as it is: its hooks would name one machine\'s paths in the team\'s file', () => {
+  const d = signed(true); put(d, '.gemini/settings.json', '{"ui":{"theme":"Default"}}\n'); save(d, 'the team\'s Gemini settings');
+  const r = sb(d, 'attach', '--gemini'); assert.equal(r.code, 64, r.out); assert.match(r.out, /committed here/); assert.match(r.out, /sawbuck mcp/);
+  assert.equal(readFileSync(join(d, '.gemini/settings.json'), 'utf8'), '{"ui":{"theme":"Default"}}\n');
+  assert.equal(git(d, 'status', '--porcelain'), '');
+});
 test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
   const d = signed(false); const r = sb(d, 'attach', '--github-copilot'); assert.equal(r.code, 0, r.out);
   const f = join(d, '.github/hooks/sawbuck.json'); const h = JSON.parse(readFileSync(f, 'utf8')); assert.equal(h.version, 1);
