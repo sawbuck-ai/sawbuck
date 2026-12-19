@@ -187,6 +187,9 @@ Usage:
   sawbuck pause until "YYYY-MM-DD HH:MM" --said "<your words>"
                             Pause releases: nothing is tagged or published before then. A session may make a
                             pause longer, never shorter; "hold off" or "pause off", typed by you, ends it.
+  sawbuck pause merges [add OWNER/REPO | drop OWNER/REPO]
+                            The repositories where a pause also takes pull requests out of auto-merge, and
+                            puts them back when it ends. init asks, after its merge step.
   sawbuck attach [repo] [--user | --shared | --git | --codex | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a

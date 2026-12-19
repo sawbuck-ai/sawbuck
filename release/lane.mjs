@@ -13,7 +13,7 @@
 //   sawbuck release hook                       Claude Code's UserPromptSubmit hook: the event on stdin
 //   sawbuck release auto ask | allow --answered | off [TOOL] | on TOOL --said "..." | run REPO | all ROOT [--dry] | status
 //   sawbuck release trust [PACKAGE [--at "YYYY-MM-DD HH:MM"] [--repo OWNER/REPO]]
-//   sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."  |  pause off
+//   sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."  |  pause off  |  pause merges [add|drop OWNER/REPO]
 // Exit codes: 0 done; 1 not done (a check failed, a refusal said); 3 waiting (a publish waits for the owner's approval);
 // 64 a command that does not read.
 import { openStore, defaultDir } from './store.mjs';
@@ -23,6 +23,7 @@ import { askOf, approve, approveAnswered, hook, load } from './approve.mjs';
 import { tag, check } from './tag.mjs';
 import { after, again, withdraw } from './after.mjs';
 import { pause, pauseOff } from './pause.mjs';
+import { switchFor, catchUp, listed, remember, forget } from './automerge.mjs';
 import { stateOf, held, heldElsewhere, supersededBy, when } from './state.mjs';
 import { shipsFiles } from './checks.mjs';
 import { autoAsk, autoAllow, autoOff, autoOn, autoRun, autoAll } from './auto.mjs';
@@ -66,9 +67,12 @@ function flags(args, allowed) {
 export async function release(args, io = {}) {
   const env = io.env ?? process.env; const out = io.out ?? ((l) => process.stdout.write(`${l}\n`)); const err = io.err ?? ((l) => process.stderr.write(`${l}\n`));
   const cli = io.cli ?? plainCli; const store = io.store ?? openStore(defaultDir(env));
-  const opts = { ...io, env, cli, store };
   const [cmd, ...a] = args;
+  // a pause switches auto-merge where the owner listed it (automerge.mjs); the hook's lines join its one JSON answer
+  const told = []; const tell = (ls) => { if (cmd === 'hook') told.push(...ls); else for (const l of ls) out(`sawbuck pause: ${l}`); };
+  const opts = { ...io, env, cli, store, onPause: (doc) => tell(switchFor(store, doc, { ...io, env })) };
   try {
+    tell(catchUp(store, { ...io, env }));
     switch (cmd) {
       case 'request': {
         const [[repo, extra], f] = flags(a, ['--version', '--branch', '--allow']);
@@ -127,7 +131,8 @@ export async function release(args, io = {}) {
       case 'post': { const [[id, extra], f] = flags(a, ['--notes']); if (!id || extra) break; out(post(store, id, { ...opts, notes: f.notes }).said); return 0; }
       case 'history': { if (a.length !== 1) break; load(store, a[0], cli); for (const h of store.history('req', a[0])) out(`${when(h.at, true)} ${h.state}`); return 0; }
       case 'hook': {
-        if (a.length) break; const o = await hook(store, io.stdin ?? '', opts);
+        if (a.length) break; let o = await hook(store, io.stdin ?? '', opts);
+        if (told.length) { const m = `sawbuck pause: ${told.join('; ')}`; o = o ? { ...o, systemMessage: `${o.systemMessage}\n${m}` } : { systemMessage: m }; }
         if (o) out(JSON.stringify(o)); return 0;
       }
       case 'auto': {
@@ -162,11 +167,25 @@ export async function release(args, io = {}) {
   }
 }
 
-/** `sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."` and `sawbuck pause off`. */
+/** `sawbuck pause until "YYYY-MM-DD HH:MM" --said "..."`, `sawbuck pause off`, and `sawbuck pause merges [add|drop
+ * OWNER/REPO]`: the repositories a pause takes out of auto-merge (automerge.mjs). */
 export async function pauseCommand(args, io = {}) {
   const env = io.env ?? process.env; const out = io.out ?? ((l) => process.stdout.write(`${l}\n`)); const err = io.err ?? ((l) => process.stderr.write(`${l}\n`));
-  const store = io.store ?? openStore(defaultDir(env)); const opts = { ...io, env, store };
+  const store = io.store ?? openStore(defaultDir(env)); const tell = (ls) => { for (const l of ls) out(`sawbuck pause: ${l}`); };
+  const opts = { ...io, env, store, onPause: (doc) => tell(switchFor(store, doc, { ...io, env })) };
   try {
+    tell(catchUp(store, { ...io, env }));
+    if (args[0] === 'merges') {
+      if (args.length === 3 && args[1] === 'add') { out(`sawbuck pause: ${remember(store, args[2])}`); return 0; }
+      if (args.length === 3 && args[1] === 'drop') { out(`sawbuck pause: ${forget(store, args[2])}`); return 0; }
+      if (args.length === 1) {
+        const { repos, off } = listed(store);
+        out(repos.length ? `sawbuck pause: a pause takes these repositories' pull requests out of auto-merge until it ends: ${repos.join(', ')}` : 'sawbuck pause: a pause leaves auto-merge alone everywhere (sawbuck pause merges add OWNER/REPO, or the question after sawbuck init\'s merge step)');
+        for (const [slug, x] of Object.entries(off)) out(`  ${slug}: off now${x.prs?.length ? `, holding ${x.prs.map((p) => `#${p.number}`).join(', ')}` : ''}`);
+        return 0;
+      }
+      err('sawbuck pause: pause merges, pause merges add OWNER/REPO, or pause merges drop OWNER/REPO'); return 64;
+    }
     if (args.length === 1 && args[0] === 'off') { const wasOn = Boolean(held(store)); const said = pauseOff(store, opts); const other = heldElsewhere(env);
       out(`sawbuck pause: ${other ? `${wasOn ? 'your pause of Sawbuck\'s releases is ended' : 'Sawbuck\'s releases were not paused'}; ${other}` : said}`); return 0; }
     if (args.length === 4 && args[0] === 'until' && args[2] === '--said') { out(`sawbuck pause: ${pause(store, args[1], args[3], opts)}`); return 0; }

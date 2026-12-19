@@ -3,8 +3,8 @@
 //
 // One JSON file per document, `<kind>-<id>.json` in the store's folder, holding {doc, history}: the document as last
 // put, and every state it has had, oldest first. The kinds are the lane's: a request (req) and a release group (set)
-// are numbered from 1; the pause (hold), the automatic rule (auto) and npm's trusted-publisher record (trust) are one
-// document each, id 0.
+// are numbered from 1; the pause (hold), the automatic rule (auto), npm's trusted-publisher record (trust) and the
+// repositories a pause takes out of auto-merge (automerge, release/automerge.mjs) are one document each, id 0.
 //  - A number is taken by creating its file exclusively, so two processes asking at one moment get two numbers.
 //  - A save writes a file of its own and renames it over the document, so a reader sees the old document or the new,
 //    never half of one; the save holds `<file>.lock` meanwhile, so two saves of one document lose neither's state.
@@ -14,7 +14,7 @@ import { mkdirSync, openSync, writeSync, fsyncSync, closeSync, readFileSync, ren
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const KINDS = Object.freeze(['req', 'set', 'hold', 'auto', 'trust']);
+export const KINDS = Object.freeze(['req', 'set', 'hold', 'auto', 'trust', 'automerge']);
 
 /** The store's folder: SAWBUCK_RELEASE_STATE, else ~/.sawbuck/release (HOME, or USERPROFILE on Windows). */
 export function defaultDir(env = process.env) {

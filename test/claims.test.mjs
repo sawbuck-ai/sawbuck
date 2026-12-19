@@ -5302,6 +5302,32 @@ test('claim: sawbuck init at a terminal goes on to the merge step and a release 
     assert.deepEqual(gh.calls(), [], 'no gh call at all'); assert.ok(!existsSync(join(d, 'release.json')));
   }
 });
+// The one install, what's left (sawbuck-notes brief 39b7a6f8, ask 1): where auto-merge is on, init asks whether a pause
+// of releases takes pull requests out of it too; the yes lists the repository in the release store (release/automerge.mjs).
+test('claim: sawbuck init at a terminal asks, where auto-merge is on, whether a pause takes pull requests out of it; the yes lists the repository, run again it says so', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const state = mkdtempSync(join(tmpdir(), 'claims-release-'));
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), SAWBUCK_RELEASE_STATE: state });
+  const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
+  const on = () => ghWorld2({ get: { 'repos/o/r': { permissions: { admin: true }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' }, allow_auto_merge: true } } });
+  const doc = () => { try { return JSON.parse(readFileSync(join(state, 'automerge-0.json'), 'utf8')).doc; } catch { return null; } };
+  { // Enter is no: nothing listed
+    const d = onGitHub(); withPrCheck(d); const r = term(d, on(), '\r\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /while releases are paused, take o\/r's pull requests out of auto-merge, and put them back when the pause ends\? y\/N/);
+    assert.equal(doc(), null, 'Enter lists nothing');
+  }
+  { // yes: listed; run again, it says so and does not ask
+    const d = onGitHub(); withPrCheck(d); const r = term(d, on(), '\ry\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /a pause takes o\/r's pull requests out of auto-merge until it ends/);
+    assert.deepEqual(Object.keys(doc().repos), ['o/r']);
+    const again = term(d, on(), '\r\r');
+    assert.match(again.stdout, /a pause of releases takes o\/r's pull requests out of auto-merge until it ends \(sawbuck pause merges drop o\/r to stop that\)/);
+    assert.doesNotMatch(again.stdout, /while releases are paused, take/);
+  }
+  { // auto-merge off on GitHub: not asked
+    const d = onGitHub(); withPrCheck(d); const r = term(d, ghWorld2(), '\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.doesNotMatch(r.stdout, /pauses:/);
+  }
+});
 test('claim: the hold asks before init --merge across a line continuation, and not for a dry run; detach takes a draft with it attached or not', () => {
   const d = onGitHub(); const w = wired(d);
   assert.match(w.pre('npx -y sawbuck init \\\n  --merge --yes'), /"permissionDecision":"ask"/, 'a backslash continuation is one command');
