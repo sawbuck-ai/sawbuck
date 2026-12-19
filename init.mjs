@@ -16,10 +16,18 @@
 //   --preset <name>   pass through to `promptwheel init`
 //   --merge           only the merge step: pull requests merge on their own once CI and Sawbuck pass (merge.mjs);
 //                     with --yes it makes the changes, with --dry-run it lists them
+//
+// The one install in one pass (framework PACKAGING.md, "One install"): a person at a terminal is taken on from the
+// contract to the merge step and a release path, each with a yes of its own, and a step that can't be taken yet says
+// why. Run again where the contract is, it goes straight to those steps. A pipe, CI or an agent's run never reaches
+// them: the merge step changes GitHub, and the hold asks before an agent's `init --merge`.
 
 import './pipe.mjs';
 import { writeAgentBlock, keptLine } from './agent-block.mjs';
 import { setupText } from './audit.mjs';
+import { canAsk } from './offer.mjs';
+import { mergeStep } from './merge.mjs';
+import { init as releaseInit, facts as releaseFacts } from './release/init.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,7 +46,7 @@ if (!repo) { process.stderr.write(`sawbuck: ${process.cwd()} is not a git reposi
 
 const yes = has('--yes') || has('-y');
 // 0.3.0: the merge step alone, for a repository that has its contract (the owner's C117: part of sawbuck init)
-if (has('--merge')) { const { mergeStep } = await import('./merge.mjs'); process.exit(mergeStep(repo, { yes, dryRun: has('--dry-run') })); }
+if (has('--merge')) process.exit(mergeStep(repo, { yes, dryRun: has('--dry-run') }));
 if (has('--dry-run')) { process.stderr.write('sawbuck: --dry-run is for init --merge (it lists the merge step and changes nothing); init itself takes --wizard to look before it writes\n'); process.exit(64); }
 const forceWizard = has('--wizard');
 const investigate = !has('--no-investigate');
@@ -50,7 +58,13 @@ const preset = presetIdx > -1 ? argv[presetIdx + 1] : null;
 
 const cfgPath = join(repo, 'promptwheel.config.json');
 const priorExisted = existsSync(cfgPath);
-if (priorExisted && !force) { out('sawbuck init: promptwheel.config.json already exists. Pass --force to regenerate. To let pull requests merge on their own once CI and Sawbuck pass: sawbuck init --merge'); process.exit(2); }
+// a person at a terminal is offered the steps after the contract (canAsk reads --yes, not -y)
+const person = canAsk() && !yes;
+if (priorExisted && !force) {
+  if (!person) { out('sawbuck init: promptwheel.config.json already exists. Pass --force to regenerate. To let pull requests merge on their own once CI and Sawbuck pass: sawbuck init --merge'); process.exit(2); }
+  out('sawbuck init: this repo has its contract (promptwheel.config.json; --force writes it again)');
+  await moreSteps(); process.exit(0);
+}
 const prior = priorExisted ? readFileSync(cfgPath, 'utf8') : null;
 const restore = () => { try { if (prior != null) writeFileSync(cfgPath, prior); else if (existsSync(cfgPath)) unlinkSync(cfgPath); } catch {} };
 
@@ -152,12 +166,40 @@ function runWizard() {
     ask();
   });
   const finish = () => {
-    rl.close();
     cfg.metrics = cfg.metrics.filter((_, i) => !off.has(i + 1));
-    if (!cfg.metrics.length) { restore(); out('sawbuck init: no metrics left to enforce, aborted.'); process.exit(1); }
+    if (!cfg.metrics.length) { rl.close(); restore(); out('sawbuck init: no metrics left to enforce, aborted.'); process.exit(1); }
     writeCfg();
     out('');
     report();
+    if (person) moreSteps(rl); else rl.close();
   };
   ask();
+}
+
+// The steps after the contract, for a person at a terminal: the merge step, then a release path. Each is offered only
+// where it can be taken now, with a yes of its own (Enter is no); the merge step's dry run says why it can't yet. One
+// readline throughout, and nothing asynchronous between its questions, so keys typed ahead are not lost.
+function moreSteps(rl = createInterface({ input: process.stdin, output: process.stdout })) {
+  return new Promise((done) => {
+    const yn = (q, then) => rl.question(q, (a) => then(/^\s*y(es)?\s*$/i.test(a)));
+    const end = () => { rl.close(); done(); };
+    rl.on('close', done);   // the input ended (Ctrl-D): nothing more is asked or changed
+    rl.on('SIGINT', () => { out(''); process.exit(130); });
+    const release = () => {
+      let f = null; try { if (!existsSync(join(repo, 'release.json'))) f = releaseFacts(repo); } catch {}
+      if (!f || !f.kinds.length) { end(); return; }   // it publishes nothing, or its release path is here already
+      out(`\n  releases: ${f.name} publishes (${f.kinds.join(' + ')}), and sawbuck release init drafts its release path`);
+      yn('  draft it now (release.json, and a publish workflow where a registry takes an upload; nothing is committed)? y/N ', (y) => {
+        if (y) { try { for (const l of releaseInit(repo).said) out('  ' + l); } catch (e) { out(`  sawbuck release init: ${e.message}`); } }
+        end();
+      });
+    };
+    const plan = []; const can = mergeStep(repo, { dryRun: true, out: (s) => plan.push(s) }) === 0;
+    if (!can) { out(`\n  pull requests that merge on their own (sawbuck init --merge): not yet: ${String(plan[0] || '').replace(/^sawbuck init --merge: /, '')}`); release(); return; }
+    out(''); for (const l of plan) out('  ' + l);
+    yn('  make these changes on GitHub now? y/N ', (y) => {
+      if (y) { const shown = new Set([...plan, plan[0].replace(/ \(a dry run: nothing is changed\)$/, '')]); out(''); mergeStep(repo, { yes: true, out: (s) => { if (!shown.has(s)) out('  ' + s); } }); }
+      release();
+    });
+  });
 }

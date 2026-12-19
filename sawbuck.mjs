@@ -172,7 +172,8 @@ Usage:
                             notes from what your git history shows actually breaks, plus a short guide in
                             AGENTS.md (--no-agent-block to skip). Wizard in a terminal, non-interactive in
                             a pipe/CI (or --yes). An existing config needs --force. A Sawbuck block edited by
-                            hand is kept (--rewrite-block replaces it)
+                            hand is kept (--rewrite-block replaces it). In a terminal it then offers the
+                            merge step and a release path, each with its own yes (again where a config is)
   sawbuck init --merge [--yes | --dry-run]
                             Let pull requests merge on their own once CI and Sawbuck pass, through gh:
                             auto-merge on, the default branch protected (a pull request, the checks

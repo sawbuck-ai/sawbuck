@@ -5267,6 +5267,41 @@ test('claim: init --merge requires the CI checks recent pull requests all passed
     const r = merging(d, gh, '--yes'); assert.doesNotMatch(r.stdout, /GitHub Pro or Team/, r.stdout);
   }
 });
+// The one install in one pass (the framework's brief ba73dd9f, ask 2): `sawbuck init` at a terminal goes on from the
+// contract to the merge step and a release path, each with a yes of its own. Not at a terminal, nothing changes.
+test('claim: sawbuck init at a terminal goes on to the merge step and a release path, each with its own yes; run again it goes straight to them; a pipe or an agent reaches neither', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const person = (gh) => Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS'));   // a person is not in CI
+  const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
+  const fresh = () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); withPrCheck(d); return d; };
+  { // the contract, then yes to the merge step, then yes to the release path
+    const d = fresh(); const gh = ghWorld2(); const r = term(d, gh, '\ry\ry\r');
+    assert.equal(r.status, 0, r.stdout); assert.ok(existsSync(join(d, 'promptwheel.config.json')), 'the contract first');
+    assert.match(r.stdout, /merge on their own once CI and Sawbuck pass \(a dry run: nothing is changed\)/, `the merge step's plan is shown before the question: ${r.stdout}`);
+    assert.match(r.stdout, /make these changes on GitHub now\? y\/N/);
+    assert.deepEqual(gh.writes().map((w) => w.method), ['PUT', 'PATCH'], 'the yes makes the merge step\'s changes');
+    assert.match(r.stdout, /done on GitHub: main is protected, and auto-merge is on/);
+    assert.equal((r.stdout.match(/main needs a pull request/g) || []).length, 1, 'the plan is not shown twice');
+    assert.match(r.stdout, /releases: demo publishes \(npm\)/); assert.ok(existsSync(join(d, 'release.json')), 'and the yes to a release path drafts it');
+  }
+  { // run again where the contract is: straight to the steps; Enter is no to each
+    const d = onGitHub(); withPrCheck(d); const gh = ghWorld2(); const r = term(d, gh, '\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /this repo has its contract/);
+    assert.deepEqual(gh.writes(), [], 'Enter changes nothing on GitHub'); assert.ok(!existsSync(join(d, 'release.json')), 'nor drafts a release path');
+  }
+  { // a step that can't be taken yet says why, and the release path is offered only where there is none
+    const d = fresh(); git(d, 'rm', '-q', '.github/workflows/sawbuck.yml'); save(d, 'no check'); put(d, 'release.json', '{}\n'); const gh = ghWorld2(); const r = term(d, gh, '\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /pull requests that merge on their own \(sawbuck init --merge\): not yet: Sawbuck's pull request check is not committed here/);
+    assert.doesNotMatch(r.stdout, /make these changes|releases:/); assert.deepEqual(gh.writes(), []);
+  }
+  { // a pipe (an agent's run): as before, even with --wizard and a yes typed ahead, and gh is never called
+    const d = fresh(); const gh = ghWorld2();
+    const w = spawnSync(process.execPath, [CLI, 'init', '--wizard'], { cwd: d, encoding: 'utf8', env: person(gh), input: '\ny\ny\n' });
+    assert.equal(w.status, 0, w.stdout + w.stderr); assert.doesNotMatch(w.stdout, /make these changes|releases:/);
+    const again = spawnSync(process.execPath, [CLI, 'init'], { cwd: d, encoding: 'utf8', env: person(gh), input: '' });
+    assert.equal(again.status, 2, 'where the contract is, a pipe gets the old answer'); assert.match(again.stdout, /already exists/);
+    assert.deepEqual(gh.calls(), [], 'no gh call at all'); assert.ok(!existsSync(join(d, 'release.json')));
+  }
+});
 test('claim: the hold asks before init --merge across a line continuation, and not for a dry run; detach takes a draft with it attached or not', () => {
   const d = onGitHub(); const w = wired(d);
   assert.match(w.pre('npx -y sawbuck init \\\n  --merge --yes'), /"permissionDecision":"ask"/, 'a backslash continuation is one command');
