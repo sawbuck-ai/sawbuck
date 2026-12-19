@@ -87,7 +87,7 @@ export function switchOff(store, opts = {}) {
     if (!list.ok) said.push(`${slug}: could not list its pull requests (${list.err}): any queued there may still merge during the pause`);
     if (stuck.length) said.push(`${slug}: ${nums(stuck)} could not be taken out of auto-merge: they may still merge during the pause`);
     if (why) said.push(`${slug}: auto-merge could not be turned off (${why}): turn it off under Settings, General`);
-    else said.push(`${slug}: auto-merge is off until the pause ends${taken.length ? `; ${nums(taken)} taken out of its queue, to go back in then` : ''}`);
+    else said.push(`${slug}: auto-merge is off until the pause ends${taken.length ? `; ${nums(taken)} taken out of auto-merge, to go back in when it ends` : ''}`);
   }
   return said;
 }
@@ -107,8 +107,8 @@ export function switchOn(store, opts = {}) {
       (gh(['pr', 'merge', String(p.number), '-R', slug, '--auto', METHODS[p.method] ?? '--merge'], opts).ok ? back : lost).push(p);
     }
     delete d.off[slug]; store.put('automerge', 0, d);
-    said.push(`${slug}: auto-merge is back on${back.length ? `; ${nums(back)} queued again` : ''}`);
-    if (lost.length) said.push(`${slug}: ${nums(lost)} could not be queued again: queue them yourself (gh pr merge --auto)`);
+    said.push(`${slug}: auto-merge is back on${back.length ? `; ${nums(back)} put back in auto-merge` : ''}`);
+    if (lost.length) said.push(`${slug}: ${nums(lost)} could not be put back in auto-merge: do it yourself (gh pr merge --auto)`);
   }
   return said;
 }

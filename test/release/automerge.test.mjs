@@ -55,12 +55,12 @@ test('a pause takes queued pull requests out of auto-merge and turns it off; its
   const s = K.store(); github({ [A]: repoA() });
   await run(pauseCommand, ['merges', 'add', A], s);
   const p = await run(pauseCommand, ['until', at(7200), '--said', 'not before 3pm'], s, K.inSession);
-  assert.equal(p.code, 0); assert.match(p.said, /o\/tool: auto-merge is off until the pause ends; #1, #2 taken out of its queue/);
+  assert.equal(p.code, 0); assert.match(p.said, /o\/tool: auto-merge is off until the pause ends; #1, #2 taken out of auto-merge, to go back in when it ends/);
   let r = now()[A]; assert.equal(r.allow, false); assert.deepEqual(r.prs.map((x) => x.auto), [null, null, null]);
   const c = calls(); assert.ok(c.findIndex((l) => l.includes('--disable-auto')) < c.findIndex((l) => l.includes('--method PATCH')), c.join('\n'));
   github({ [A]: { ...now()[A] } });
   const o = await run(pauseCommand, ['off'], s);
-  assert.match(o.said, /o\/tool: auto-merge is back on; #1, #2 queued again/);
+  assert.match(o.said, /o\/tool: auto-merge is back on; #1, #2 put back in auto-merge/);
   r = now()[A]; assert.equal(r.allow, true); assert.deepEqual(r.prs.map((x) => x.auto), ['MERGE', 'SQUASH', null]);
   const d = calls(); assert.ok(d.findIndex((l) => l.includes('allow_auto_merge=true')) < d.findIndex((l) => l.includes('--auto')), d.join('\n'));
   assert.deepEqual(listed(s).off, {});
@@ -87,7 +87,7 @@ test('a pause that ran out is caught up at the next command, the prompt hook inc
   const still = await run(release, ['status'], s); assert.doesNotMatch(still.said, /back on/); assert.equal(now()[A].allow, false);
   s.put('hold', 0, { ...s.get('hold', 0), until: Date.now() / 1000 - 60 }); assert.equal(held(s), null);
   const h = await run(release, ['hook'], s);
-  const j = JSON.parse(h.said); assert.match(j.systemMessage, /^sawbuck pause: o\/tool: auto-merge is back on; #1, #2 queued again/);
+  const j = JSON.parse(h.said); assert.match(j.systemMessage, /^sawbuck pause: o\/tool: auto-merge is back on; #1, #2 put back in auto-merge/);
   assert.equal(now()[A].allow, true);
   github({ [A]: { ...now()[A] } }); await run(release, ['status'], s); assert.deepEqual(calls(), [], 'nothing left to put back, so gh is not asked');
 });
@@ -105,7 +105,7 @@ test('unlisted repositories are never touched; a closed pull request stays close
   assert.ok(listed(s).off[A]);
   github({ ...now(), [A]: { ...now()[A], refuseOn: false } });
   const n = await run(pauseCommand, [], s);
-  assert.match(n.said, /o\/tool: auto-merge is back on; #2 queued again/); assert.equal(now()[A].prs[0].auto, null);
+  assert.match(n.said, /o\/tool: auto-merge is back on; #2 put back in auto-merge/); assert.equal(now()[A].prs[0].auto, null);
 });
 
 test('pause merges lists, adds and drops; it takes only OWNER/REPO', async () => {
