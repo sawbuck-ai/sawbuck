@@ -167,6 +167,9 @@ Usage:
                             agent that edits the test (gamed), then the source fixed (verified). The real
                             check, in a throwaway folder with its own HOME; nothing is kept (--keep keeps
                             the folder). Node and git, no network. Exit 0 when both read as they should
+  sawbuck mcp               The check as an MCP tool over stdio, for an agent CLI that speaks MCP (Gemini
+                            CLI, OpenCode, Codex, Claude Code): one tool, check, with sawbuck check's words
+                            and verdict. It has no --allow: letting a test change through stays a person's
   sawbuck init [--yes] [--wizard] [--no-investigate] [--no-agent-block] [--force]
                             Write promptwheel.config.json: your detected tests and the tripwires, with
                             notes from what your git history shows actually breaks, plus a short guide in
@@ -334,6 +337,7 @@ if (rest.includes('--help') || rest.includes('-h')) {
 const KNOWN = {
   contract: ['--dry-run', '--full', '--strict', '--say-why', '--solo', '--comment-only', '--try', '--ask', '--wall', '--rewrite-block'],
   demo: ['--keep'],
+  mcp: [],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run', '--rewrite-block'],
   audit: ['--json', '--add'],
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--cursor', '--github-copilot', '--no-words', '--words'],
@@ -366,6 +370,7 @@ switch (cmd) {
     catch (e) { process.exit(e.status || 1); }
     break;
   }
+  case 'mcp': { const { serveMcp } = await import('./mcp.mjs'); await serveMcp({ self: SELF, version }); break; }   // stdout is the protocol's alone
   case 'demo': { process.exitCode = runDemo({ self: SELF, cli: (a) => cli(a, process.env), out, keep: flags.has('--keep') }); break; }
   case 'status': {
     // the inventory: one view unioning what the check has caught over time, what debt is accruing
