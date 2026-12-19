@@ -5341,6 +5341,33 @@ test('claim: sawbuck init at a terminal goes on to the merge step and a release 
     assert.deepEqual(gh.calls(), [], 'no gh call at all'); assert.ok(!existsSync(join(d, 'release.json')));
   }
 });
+// The one install, what's left (sawbuck-notes brief 39b7a6f8, ask 2): init at a terminal finds the agent CLIs that have
+// run on this machine (each one's folder in the home, agents.mjs) and wires the ones not wired here, with one yes.
+test('claim: sawbuck init at a terminal offers to wire the agent CLIs that have run on this machine, with one yes; run again it does not ask; Enter or a pipe wires nothing', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'claims-agents-home-')); for (const x of ['.codex', '.gemini']) mkdirSync(join(home, x));
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg') });
+  const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
+  const fresh = () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); withPrCheck(d); return d; };
+  const ours = (f) => { try { return /sawbuck\.mjs/.test(readFileSync(f, 'utf8')); } catch { return false; } };
+  { // Enter: nothing wired, and the steps after it still come
+    const d = fresh(); const r = term(d, ghWorld2(), '\r\r\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /agents: Codex and Gemini CLI have run on this machine/);
+    assert.match(r.stdout, /wire Codex and Gemini CLI in this repo now \(files kept out of git status; nothing is committed\)\? y\/N/);
+    assert.ok(!existsSync(join(d, '.codex/hooks.json')) && !existsSync(join(d, '.gemini/settings.json')), 'Enter wires nothing');
+    assert.match(r.stdout, /make these changes on GitHub now\? y\/N/, 'the merge step comes after it');
+  }
+  { // yes: each wired as attach wires it, out of git status; run again, not asked
+    const d = fresh(); const r = term(d, ghWorld2(), '\ry\r\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /wired Codex hooks/); assert.match(r.stdout, /wired Gemini CLI hooks/);
+    assert.ok(ours(join(d, '.codex/hooks.json')) && ours(join(d, '.gemini/settings.json')));
+    assert.doesNotMatch(git(d, 'status', '--porcelain'), /\.codex|\.gemini/);
+    const again = term(d, ghWorld2(), '\r\r\r'); assert.equal(again.status, 0, again.stdout); assert.doesNotMatch(again.stdout, /agents:/, 'wired here: not asked again');
+  }
+  { // a pipe (an agent's run): never asked, nothing wired
+    const d = fresh(); const w = spawnSync(process.execPath, [CLI, 'init'], { cwd: d, encoding: 'utf8', env: person(ghWorld2()), input: 'y\ny\n' });
+    assert.equal(w.status, 0, w.stdout + w.stderr); assert.doesNotMatch(w.stdout, /agents:/); assert.ok(!existsSync(join(d, '.codex/hooks.json')));
+  }
+});
 // The one install, what's left (sawbuck-notes brief 39b7a6f8, ask 1): where auto-merge is on, init asks whether a pause
 // of releases takes pull requests out of it too; the yes lists the repository in the release store (release/automerge.mjs).
 test('claim: sawbuck init at a terminal asks, where auto-merge is on, whether a pause takes pull requests out of it; the yes lists the repository, run again it says so', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {

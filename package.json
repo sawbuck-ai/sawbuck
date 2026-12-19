@@ -84,6 +84,7 @@
     "demo.mjs",
     "mcp.mjs",
     "opencode.mjs",
+    "agents.mjs",
     "memory.mjs",
     "release-hand.mjs",
     "gh-cmd.mjs",
