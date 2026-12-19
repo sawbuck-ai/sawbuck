@@ -26,7 +26,9 @@ import './pipe.mjs';
 import { writeAgentBlock, keptLine } from './agent-block.mjs';
 import { setupText } from './audit.mjs';
 import { canAsk } from './offer.mjs';
-import { mergeStep } from './merge.mjs';
+import { mergeStep, githubRepo } from './merge.mjs';
+import { autoMergeOn, listed, remember } from './release/automerge.mjs';
+import { openStore, defaultDir } from './release/store.mjs';
 import { init as releaseInit, facts as releaseFacts } from './release/init.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
@@ -176,9 +178,10 @@ function runWizard() {
   ask();
 }
 
-// The steps after the contract, for a person at a terminal: the merge step, then a release path. Each is offered only
-// where it can be taken now, with a yes of its own (Enter is no); the merge step's dry run says why it can't yet. One
-// readline throughout, and nothing asynchronous between its questions, so keys typed ahead are not lost.
+// The steps after the contract, for a person at a terminal: the merge step, whether a pause takes pull requests out of
+// auto-merge here, then a release path. Each is offered only where it can be taken now, with a yes of its own (Enter is
+// no); the merge step's dry run says why it can't yet. One readline throughout, and nothing asynchronous between its
+// questions, so keys typed ahead are not lost.
 function moreSteps(rl = createInterface({ input: process.stdin, output: process.stdout })) {
   return new Promise((done) => {
     const yn = (q, then) => rl.question(q, (a) => then(/^\s*y(es)?\s*$/i.test(a)));
@@ -194,12 +197,25 @@ function moreSteps(rl = createInterface({ input: process.stdin, output: process.
         end();
       });
     };
+    // a pause (sawbuck pause until ...) stops tags; where auto-merge is on, it can stop merges too (release/automerge.mjs)
+    const pauses = () => {
+      let slug = null; let store = null;
+      try { const g = githubRepo(execFileSync('git', ['-C', repo, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); if (g) slug = `${g.owner}/${g.name}`; store = openStore(defaultDir()); } catch {}
+      if (!slug || !store || autoMergeOn(slug) !== true) { release(); return; }
+      let on = false; try { on = listed(store).repos.includes(slug); } catch {}
+      if (on) { out(`\n  pauses: a pause of releases takes ${slug}'s pull requests out of auto-merge until it ends (sawbuck pause merges drop ${slug} to stop that)`); release(); return; }
+      out(`\n  pauses: sawbuck pause until "HH:MM" --said "..." stops tags; it can stop merges here too`);
+      yn(`  while releases are paused, take ${slug}'s pull requests out of auto-merge, and put them back when the pause ends? y/N `, (y) => {
+        if (y) { try { out(`  ${remember(store, slug)}`); } catch (e) { out(`  sawbuck pause merges: ${e.message}`); } }
+        release();
+      });
+    };
     const plan = []; const can = mergeStep(repo, { dryRun: true, out: (s) => plan.push(s) }) === 0;
     if (!can) { out(`\n  pull requests that merge on their own (sawbuck init --merge): not yet: ${String(plan[0] || '').replace(/^sawbuck init --merge: /, '')}`); release(); return; }
     out(''); for (const l of plan) out('  ' + l);
     yn('  make these changes on GitHub now? y/N ', (y) => {
       if (y) { const shown = new Set([...plan, plan[0].replace(/ \(a dry run: nothing is changed\)$/, '')]); out(''); mergeStep(repo, { yes: true, out: (s) => { if (!shown.has(s)) out('  ' + s); } }); }
-      release();
+      pauses();
     });
   });
 }
