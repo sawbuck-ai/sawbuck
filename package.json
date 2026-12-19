@@ -83,6 +83,7 @@
     "offer.mjs",
     "demo.mjs",
     "mcp.mjs",
+    "opencode.mjs",
     "memory.mjs",
     "release-hand.mjs",
     "gh-cmd.mjs",

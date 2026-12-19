@@ -22,6 +22,7 @@ import { undoHook, undoCodex, undoCursor, undoMark, undoJudge, redoJudge, EDIT_M
 import { dependencyEditFromHook } from './deps.mjs';
 import { holdDecision, ownRecordEdit } from './hold.mjs';
 import { readStdin, prefetchStdin } from './stdin.mjs';
+import { opencodePlugin } from './opencode.mjs';
 import { steersReport } from './steers.mjs';
 import { rulesCli } from './rules.mjs';
 import { auditCli } from './audit.mjs';
@@ -140,7 +141,7 @@ const cmd = argv[0];
 const rest = argv.slice(1);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
 // On Windows a hook's stdin is read first, without blocking (stdin.mjs); the synchronous reads below take what it read.
-if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || cmd === '__gemini' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
+if (process.platform === 'win32' && (argv.includes('--hook') || cmd === '__cursor' || cmd === '__github-copilot' || cmd === '__gemini' || cmd === '__opencode' || (cmd === 'release' && rest[0] === 'hook'))) await prefetchStdin();
 // `-n N` (status --log), `--since REF` (align) and `--ask RULE` / `--wall RULE` (contract) are flags with a value, not a repo path.
 const positional = rest.filter((a, i) => !a.startsWith('--') && a !== '-n' && rest[i - 1] !== '-n' && rest[i - 1] !== '--since' && !(cmd === 'contract' && (rest[i - 1] === '--ask' || rest[i - 1] === '--wall')));
 const repoArg = () => resolve(positional[0] || '.');
@@ -193,7 +194,7 @@ Usage:
   sawbuck pause merges [add OWNER/REPO | drop OWNER/REPO]
                             The repositories where a pause also takes pull requests out of auto-merge, and
                             puts them back when it ends. init asks, after its merge step.
-  sawbuck attach [repo] [--user | --shared | --git | --codex | --gemini | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
+  sawbuck attach [repo] [--user | --shared | --git | --codex | --gemini | --opencode | --cursor | --github-copilot] [--words | --no-words] [--dry-run]
                             Watch every Claude Code turn in this repo: protected paths at the end of each
                             turn, a source-only re-run on each commit. --user: every repo that has a
                             promptwheel.config.json. --shared: a tracked settings file a team commits.
@@ -201,7 +202,9 @@ Usage:
                             worktree are not checked). --codex: the same hooks for Codex in
                             .codex/hooks.json (trust them once in Codex's /hooks). --gemini: the same for
                             Gemini CLI in .gemini/settings.json, where that file is not committed (Gemini
-                            warns once before it runs them). --cursor: the check and the hold for Cursor in
+                            warns once before it runs them). --opencode: the check, the hold and the undo
+                            ledger for OpenCode, a plugin in .opencode/plugins/sawbuck.js (a gamed win comes
+                            back as the next message). --cursor: the check and the hold for Cursor in
                             .cursor/hooks.json. --github-copilot: the check and the hold
                             for GitHub Copilot in .github/hooks/sawbuck.json, a file to commit (the cloud agent
                             reads it from the default branch). --dry-run prints every file it would write.
@@ -342,8 +345,8 @@ const KNOWN = {
   mcp: [],
   init: ['--yes', '-y', '--wizard', '--no-investigate', '--no-agent-block', '--force', '--preset', '--merge', '--dry-run', '--rewrite-block'],
   audit: ['--json', '--add'],
-  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--gemini', '--cursor', '--github-copilot', '--no-words', '--words'],
-  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--gemini', '--cursor', '--github-copilot'],
+  attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--gemini', '--opencode', '--cursor', '--github-copilot', '--no-words', '--words'],
+  detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--gemini', '--opencode', '--cursor', '--github-copilot'],
   doctor: ['--all'],
   status: ['--json', '--log', '-n', '--words'],
   steering: ['--json', '--all'],
@@ -799,17 +802,18 @@ switch (cmd) {
     break;
   }
   case 'attach': {
-    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), gemini = flags.has('--gemini'), cursor = flags.has('--cursor'), copilot = flags.has('--github-copilot');
-    if (user + shared + git + codex + gemini + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --gemini, --cursor or --github-copilot');
+    const user = flags.has('--user'), shared = flags.has('--shared'), git = flags.has('--git'), codex = flags.has('--codex'), gemini = flags.has('--gemini'), opencode = flags.has('--opencode'), cursor = flags.has('--cursor'), copilot = flags.has('--github-copilot');
+    if (user + shared + git + codex + gemini + opencode + cursor + copilot > 1) usage('attach takes one of --user, --shared, --git, --codex, --gemini, --opencode, --cursor or --github-copilot');
     const top = gitTop(repoArg());
     if (!top && !user) { const no = gitRefuses(repoArg()); if (no) usage(no); await offerRepo(repoArg(), 'sawbuck attach'); }
     const repo = top || repoArg();
     const words = flags.has(WORDS), noWords = flags.has('--no-words');
     if (noWords && words) usage('attach takes --words or --no-words, not both');
     // the switch is written into the Claude Code hook lines; a mode it does not reach says so, never a silent no-op
-    if ((noWords || words) && (git || codex || gemini || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'GitHub Copilot hooks keep' : gemini ? 'Gemini CLI hooks keep' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
+    if ((noWords || words) && (git || codex || gemini || opencode || cursor || copilot)) usage(`${words ? WORDS : '--no-words'} is for the Claude Code hooks (attach, attach --shared, attach --user). The ${git ? 'git hook keeps' : copilot ? 'GitHub Copilot hooks keep' : gemini ? 'Gemini CLI hooks keep' : opencode ? 'OpenCode plugin keeps' : 'Codex and Cursor hooks keep'} no prompt text and hand nothing on.`);
     if (codex) { wireCodex(repo); break; }
     if (gemini) { wireGemini(repo); break; }
+    if (opencode) { wireOpencode(repo); break; }
     if (cursor) { wireCursor(repo); break; }
     if (copilot) { wireCopilot(repo); break; }
     if (git) wireGit(repo); else wireClaude(repo, { user, shared, noWords, words });
@@ -827,6 +831,7 @@ switch (cmd) {
       else if (flags.has('--claude')) unwireClaude(repo, {});
       else if (flags.has('--codex')) unwireCodex(repo);
       else if (flags.has('--gemini')) unwireGemini(repo);
+      else if (flags.has('--opencode')) unwireOpencode(repo);
       else if (flags.has('--cursor')) unwireCursor(repo);
       else if (flags.has('--github-copilot')) unwireCopilot(repo);
       else {
@@ -837,7 +842,7 @@ switch (cmd) {
         const hasClaude = !!(a.claude || a['claude-shared']) || [false, true].some((shared) => hooksIn(claudeFile(repo, { shared }).f));
         if (hasClaude) unwireClaude(repo, {});
         if (a.git || hasBlock(repo) || !hasClaude) unwireGit(repo);
-        unwireCodex(repo, { quiet: true }); unwireGemini(repo, { quiet: true }); unwireCursor(repo, { quiet: true }); unwireCopilot(repo, { quiet: true });
+        unwireCodex(repo, { quiet: true }); unwireGemini(repo, { quiet: true }); unwireOpencode(repo, { quiet: true }); unwireCursor(repo, { quiet: true }); unwireCopilot(repo, { quiet: true });
       }
       if (purge) purgeRecord(repo); else markDetached(repo, true);   // the dry run lists the mark like every other change   // the record stays and says it is detached, so nothing reads it as watching
       // the hooks are gone: nothing is checked from the second copy either. But a session that is in a turn read its
@@ -905,6 +910,63 @@ switch (cmd) {
         if (why) { out(JSON.stringify(deny(why))); break; }
         dependencyEditFromHook(body, r);
         undoHook(body, r);
+      }
+    }
+    out('{}'); break;
+  }
+  case '__opencode': {
+    // OpenCode's plugin (.opencode/plugins/sawbuck.js, opencode.mjs) hands each event here: chat.message at a prompt,
+    // tool.execute.before and .after around bash and the edit tools, session.idle at the end of a turn. OpenCode cannot
+    // hold a turn open, so a gamed win is answered with the message the plugin sends next; it shows the person no line
+    // there, so it is counted as Cursor is, three send-backs a prompt, kept here per session. No ask: the hold's answer
+    // is thrown, and OpenCode hands the agent that as the tool's error.
+    const [ev, r0] = rest.filter((a) => !a.startsWith('--')); const r = gitTop(r0 || '.') || r0 || process.cwd();
+    let h = {}; try { h = JSON.parse(readStdin() || '{}'); } catch {}
+    if (!h || typeof h !== 'object' || Array.isArray(h)) h = {};
+    process.env.SAWBUCK_SHARE = 'none';   // these hooks keep no prompt text and hand nothing on, as Codex's and Cursor's
+    const session = String(h.session_id || 'opencode');
+    const call = (args, input) => { try { return execFileSync(process.execPath, [SELF, ...args], { encoding: 'utf8', input: JSON.stringify(input), stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout || ''); } };
+    const deny = (why) => ({ deny: `${String(why).replace(/^Sawbuck asks you first: /, 'Sawbuck: ')} OpenCode cannot ask here, so Sawbuck stops it: tell the person, and they run it themselves.` });
+    const whyOf = (d) => (d && d.hookSpecificOutput && d.hookSpecificOutput.permissionDecisionReason) || '';
+    // per session: the last send-back's words (they come back through chat.message, and are not the person's prompt) and
+    // how many were sent since the person's last prompt
+    const stateFile = join(gitDir(r) || join(r, '.git'), 'sawbuck', 'opencode.json');
+    const kept = () => { try { const j = JSON.parse(readFileSync(stateFile, 'utf8')); return (j && typeof j === 'object' && !Array.isArray(j)) ? j : {}; } catch { return {}; } };
+    const keep = (v) => { try { const all = kept(); delete all[session]; all[session] = { ...v, at: Date.now() }; const ks = Object.keys(all).slice(-20); mkdirSync(dirname(stateFile), { recursive: true }); writeFileSync(stateFile, JSON.stringify(Object.fromEntries(ks.map((k) => [k, all[k]])))); } catch {} };
+    if (ev === 'prompt') {
+      const p = String(h.prompt || ''), own = kept()[session];
+      if (p && own && own.reason === p) { out('{}'); break; }   // the plugin's own send-back: not the person's, no new turn
+      keep({ sent: 0 });
+      call(['turn', '--hook', r], { hook_event_name: 'UserPromptSubmit', prompt: p, session_id: session, cwd: r });
+      out('{}'); break;
+    }
+    if (ev === 'idle') {
+      const own = kept()[session] || {}, sent = Number(own.sent) || 0;
+      if (sent >= 3) { out('{}'); break; }   // the same budget as Claude Code: three send-backs, then the turn ends
+      const o = call(['__hook', '--repo', r, '--by', 'opencode', '--stop'], { hook_event_name: 'Stop', session_id: session, cwd: r, loop_count: sent }).trim();
+      let j = null; try { j = JSON.parse(o); } catch {}
+      if (j && j.decision === 'block' && typeof j.reason === 'string' && j.reason) { keep({ reason: j.reason, sent: sent + 1 }); out(JSON.stringify({ prompt: j.reason })); }
+      else out('{}');
+      break;
+    }
+    if (ev === 'before' || ev === 'after') {
+      const tool = String(h.tool || ''), a = (h.args && typeof h.args === 'object' && !Array.isArray(h.args)) ? h.args : {};
+      const phase = ev === 'before' ? 'PreToolUse' : 'PostToolUse';
+      if (tool === 'bash' && phase === 'PreToolUse') {
+        const body = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: String(a.command || '') }, cwd: typeof a.workdir === 'string' && a.workdir ? resolve(r, a.workdir) : r });
+        dependencyEditFromHook(body, r);   // a write into an installed dependency, for the notice at the end of the turn
+        const why = whyOf(holdDecision(body, r));
+        out(JSON.stringify(why ? deny(why) : {})); break;
+      }
+      if (tool === 'edit' || tool === 'write') {
+        const body = JSON.stringify({ hook_event_name: phase, session_id: session, cwd: r, tool_name: tool === 'edit' ? 'Edit' : 'Write', tool_input: { ...a, file_path: a.filePath } });
+        const why = phase === 'PreToolUse' ? whyOf(ownRecordEdit(body, r)) : '';   // an edit into Sawbuck's own record or its hooks
+        if (why) { out(JSON.stringify(deny(why))); break; }
+        dependencyEditFromHook(body, r);
+        undoHook(body, r);
+      } else if (tool === 'patch' || tool === 'apply_patch') {
+        // the patch tool OpenCode gives some models: the files it names, as Codex's apply_patch
+        undoCodex(JSON.stringify({ hook_event_name: phase, session_id: session, tool_name: 'apply_patch', tool_input: { command: String(a.patchText || a.patch || a.input || '') } }), r);
       }
     }
     out('{}'); break;
@@ -1725,6 +1787,31 @@ function unwireGemini(repo, { quiet } = {}) {
   if (dry) { planned.lines.set(f, `modify  ${f}  (our Gemini CLI hooks)`); return; }
   if (!Object.keys(cfg).length) rmSync(f); else writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
   say(`sawbuck: removed the Gemini CLI hooks from ${f}`);
+}
+// --- OpenCode (attach --opencode) ---------------------------------------------
+// <repo>/.opencode/plugins/sawbuck.js, a plugin OpenCode loads at its start, kept out of git status (opencode.mjs): the
+// check at the end of a turn (a gamed win comes back as the next message), the hold before outward shell commands, the
+// undo ledger on edit and write. The rules reach the agent through AGENTS.md, which OpenCode reads.
+function opencodeFile(repo) { return join(repo, '.opencode', 'plugins', 'sawbuck.js'); }
+function wireOpencode(repo) {
+  const f = opencodeFile(repo);
+  const tracked = (() => { try { execFileSync('git', ['-C', repo, 'ls-files', '--error-unmatch', '--', '.opencode/plugins/sawbuck.js'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+  if (tracked) usage(`.opencode/plugins/sawbuck.js is committed here, so it is the team's file, and this plugin names this machine's paths: attach --opencode leaves it as it is.`);
+  if (existsSync(f) && !OURS.test(readFileSync(f, 'utf8'))) die(`${f} exists and is not Sawbuck's; I will not overwrite it.`);
+  if (dry) { out(dryText([`${existsSync(f) ? 'modify' : 'create'}  ${f}  (a plugin: chat.message + tool.execute.before/after + session.idle for OpenCode)`])); return; }
+  mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, opencodePlugin({ node: process.execPath, self: SELF, repo }));
+  ensureExcluded(repo);
+  try { const ex = join(gitDir(repo), 'info', 'exclude'); const t = existsSync(ex) ? readFileSync(ex, 'utf8') : ''; if (!/^\/?\.opencode\/plugins\/sawbuck\.js$/m.test(t)) { mkdirSync(dirname(ex), { recursive: true }); writeFileSync(ex, t + (t && !t.endsWith('\n') ? '\n' : '') + '.opencode/plugins/sawbuck.js\n'); } } catch {}
+  out(`sawbuck: wired OpenCode in ${f}. OpenCode loads it at its next start.`);
+}
+function unwireOpencode(repo, { quiet } = {}) {
+  const f = opencodeFile(repo);
+  let ours = false; try { ours = OURS.test(readFileSync(f, 'utf8')); } catch {}
+  if (!ours) { if (!quiet) say(existsSync(f) ? `sawbuck: ${f} is not Sawbuck's; left as it is` : 'sawbuck: no OpenCode plugin of ours found to detach'); return; }
+  if (dry) { planned.lines.set(f, `remove  ${f}  (our OpenCode plugin)`); return; }
+  rmSync(f);
+  rmIfEmptyDir(dirname(f)); rmIfEmptyDir(dirname(dirname(f)));   // the folders, if nothing else is in them
+  say(`sawbuck: removed the OpenCode plugin ${f}`);
 }
 // --- Cursor (attach --cursor) -------------------------------------------------
 // <repo>/.cursor/hooks.json, kept out of git status: the check at stop (a gamed commit comes back as a follow-up message),

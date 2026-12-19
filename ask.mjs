@@ -29,9 +29,9 @@ import { EDIT_TOOLS, relFile } from './undo.mjs';
 
 export const ASK_MODES = new Set(['default', 'acceptEdits', 'auto']);
 const GATE = [/^promptwheel\.config\.json$/, /^sawbuck\.config\.json$/, /^promptwheel\.lock\.json$/, /^\.promptwheel\//, /^\.sawbuck\//,
-  /^\.claude\/settings(\.local)?\.json$/, /^\.github\/hooks\//, /^\.cursor\/hooks\.json$/, /^\.codex\//, /^\.gemini\/settings\.json$/];
+  /^\.claude\/settings(\.local)?\.json$/, /^\.github\/hooks\//, /^\.cursor\/hooks\.json$/, /^\.codex\//, /^\.gemini\/settings\.json$/, /^\.opencode\/plugins?\//];
 const GATE_SAMPLES = ['promptwheel.config.json', 'sawbuck.config.json', 'promptwheel.lock.json', '.promptwheel/packs/x.json', '.sawbuck/x',
-  '.claude/settings.json', '.claude/settings.local.json', '.github/hooks/x.json', '.cursor/hooks.json', '.codex/hooks.json', '.gemini/settings.json'];
+  '.claude/settings.json', '.claude/settings.local.json', '.github/hooks/x.json', '.cursor/hooks.json', '.codex/hooks.json', '.gemini/settings.json', '.opencode/plugins/sawbuck.js'];
 export const gateOwn = (f) => GATE.some((re) => re.test(f));
 const pathsOf = (m) => (m && Array.isArray(m.paths) ? m.paths.filter((s) => typeof s === 'string' && s.trim()) : []);
 const covers = (m, f) => pathsOf(m).some((p) => globToRe(p).test(f));
