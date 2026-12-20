@@ -5161,7 +5161,10 @@ process.stdout.write(JSON.stringify((w.respond && w.respond[method]) || (method 
   writeFileSync(join(t, 'bin', 'gh.js'), readFileSync(join(t, 'bin', 'gh'), 'utf8'));
   const calls = () => { try { return readFileSync(join(t, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
   const writes = () => calls().filter((c) => c.args[0] === 'api' && c.args.includes('--method')).map((c) => ({ method: c.args[c.args.indexOf('--method') + 1], path: c.args.find((x, i) => i > 0 && !x.startsWith('-') && c.args[i - 1] !== '--method' && c.args[i - 1] !== '--input'), body: c.body ? JSON.parse(c.body) : null }));
-  return { env: { ...ENV, PATH: [join(t, 'bin'), ENV.PATH || process.env.PATH].join(delimiter), SAWBUCK_GH_SCRIPT: join(t, 'bin', 'gh.js') }, calls, writes };
+  // The script by name only on Windows: everywhere else `gh` is found on PATH, as a person's is, so these tests still
+  // prove that lookup (with the name set on every platform, a broken `gh` branch in gh-cmd.mjs passed all of them)
+  const byName = process.platform === 'win32' ? { SAWBUCK_GH_SCRIPT: join(t, 'bin', 'gh.js') } : {};
+  return { env: { ...ENV, PATH: [join(t, 'bin'), ENV.PATH || process.env.PATH].join(delimiter), ...byName }, calls, writes };
 };
 const merging = (d, gh, ...flags) => spawnSync(process.execPath, [CLI, 'init', '--merge', ...flags], { cwd: d, encoding: 'utf8', env: gh.env });
 const onGitHub = () => { const d = signed(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); return d; };
@@ -5530,7 +5533,10 @@ test('claim: the hold asks before every form of a version tag pushed by hand, in
 
 // The second read of 0.4.0: a receipt that reached no session was not said (the Python lane says it), and a runwatch that
 // does not stop when it is told to kept the release waiting until it chose to exit.
-test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running' }, { skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (runwatch): Windows does not run it' }, async () => {
+test('claim: a receipt that reached no session is said with runwatch\'s words and its path, and a runwatch that will not stop is cut at its time (the second read of 0.4.0)', { todo: 'held out of 0.4.0 with the hold fix it came with (5397464, reverted): its wait on piped output held a minute where runwatch left a child running',
+  // one options object: a second one after it was taken for the test's function, so the body never ran and the test
+  // read "ok # TODO" where the held-out fault should read "not ok # TODO"
+  skip: process.platform === 'win32' && 'POSIX shell stand-in on PATH (runwatch): Windows does not run it' }, async () => {
   const { handAndSay } = await import(pathToFileURL(join(HERE, '..', 'release-hand.mjs')).href);
   const t = mkdtempSync(join(tmpdir(), 'claims-rw2-')); mkdirSync(join(t, 'bin'));
   const said = []; const out = (l) => said.push(l);
