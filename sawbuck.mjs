@@ -1342,7 +1342,7 @@ function hookBlock(repo) {
   // git exports GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE into its hooks. The check shells out to git and would
   // inherit them, operate on the wrong repo, and silently catch nothing. Clear them first, in a subshell: the block
   // sits above the person's own hook lines, and those keep what git gave them.
-  return `${S_START}\n(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR\nif [ -f ${JSON.stringify(SELF)} ]; then ${nodeCmd()} ${JSON.stringify(SELF)} __hook --repo ${r}; elif command -v sawbuck >/dev/null 2>&1; then sawbuck __hook --repo ${r}; else ${NPX} sawbuck@${version} __hook --repo ${r}; fi) || true\n${S_END}\n`;
+  return `${S_START}\n(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR\nif [ -f ${JSON.stringify(SELF)} ]; then ${hookNodeCmd()} ${JSON.stringify(SELF)} __hook --repo ${r}; elif command -v sawbuck >/dev/null 2>&1; then sawbuck __hook --repo ${r}; else ${NPX} sawbuck@${version} __hook --repo ${r}; fi) || true\n${S_END}\n`;
 }
 // The first commit after attach is checked only if there is a commit to check it from: HEAD as it stands now.
 // A baseline other hooks are keeping (Claude hooks wired here or at user level, a turn in flight) is left alone;
@@ -1447,10 +1447,16 @@ function claudeFile(repo, { user, shared }) {
 }
 // hooks run under /bin/sh, which does not load nvm, so a bare `node` is missing on many machines and the
 // hook fails quietly, leaving the wall off. Use node from PATH when there is one (it follows an upgrade),
-// else the node that ran this attach. Windows keeps plain node: its hooks do not run under sh.
+// else the node that ran this attach. Windows keeps plain node for the Claude Code hooks: those do not run under sh.
 export function nodeCmd(execPath = process.execPath, platform = process.platform) {
   if (platform === 'win32') return 'node';
-  return `"$(command -v node || echo ${JSON.stringify(execPath).replace(/^"|"$/g, "'")})"`;
+  return hookNodeCmd(execPath, platform);
+}
+// The node a git hook runs. Git runs its hooks under sh on every platform (Git for Windows' sh on Windows), so Windows
+// gets the same form as the others. Its fallback path has backslashes turned into '/', since sh would eat them in quotes.
+export function hookNodeCmd(execPath = process.execPath, platform = process.platform) {
+  const fallback = platform === 'win32' ? `'${execPath.replace(/\\/g, '/')}'` : JSON.stringify(execPath).replace(/^"|"$/g, "'");
+  return `"$(command -v node || echo ${fallback})"`;
 }
 function wireClaude(repo, opts) {
   const { user, shared } = opts;
