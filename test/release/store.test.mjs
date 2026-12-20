@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readdirSync, existsSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -81,6 +81,48 @@ test('put: processes saving the same request at once lose no state, and the file
   assert.equal(states.length, 80);
   assert.equal(new Set(states).size, 80);
   assert.ok(s.get('req', i).by !== undefined);
+});
+
+// A folder's permission bits stand in for Windows' refusal on the systems that have them; root is refused nothing.
+const BITS = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+// Reason (2026-12-20, the Windows check of sawbuck#40, run 50668615012): a child of the test above exited with "EPERM:
+// operation not permitted, open ...req-1.json.lock", thrown by the lock's exclusive create: the save took only EEXIST
+// to mean "held". Counted afterwards on the same kind of machine (sawbuck#43, run 50684600394): that test's load
+// failed so in 7 of 150 rounds with the lock as it was, and in none of 150 with this one, which waited out 6 refused
+// creates. Why Windows refuses is not known. A lock removed while another process had it open was tried, and a save
+// passed there with the old lock (run 50676783165), so that is not it; the refusal is made here with permission bits.
+// The wait is Windows' alone, and short. Elsewhere a refused create is a folder that cannot be written, said at once
+// as before; and on Windows one that lasts is said too, as the error it is.
+test('put: a refused create of the lock is waited out as Windows gives it, said if it lasts, and said at once elsewhere', { skip: !BITS && 'needs permission bits that refuse this user' }, async () => {
+  const dir = fresh(); const i = openStore(dir).reserve('req');
+  chmodSync(dir, 0o555);
+  try {
+    let at = Date.now();
+    assert.throws(() => openStore(dir).put('req', i, { id: i }, 'asked'), { code: 'EACCES' });
+    assert.ok(Date.now() - at < 150, 'this system: at once');
+    at = Date.now();
+    assert.throws(() => openStore(dir, { platform: 'win32', lockMs: 150 }).put('req', i, { id: i }, 'asked'), { code: 'EACCES' });
+    assert.ok(Date.now() - at >= 150, 'as Windows: the error itself, once the wait is over');
+    const free = spawn(process.execPath, ['-e', `console.log('ready'); setTimeout(() => require('fs').chmodSync(process.argv[1], 0o755), 250);`, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const gone = new Promise((ok) => free.once('exit', ok));
+    await new Promise((ok) => free.stdout.once('data', ok));
+    openStore(dir, { platform: 'win32' }).put('req', i, { id: i, v: 2 }, 'asked');   // refused for a moment: waited out
+    assert.deepEqual(openStore(dir).get('req', i), { id: i, v: 2 });
+    await gone;
+  } finally { chmodSync(dir, 0o755); }
+});
+
+// Reason (the sawbuck-public session's read of the same lines, 2026-12-20): a lock that is there and cannot be read
+// went round with no pause and no end. It is held by a process not known: waited on, and said when the wait is over.
+test('put: a lock that is there and cannot be read is waited on like a held one, and said when the wait is over', { skip: !BITS && 'needs permission bits that refuse this user' }, () => {
+  const dir = fresh(); const s = openStore(dir, { lockMs: 150 }); const i = s.reserve('req');
+  const lock = join(dir, `req-${i}.json.lock`);
+  writeFileSync(lock, '1'); chmodSync(lock, 0o000);
+  const at = Date.now();
+  assert.throws(() => s.put('req', i, { id: i }, 'asked'), (e) => /is held by process \? \(its lock .*req-\d+\.json\.lock\); waited 150 ms/.test(e.message));
+  assert.ok(Date.now() - at >= 150);
+  assert.equal(s.get('req', i), null, 'nothing was saved');
 });
 
 // Reason: a write goes to a file of its own and is renamed over the old one, so a writer that dies midway leaves the
