@@ -14,6 +14,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
   back to the agent as the next message.
 - **`sawbuck mcp`:** the check as one MCP tool, for any agent CLI that speaks MCP. `sawbuck init` at a terminal now
   offers to wire the agents that have run on your machine.
+- **Two fixes:** on Windows the git hook Sawbuck writes finds node when it is not on PATH, as it does elsewhere. The
+  files `sawbuck rules` and `sawbuck shape` copy your messages into are made owner-only before any text goes in.
 
 ## 0.4.4 (2026-12-17): see what it catches; the engine is 0.9.2
 
