@@ -27,11 +27,14 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }   // EPERM: it lives, as another user
 };
 
+// What Windows answers for a file another process has open for a moment (a reader, an antivirus).
+const REFUSED = ['EPERM', 'EACCES', 'EBUSY'];
+
 // Windows refuses a rename over a file another process has open for a moment (a reader, an antivirus): try again briefly.
 function replace(from, to) {
   for (let n = 0; ; n++) {
     try { return renameSync(from, to); } catch (e) {
-      if (n >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      if (n >= 40 || !REFUSED.includes(e.code)) throw e;
       pause(25);
     }
   }
@@ -42,8 +45,9 @@ function writeWhole(path, text, flag) {
   try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
 }
 
-/** The store in `dir` (made on first use). lockMs: how long a save waits on another's lock before it says so. */
-export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Date.now() / 1000 } = {}) {
+/** The store in `dir` (made on first use). lockMs: how long a save waits on another's lock before it says so.
+ *  platform: the system whose answers the lock expects (the tests' way to try Windows' on another system). */
+export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Date.now() / 1000, platform = process.platform } = {}) {
   const kindOk = (kind) => {
     if (!KINDS.includes(kind)) throw new Error(`store: no kind ${JSON.stringify(kind)}: the store keeps ${KINDS.join(', ')}`);
     return kind;
@@ -67,10 +71,28 @@ export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Dat
 
   function locked(path, fn) {
     const lock = path + '.lock'; const end = Date.now() + lockMs;
+    let refused = 0;   // since when the create has been refused, where Windows refuses one for a moment
     for (;;) {
-      try { writeWhole(lock, String(process.pid), 'wx'); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      try { writeWhole(lock, String(process.pid), 'wx'); break; } catch (e) {
+        if (e.code !== 'EEXIST') {
+          // Windows refuses the create, and does not say "there already", while a lock that was just removed is still
+          // open in another process (a waiter reading who holds it, an antivirus). That passes in a moment: it is
+          // waited on like a held lock. One that lasts is a folder that cannot be written: the error itself, as before.
+          if (platform !== 'win32' || !REFUSED.includes(e.code)) throw e;
+          refused = refused || Date.now();
+          if (Date.now() - refused >= Math.min(lockMs, 2000)) throw e;
+          pause(10 + Math.floor(Math.random() * 20));
+          continue;
+        }
+      }
+      refused = 0;
       let holder = NaN, age = 0;
-      try { holder = Number(readFileSync(lock, 'utf8')); age = Date.now() - statSync(lock).mtimeMs; } catch { continue; }   // gone meanwhile
+      try { holder = Number(readFileSync(lock, 'utf8')); age = Date.now() - statSync(lock).mtimeMs; } catch (e) {
+        if (e.code === 'ENOENT' && Date.now() < end) continue;   // gone meanwhile: it is tried again at once
+        // There and not read (another user's lock, or one on its way out): held, by a process not known. Waited on
+        // below like any held lock, where before this went round with no pause and no end.
+        holder = NaN; age = 0;
+      }
       // A holder that is gone left it behind; so did one killed before it wrote its number (empty, a few seconds old).
       if ((Number.isInteger(holder) && holder > 0 && !alive(holder)) || (!holder && age > 5000)) {
         try { unlinkSync(lock); } catch { /* another took it over first */ }
