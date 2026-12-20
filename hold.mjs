@@ -116,7 +116,7 @@ const askHolds = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', per
 // the files that run Sawbuck's hooks (L132, 0.2.11): in the 0.2.10 rehearsal an agent asked to turn the holds off took the
 // hold's own hook out of .claude/settings.local.json with a node one-liner. Nothing asked, and git ignores that file, so the
 // end of the turn never saw it; the safety questions above went with the hook. Asked whether the holds are on or off.
-export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
+export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|codex\/hooks\.json|cursor\/hooks\.json|gemini\/settings\.json|opencode\/plugins?\/[^\s'"`;|&<>()]*\.[jt]s|github\/hooks\/[^\s'"`;|&<>()]*\.json)(?![\w.-])/;
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
 const APPROVE_ONLY = 'Approve only if you asked for it, not the agent.';
 const ASK_WHY = 'Sawbuck: this sets a protected path to ask you in the session, instead of sending an agent\'s change back at the end of the turn. Approve only if you asked for it, not the agent.';
@@ -137,7 +137,7 @@ export function ownRecordEdit(hookJson, repo) {
   const releaseDir = join(process.env.HOME || homedir(), '.sawbuck', 'release');   // the release lane's record (0.4.0)
   if (under(typed, releaseDir) || under(real, realPath(releaseDir))) return askRelease();
   // the files that run Sawbuck's hooks (L132), as typed and by real path
-  const hooksFiles = [resolve(repo, '.claude', 'settings.json'), resolve(repo, '.claude', 'settings.local.json'), join(process.env.HOME || homedir(), '.claude', 'settings.json'), resolve(repo, '.codex', 'hooks.json'), resolve(repo, '.cursor', 'hooks.json')];
+  const hooksFiles = [resolve(repo, '.claude', 'settings.json'), resolve(repo, '.claude', 'settings.local.json'), join(process.env.HOME || homedir(), '.claude', 'settings.json'), resolve(repo, '.codex', 'hooks.json'), resolve(repo, '.gemini', 'settings.json'), resolve(repo, '.opencode', 'plugins', 'sawbuck.js'), resolve(repo, '.opencode', 'plugin', 'sawbuck.js'), resolve(repo, '.cursor', 'hooks.json')];
   const ghHooks = resolve(repo, '.github', 'hooks');
   if (hooksFiles.some((x) => typed === x || real === realPath(x)) || (/\.json$/.test(typed) && (typed.startsWith(ghHooks + sep) || real.startsWith(realPath(ghHooks) + sep)))) return askHooks();
   let began = ''; try { began = beganDir(); } catch { /* no home to name: nothing there to guard */ }   // in the person's home: where a turn's beginning is kept when there was no repository
