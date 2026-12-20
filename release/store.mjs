@@ -27,7 +27,7 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }   // EPERM: it lives, as another user
 };
 
-// What Windows answers for a file another process has open for a moment (a reader, an antivirus).
+// What Windows answers when it refuses a file for a moment.
 const REFUSED = ['EPERM', 'EACCES', 'EBUSY'];
 
 // Windows refuses a rename over a file another process has open for a moment (a reader, an antivirus): try again briefly.
@@ -75,9 +75,10 @@ export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Dat
     for (;;) {
       try { writeWhole(lock, String(process.pid), 'wx'); break; } catch (e) {
         if (e.code !== 'EEXIST') {
-          // Windows refuses the create, and does not say "there already", while a lock that was just removed is still
-          // open in another process (a waiter reading who holds it, an antivirus). That passes in a moment: it is
-          // waited on like a held lock. One that lasts is a folder that cannot be written: the error itself, as before.
+          // Windows now and then refuses the create outright (EPERM), where it should make the lock or say "there
+          // already", when several processes take and leave it at one moment: 7 of 150 rounds of the store test's
+          // load on the CI's Windows machine, 2026-12-20. Why is not known. It passes in a moment, so it is waited on
+          // like a held lock. One that lasts is a folder that cannot be written: the error itself, as before.
           if (platform !== 'win32' || !REFUSED.includes(e.code)) throw e;
           refused = refused || Date.now();
           if (Date.now() - refused >= Math.min(lockMs, 2000)) throw e;

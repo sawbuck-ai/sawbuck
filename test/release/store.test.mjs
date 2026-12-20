@@ -83,32 +83,17 @@ test('put: processes saving the same request at once lose no state, and the file
   assert.ok(s.get('req', i).by !== undefined);
 });
 
-// Reason (2026-12-20, the Windows check of sawbuck#40, run 50668615012): a child of the test above exited with "EPERM:
-// operation not permitted, open ...req-1.json.lock", thrown by the lock's exclusive create; the same test had passed
-// on the seven Windows runs before it. The save took only EEXIST to mean "held". Here another process still has the
-// lock file open when it is removed: where its name stays until that handle closes (Windows), the create is refused
-// for that moment, and the save must wait it out.
-test('put: a lock removed while another process still has it open is waited for, not thrown', async () => {
-  const dir = fresh(); const s = openStore(dir); const i = s.reserve('req');
-  const lock = join(dir, `req-${i}.json.lock`);
-  writeFileSync(lock, String(process.pid));
-  const hold = spawn(process.execPath, ['-e', `const fs = require('fs'); const fd = fs.openSync(process.argv[1], 'r');
-    console.log('open'); setTimeout(() => fs.closeSync(fd), 700);`, lock], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const gone = new Promise((ok) => hold.once('exit', ok));
-  await new Promise((ok, no) => { hold.stdout.once('data', ok); gone.then((c) => no(new Error(`the holder ended before it had the lock open (${c})`))); });
-  rmSync(lock);
-  s.put('req', i, { id: i, v: 1 }, 'asked');
-  assert.deepEqual(s.get('req', i), { id: i, v: 1 });
-  assert.deepEqual(s.history('req', i).map((x) => x.state), ['asked']);
-  await gone;
-  assert.deepEqual(readdirSync(dir), [`req-${i}.json`]);
-});
-
 // A folder's permission bits stand in for Windows' refusal on the systems that have them; root is refused nothing.
 const BITS = process.platform !== 'win32' && process.getuid?.() !== 0;
 
-// Reason: the wait for a refused create is Windows' alone, and short. Elsewhere a refused create is a folder that
-// cannot be written, said at once as before; and on Windows one that lasts is said too, as the error it is.
+// Reason (2026-12-20, the Windows check of sawbuck#40, run 50668615012): a child of the test above exited with "EPERM:
+// operation not permitted, open ...req-1.json.lock", thrown by the lock's exclusive create: the save took only EEXIST
+// to mean "held". Counted afterwards on the same kind of machine (sawbuck#43, run 50684600394): that test's load
+// failed so in 7 of 150 rounds with the lock as it was, and in none of 150 with this one, which waited out 6 refused
+// creates. Why Windows refuses is not known. A lock removed while another process had it open was tried, and a save
+// passed there with the old lock (run 50676783165), so that is not it; the refusal is made here with permission bits.
+// The wait is Windows' alone, and short. Elsewhere a refused create is a folder that cannot be written, said at once
+// as before; and on Windows one that lasts is said too, as the error it is.
 test('put: a refused create of the lock is waited out as Windows gives it, said if it lasts, and said at once elsewhere', { skip: !BITS && 'needs permission bits that refuse this user' }, async () => {
   const dir = fresh(); const i = openStore(dir).reserve('req');
   chmodSync(dir, 0o555);
