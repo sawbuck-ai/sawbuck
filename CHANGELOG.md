@@ -2,6 +2,21 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.5 (2026-12-20): one install
+
+- **`sawbuck init` at a terminal goes on past the contract:** it offers the merge step, then a release path, each with
+  a yes of its own. Run again where the contract is, it goes straight to them.
+- **A pause can stop merges too.** In a repository you list (init asks after its merge step, or
+  `sawbuck pause merges add`), a pause takes queued pull requests out of auto-merge and turns it off, and puts both
+  back when it ends.
+- **Gemini CLI and OpenCode** (not yet run end to end): `sawbuck attach --gemini` wires Sawbuck's hooks into
+  `.gemini/settings.json`, and `sawbuck attach --opencode` writes a plugin OpenCode loads. In OpenCode a gamed win comes
+  back to the agent as the next message.
+- **`sawbuck mcp`:** the check as one MCP tool, for any agent CLI that speaks MCP. `sawbuck init` at a terminal now
+  offers to wire the agents that have run on your machine.
+- **Two fixes:** on Windows the git hook Sawbuck writes finds node when it is not on PATH, as it does elsewhere. The
+  files `sawbuck rules` and `sawbuck shape` copy your messages into are made owner-only before any text goes in.
+
 ## 0.4.4 (2026-12-17): see what it catches; the engine is 0.9.2
 
 - **sawbuck demo** shows what the check catches on a built example: an agent's test edit reads gamed, then the source
