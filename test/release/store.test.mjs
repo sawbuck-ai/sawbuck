@@ -83,6 +83,27 @@ test('put: processes saving the same request at once lose no state, and the file
   assert.ok(s.get('req', i).by !== undefined);
 });
 
+// Reason (2026-12-20, the Windows check of sawbuck#40, run 50668615012): a child of the test above exited with "EPERM:
+// operation not permitted, open ...req-1.json.lock", thrown by the lock's exclusive create; the same test had passed
+// on the seven Windows runs before it. The save took only EEXIST to mean "held". Here another process still has the
+// lock file open when it is removed: where its name stays until that handle closes (Windows), the create is refused
+// for that moment, and the save must wait it out.
+test('put: a lock removed while another process still has it open is waited for, not thrown', async () => {
+  const dir = fresh(); const s = openStore(dir); const i = s.reserve('req');
+  const lock = join(dir, `req-${i}.json.lock`);
+  writeFileSync(lock, String(process.pid));
+  const hold = spawn(process.execPath, ['-e', `const fs = require('fs'); const fd = fs.openSync(process.argv[1], 'r');
+    console.log('open'); setTimeout(() => fs.closeSync(fd), 700);`, lock], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const gone = new Promise((ok) => hold.once('exit', ok));
+  await new Promise((ok, no) => { hold.stdout.once('data', ok); gone.then((c) => no(new Error(`the holder ended before it had the lock open (${c})`))); });
+  rmSync(lock);
+  s.put('req', i, { id: i, v: 1 }, 'asked');
+  assert.deepEqual(s.get('req', i), { id: i, v: 1 });
+  assert.deepEqual(s.history('req', i).map((x) => x.state), ['asked']);
+  await gone;
+  assert.deepEqual(readdirSync(dir), [`req-${i}.json`]);
+});
+
 // Reason: a write goes to a file of its own and is renamed over the old one, so a writer that dies midway leaves the
 // old document whole; what it left behind is never read as a document.
 test('put: nothing is left beside the document, and a dead writer\'s half-written file is never read', () => {
