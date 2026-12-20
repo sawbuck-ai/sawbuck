@@ -33,6 +33,17 @@ test('request: its steps, what ships, how to say yes, exit 0 or 1; status and hi
   assert.match((await run(['history', '1'], { store: s })).out, /waits for the owner's yes$/);
 });
 
+// Reason: the notes check alone, before a request: exit 1 naming what is not named, 0 once it is.
+test('notes: exit 1 naming the change the notes leave out, 0 once they name it', async () => {
+  const R = K.repo({ notes: 'CHANGELOG.md' }, { VERSION: '1.2.2\n', 'CHANGELOG.md': '## 1.2.2\n' });
+  R.g('tag', 'v1.2.2'); R.commit('fix: x (#4)', { x: 'x\n' }).commit('1.2.3', { VERSION: '1.2.3\n', 'CHANGELOG.md': '## 1.2.3\n- a fix\n' });
+  const a = await run(['notes', R.d]);
+  assert.equal(a.rc, 1, a.out + a.err); assert.match(a.out, /^CHANGELOG\.md names each change to what ships since v1\.2\.2: NOT YET: not named in CHANGELOG\.md's 1\.2\.3 section: #4 \(x\)\./);
+  R.commit('notes', { 'CHANGELOG.md': '## 1.2.3\n- a fix (#4)\n' });
+  const b = await run(['notes', R.d]);
+  assert.equal(b.rc, 0, b.out + b.err); assert.equal(b.out, 'CHANGELOG.md names each change to what ships since v1.2.2: each named: #4');
+});
+
 // Reason: the whole path by command: the owner's yes in a terminal, the tag, the checks after release; a session's
 // approve is refused with the owner's line and exit 1; a command that does not read is 64.
 test('approve, tag, after by command; a session\'s approve is refused (exit 1); a command that does not read is 64', async () => {

@@ -3,6 +3,7 @@
 // says goes to io.out (and errors to io.err), so the switch and the tests read it alike.
 //   sawbuck release request REPO [--version X.Y.Z] [--branch B] [--allow "the owner's reason"]
 //   sawbuck release rehearse REPO [--version X.Y.Z]
+//   sawbuck release notes REPO [--version X.Y.Z]   the notes name each change to what ships since the last release
 //   sawbuck release init REPO                 a drafted release.json and publish workflow (the release step of `sawbuck init`)
 //   sawbuck release bump REPO X.Y.Z [--from OLD]
 //   sawbuck release ask ID                     the question for the session to put to the owner, as JSON
@@ -17,7 +18,7 @@
 // Exit codes: 0 done; 1 not done (a check failed, a refusal said); 3 waiting (a publish waits for the owner's approval);
 // 64 a command that does not read.
 import { openStore, defaultDir } from './store.mjs';
-import { request } from './request.mjs';
+import { request, notesCheck } from './request.mjs';
 import { rehearse } from './rehearse.mjs';
 import { askOf, approve, approveAnswered, hook, load } from './approve.mjs';
 import { tag, check } from './tag.mjs';
@@ -72,7 +73,7 @@ export async function release(args, io = {}) {
   const told = []; const tell = (ls) => { if (cmd === 'hook') told.push(...ls); else for (const l of ls) out(`sawbuck pause: ${l}`); };
   const opts = { ...io, env, cli, store, onPause: (doc) => tell(switchFor(store, doc, { ...io, env })) };
   try {
-    tell(catchUp(store, { ...io, env }));
+    if (cmd !== 'notes') tell(catchUp(store, { ...io, env }));   // notes only reads: it changes nothing, not even what a pause left
     switch (cmd) {
       case 'request': {
         const [[repo, extra], f] = flags(a, ['--version', '--branch', '--allow']);
@@ -96,6 +97,12 @@ export async function release(args, io = {}) {
         const [[id, extra], f] = flags(a, ['--said', '--answered']); if (!id || extra || (!f.answered && f.said === undefined)) break;
         if (/^S\d+$/i.test(id)) { (f.answered ? approveGroupAnswered(store, id, opts) : approveGroup(store, id, f.said, opts)).forEach((l) => out(l)); return 0; }
         out(`  ${f.answered ? approveAnswered(store, id, opts) : approve(store, id, f.said, opts)}`); return 0;
+      }
+      case 'notes': {
+        const [[repo, extra], f] = flags(a, ['--version']);
+        if (!repo || extra) break;
+        const c = notesCheck(repo, { ...opts, given: f.version });
+        c.said.forEach((l) => out(l)); return c.ok ? 0 : 1;
       }
       case 'tag': {
         if (a.length !== 1) break;

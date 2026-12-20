@@ -18,6 +18,10 @@
   "again": "gh run rerun \"$(gh run list -R sawbuck-ai/sawbuck --workflow publish.yml --branch v{version} --limit 1 --json databaseId -q '.[0].databaseId')\" --failed -R sawbuck-ai/sawbuck",
   "preflight": [
     {
+      "what": "CHANGELOG.md's section for {version} names each change to what ships since the last release (sawbuck release notes)",
+      "run": "node sawbuck.mjs release notes . --version {version}"
+    },
+    {
       "what": "the tests",
       "run": "npm test",
       "heavy": true

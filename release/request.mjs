@@ -6,7 +6,8 @@
 // the version reads and its tag is free here and on the remote; each place the version is written says it, and the
 // notes have its heading; dependencies installed first; each of the repository's own checks ends with 0 (a packed
 // one against the packed build, in an empty folder); Sawbuck's check, by its verdict; what ships, against the last
-// release. The request is kept in the store under its number, passed or not.
+// release; the notes name each change to what ships since the last release's tag (notes.mjs). The request is kept
+// in the store under its number, passed or not.
 //
 // Left out (tied to our machines, SPEC-v2.md): another release system owning the tool (wave scripts), RunSpool's run
 // files. The heat gate is an optional hook (`gate`). Git runs with argument arrays and no shell; the repository's own
@@ -19,6 +20,7 @@ import { tmpdir, hostname } from 'node:os';
 import { openStore } from './store.mjs';
 import { versionReads, tagFor, hasVersion, notesHeading, sawbuckWord, goesOn, compareShips, readManifest } from './checks.mjs';
 import { save } from './state.mjs';
+import { notesNameEachChange } from './notes.mjs';
 
 const WIN = process.platform === 'win32';
 
@@ -100,6 +102,36 @@ export function runSawbuck({ repo, pinned, own, allow, timeoutMs, env }) {
  * installs dependencies); logs (where a failed step's whole output goes); cli (how a command is shown); settings (Claude
  * Code's settings file, read for the prompt hook).
  */
+function notesStep(repo, m, version, shipsText, env) {
+  let notesText = ''; try { notesText = readFileSync(join(repo, m.notes), 'utf8'); } catch { /* no notes: the heading step says so */ }
+  try {
+    return notesNameEachChange({ g: (...a) => git(repo, a, env), notesText, notesFile: m.notes, version, pattern: m.tag ?? 'v{version}', shipsText });
+  } catch (e) { return { ok: false, since: null, said: e.message }; }
+}
+
+/** `sawbuck release notes REPO [--version X.Y.Z]`: the notes check alone, before a request: {ok, said: [lines]}. The
+ * version is release.json's (its command), or the one given; what ships is its ships command's. */
+export function notesCheck(arg, { store = openStore(), env = process.env, given } = {}) {
+  const where = absolute(resolveRepo(arg, store));
+  const repo = existsSync(where) ? realpathSync.native(where) : where;
+  const m = readManifest(repo);
+  if (!m.notes) return { ok: false, said: [`${repo}: release.json names no notes ("notes": "CHANGELOG.md"), so there is nothing to read`] };
+  let version = given ? String(given) : '';
+  if (!version) {
+    if (m.version === 'ask') return { ok: false, said: ["this tool's version is in no file: give it (--version X.Y.Z)"] };
+    const v = sh(m.version, repo, { timeoutS: 120, env }); version = v.rc === 0 ? lastLine(v) : '';
+    if (!versionReads(version)) return { ok: false, said: [`the version command gave: ${JSON.stringify(v.out.slice(0, 200))} (exit ${v.rc})`] };
+  }
+  let shipsText = null;
+  if (m.ships) {
+    const r = sh(String(m.ships).replaceAll('{version}', version), repo, { timeoutS: 600, env, whole: true });
+    if (r.rc) return { ok: false, said: [`what the package would ship could not be read: exit ${r.rc}: ${r.out.slice(-300)}`] };
+    shipsText = r.out;
+  }
+  const c = notesStep(repo, m, version, shipsText, env);
+  return { ok: c.ok, said: [`${m.notes} names each change to what ships since ${c.since ?? 'the last release'}: ${c.ok ? '' : 'NOT YET: '}${c.said}`] };
+}
+
 export function request(arg, opts = {}) {
   const { store = openStore(), env = process.env, rehearsal = false, given, allow, sawbuck = runSawbuck, gate, install, cli = (a) => `sawbuck ${a}` } = opts;
   let { fromBranch } = opts;
@@ -232,6 +264,10 @@ export function request(arg, opts = {}) {
     if (m.ships) {
       const r = sh(String(m.ships).replaceAll('{version}', version), repo, { timeoutS: 600, env, whole: true }); ships = r.out;
       step('what the package would ship is read', r.rc === 0, r.rc === 0 ? '' : `exit ${r.rc}: ${ships.slice(-300)}`);
+    }
+    if (good && m.notes) {   // the notes name each change to what ships since the last release (notes.mjs)
+      const c = notesStep(repo, m, version, m.ships ? ships : null, env);
+      step(`${m.notes} names each change to what ships since ${c.since ?? 'the last release'}`, c.ok, c.said);
     }
     const last = store.every('req').filter((x) => x.tagged && x.name === m.name && x.ships).sort((a, b) => a.tagged - b.tagged).at(-1);
     const since = last && ships ? { since: last.version, ...Object.fromEntries(Object.entries(compareShips(last.ships, ships)).map(([k, v]) => [`ships_${k}`, v])) } : {};
