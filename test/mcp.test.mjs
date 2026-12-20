@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkArgs } from '../mcp.mjs';
 
@@ -131,10 +131,11 @@ test('mcp: what it refuses: --allow in any form, a flag passed as a range end, o
 });
 
 test('mcp: checkArgs turns a tool call into check\'s own arguments and nothing more', () => {
-  assert.deepEqual(checkArgs(undefined, '/r').args, ['check', '/r']);
-  assert.deepEqual(checkArgs({ repo: 'sub' }, '/r').args, ['check', join('/r', 'sub')]);
-  assert.deepEqual(checkArgs({ base: 'a', head: 'b' }, '/r').args, ['check', '/r', '--base', 'a', '--head', 'b']);
-  assert.match(checkArgs([], '/r').error, /object/);
-  assert.match(checkArgs({ repo: '' }, '/r').error, /non-empty/);
-  assert.match(checkArgs({ head: '-x', base: 'a' }, '/r').error, /not a flag/);
+  const r = resolve('/r');   // an absolute folder as this system writes one: /r, or C:\r on Windows
+  assert.deepEqual(checkArgs(undefined, r).args, ['check', r]);
+  assert.deepEqual(checkArgs({ repo: 'sub' }, r).args, ['check', join(r, 'sub')]);
+  assert.deepEqual(checkArgs({ base: 'a', head: 'b' }, r).args, ['check', r, '--base', 'a', '--head', 'b']);
+  assert.match(checkArgs([], r).error, /object/);
+  assert.match(checkArgs({ repo: '' }, r).error, /non-empty/);
+  assert.match(checkArgs({ head: '-x', base: 'a' }, r).error, /not a flag/);
 });
