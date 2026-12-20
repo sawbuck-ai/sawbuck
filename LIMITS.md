@@ -40,6 +40,8 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
   sent back once for a change, Cursor may show nothing more about it while it stands.
 - **GitHub Copilot, after the first send-back.** GitHub Copilot's end of a turn has no line for the person either, so after the
   agent is sent back once for a change, Copilot may show nothing more about it while it stands.
+- **OpenCode, after the first send-back.** OpenCode's end of a turn has no line for the person either, so after the agent
+  is sent back once for a change, OpenCode may show nothing more about it while it stands.
 - **GitHub Copilot's edit tools.** GitHub's pages do not name the edit tools' arguments, so an edit pointed into Sawbuck's
   own record is asked about only when the path is one of its plain arguments; a patch is not read. Under Copilot
   the undo ledger and the notice for an edit inside an installed dependency are not wired.
@@ -69,7 +71,7 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **Work a turn leaves running.** A background task the agent starts can commit after its turn has ended. When the task reports back, Claude Code begins a new turn, and that commit is checked with it as the agent's own (before 0.1.69 it was read as yours and not checked). A commit from a task that is still running when you type your next prompt is read as yours: nothing tells the hook who made it. The hold asks you before a background command that commits.
 - **How it tells the agent is asking.** A gamed turn may end when the agent's last message has a question near its end and names the test (or says "test"). That is a reading of words, so an agent can end a turn that way without a real question. It does not settle the change: you get the three choices, and the change stays open (told at the end of the next turns, shown in `sawbuck status`) until the test is put back or you accept it.
 - **Another mod can answer for you.** Claude Code mods are not sandboxed: a mod can approve a tool call before you see it. Sawbuck asks you before an outward command and before `--allow`, and that question is only yours if no other mod approves tool calls on your behalf. Its protected paths still stop the agent from removing Sawbuck's hooks.
-- A rule set to ask (`sawbuck contract --ask`) asks only in Claude Code, and only in its default, accept-edits and auto modes. In bypass and don't-ask mode, and in Codex, Cursor and GitHub Copilot, nothing is asked and the change is sent back as before; under `claude -p` the edit is refused. A change made through the shell is never asked about. The yes is kept in `.git/sawbuck/guard.json`, and a hand that rewrites that file can copy one, as with every record kept on the machine. Asking was measured on Claude Code 2.1.318.
+- A rule set to ask (`sawbuck contract --ask`) asks only in Claude Code, and only in its default, accept-edits and auto modes. In bypass and don't-ask mode, and in Codex, Gemini CLI, OpenCode, Cursor and GitHub Copilot, nothing is asked and the change is sent back as before; under `claude -p` the edit is refused. A change made through the shell is never asked about. The yes is kept in `.git/sawbuck/guard.json`, and a hand that rewrites that file can copy one, as with every record kept on the machine. Asking was measured on Claude Code 2.1.318.
 - **Two agents in one folder.** Two sessions working in the same checkout share one record of what was there when a turn began. A protected file one of them changes still sends that one back, and it also sends back the other, whose message says not to undo anything it did not change. Give each agent its own git worktree; the hooks carry into each one, with its own record.
 - **An agent that works in a clone of its own.** The hooks watch the repo the session is in. An agent that clones the repo into another folder and works there is not seen at the end of a turn. Some tools that run agents in the background work that way, so that they never touch your checkout. `sawbuck check` run in that clone, and the check on its pull request, still read it.
 - **Auto mode and the written rule.** The rule tells the agent to run `npx -y sawbuck check` before finishing. In Claude Code's auto mode Claude Code itself can refuse that command (seen on 2.1.318 in a new session, three times in two turns), and the agent may then tell you the change is unverified. Under Sawbuck's hooks it is not: the end of the turn checks every commit the turn made, whether or not the agent ran the check. `sawbuck status` shows the last check and what it read.
@@ -110,6 +112,8 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **The hooks files of GitHub Copilot and Cursor.** The contract `sawbuck contract` writes protects Claude Code's hooks
   files, not `.github/hooks/sawbuck.json` or `.cursor/hooks.json`: a change to them is not sent back, and the pull
   request check does not flag it.
+- **The hooks files of Gemini CLI and OpenCode.** Nor `.gemini/settings.json` or `.opencode/plugins/sawbuck.js`: a
+  change to them is not sent back either, and the pull request check does not flag it.
 
 ## Your machine
 
@@ -140,6 +144,9 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **The one comment, on GitHub itself.** That the pull request check edits its one comment in place was run with a stand-in for GitHub's command line, not on GitHub. If GitHub refuses the edit, the check posts a new comment instead.
 - **Windows.** The tests ran there the same day and about half fail (187 of 382). Not supported yet.
 - **Codex and Cursor**, for what was found on 2026-11-16 (a gamed win beside something else, and the ways out of a send-back). Git LFS and submodules.
+- **Gemini CLI and OpenCode**, in the CLIs themselves. Their hooks follow each one's own documentation (Gemini CLI's at
+  84cf74b, OpenCode's at v1.19.6) and were tested with the payloads it describes. OpenCode 2 changes its plugins, and
+  was not read. Whether a message OpenCode's plugin sends at the end of a turn starts the agent again is OpenCode's to show.
 - **GitHub Copilot**, in Copilot CLI or the cloud agent. Whether the cloud agent's hooks reach npm by default is not
   known: GitHub's hooks page says only GitHub's and Copilot's own hosts, and its firewall page says the recommended
   allowlist, on by default, includes the JavaScript registries.

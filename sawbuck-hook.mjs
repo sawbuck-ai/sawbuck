@@ -333,7 +333,7 @@ const mapOf = (x) => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
 const shownHereKey = () => `${by || '-'}:${sessionOf || '-'}`;
 const markWall = () => {
   if (!wallLine || !wallKey) return;
-  if (by === 'cursor' || by === 'github-copilot') return;
+  if (by === 'cursor' || by === 'github-copilot' || by === 'opencode') return;
   const [field, k] = by === 'claude' ? ['wallSaid', sessionOf || '-'] : ['wallShownElse', shownHereKey()];
   const kept = Object.entries(mapOf(st[field])).filter(([s]) => s !== k).slice(-19);
   st[field] = Object.fromEntries([...kept, [k, wallKey]]);
@@ -499,7 +499,8 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     // sends itself (loop_count above 0) is not a prompt, so a change already sent back is not sent back again on it
     // GitHub Copilot (attach --github-copilot) reads only decision and reason at the end of a turn, so it is counted as Cursor is;
     // its adapter passes loop_count 1 when Copilot says the turn was already sent back once (stop_hook_active)
-    const cursor = by === 'cursor' || by === 'github-copilot', cursorFollowUp = cursor && (Number(hookInput.loop_count) || 0) > 0;
+    // OpenCode (attach --opencode) shows the person no line either; its adapter counts its own send-backs as loop_count
+    const cursor = by === 'cursor' || by === 'github-copilot' || by === 'opencode', cursorFollowUp = cursor && (Number(hookInput.loop_count) || 0) > 0;
     const countKey = cursor ? `${sessionOf}@${promptId}`.slice(0, 120) : sessionOf;
     // where the turn began: the start's own files keep only content (the mode is '?' there, and only the content is
     // compared), a commit keeps both; and the commit's own state of the file, which a commit of the change must be

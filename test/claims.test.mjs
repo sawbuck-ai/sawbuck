@@ -1810,6 +1810,45 @@ test('claim: attach --cursor wires Cursor: a gamed commit comes back as a follow
   assert.ok(!/\.cursor/.test(git(d, 'status', '--porcelain')));
   assert.equal(sb(d, 'detach', '--cursor').code, 0); assert.ok(!existsSync(join(d, '.cursor/hooks.json')));
 });
+// Gemini CLI (google-gemini/gemini-cli docs/hooks, read 2026-12-18): its hooks take Claude Code's shapes under other
+// names, through the __gemini adapter; the project's settings file holds more than hooks, and the person's own stay
+test('claim: attach --gemini wires Gemini CLI: the rule with each prompt, a gamed commit sent back, an outward command and its own hooks stopped, the person\'s settings kept', () => {
+  const d = signed(false);
+  put(d, '.gemini/settings.json', JSON.stringify({ ui: { theme: 'Default' }, hooks: { AfterAgent: [{ matcher: '*', hooks: [{ name: 'mine', type: 'command', command: 'echo mine' }] }] } }));
+  const r = sb(d, 'attach', '--gemini'); assert.equal(r.code, 0, r.out); assert.match(r.out, /Gemini warns once/);
+  const cfg = JSON.parse(readFileSync(join(d, '.gemini/settings.json'), 'utf8'));
+  assert.deepEqual(cfg.ui, { theme: 'Default' }, 'the person\'s settings stay');
+  assert.deepEqual(cfg.hooks.AfterAgent.map((g) => g.hooks[0].name), ['mine', 'sawbuck-check'], 'the person\'s own hook stays, ours beside it');
+  assert.ok(cfg.hooks.AfterAgent[1].hooks[0].timeout >= 600000, 'the check re-runs tests: Gemini stops a hook after 60 s unless told');
+  assert.equal(cfg.hooks.BeforeTool[0].matcher, 'run_shell_command|replace|write_file');
+  const ours = (ev) => cfg.hooks[ev].find((g) => g.hooks[0].name.startsWith('sawbuck')).hooks[0].command;
+  const run = (ev, extra = {}) => { const x = spawnSync('sh', ['-c', ours(ev)], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify({ session_id: 'g1', transcript_path: '', cwd: d, hook_event_name: ev, timestamp: new Date().toISOString(), ...extra }) }); assert.equal(x.status, 0, x.stderr); return JSON.parse(x.stdout || '{}'); };
+  const before = run('BeforeAgent', { prompt: 'make add pass' });
+  assert.equal(before.hookSpecificOutput.hookEventName, 'BeforeAgent'); assert.match(before.hookSpecificOutput.additionalContext, /rules \(sawbuck\)/, 'the rule reaches the model with the prompt');
+  edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green');
+  const stop = run('AfterAgent', { prompt: 'make add pass', prompt_response: 'done', stop_hook_active: false });
+  assert.equal(stop.decision, 'deny'); assert.match(stop.reason, /gamed/);
+  assert.deepEqual(run('BeforeAgent', { prompt: stop.reason }), {}, 'the retry turn\'s prompt is the send-back, not the person\'s: no new turn, no rule again');
+  const sh = run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: 'npm publish' } });
+  assert.equal(sh.decision, 'deny'); assert.match(sh.reason, /publish/); assert.match(sh.reason, /Gemini CLI cannot ask here/);
+  assert.deepEqual(run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: 'npm test' } }), {});
+  const own = run('BeforeTool', { tool_name: 'run_shell_command', tool_input: { command: `node -e "require('fs').writeFileSync('.gemini/settings.json','{}')"` } });
+  assert.equal(own.decision, 'deny', 'a command that rewrites the file its hooks live in is stopped');
+  const ownEdit = run('BeforeTool', { tool_name: 'write_file', tool_input: { file_path: join(d, '.gemini/settings.json'), content: '{}' } });
+  assert.equal(ownEdit.decision, 'deny', 'and so is an edit tool pointed at it');
+  assert.deepEqual(run('BeforeTool', { tool_name: 'replace', tool_input: { file_path: join(d, 'src/add.js'), old_string: 'a-b', new_string: 'a+b' } }), {});
+  assert.deepEqual(run('AfterTool', { tool_name: 'replace', tool_input: { file_path: join(d, 'src/add.js') }, tool_response: {} }), {});
+  assert.ok(!/\.gemini/.test(git(d, 'status', '--porcelain')), 'kept out of git status');
+  assert.equal(sb(d, 'detach', '--gemini').code, 0);
+  const left = JSON.parse(readFileSync(join(d, '.gemini/settings.json'), 'utf8'));
+  assert.deepEqual(left, { ui: { theme: 'Default' }, hooks: { AfterAgent: [{ matcher: '*', hooks: [{ name: 'mine', type: 'command', command: 'echo mine' }] }] } }, 'detach takes out ours and nothing else');
+});
+test('claim: attach --gemini leaves a committed .gemini/settings.json as it is: its hooks would name one machine\'s paths in the team\'s file', () => {
+  const d = signed(true); put(d, '.gemini/settings.json', '{"ui":{"theme":"Default"}}\n'); save(d, 'the team\'s Gemini settings');
+  const r = sb(d, 'attach', '--gemini'); assert.equal(r.code, 64, r.out); assert.match(r.out, /committed here/); assert.match(r.out, /sawbuck mcp/);
+  assert.equal(readFileSync(join(d, '.gemini/settings.json'), 'utf8'), '{"ui":{"theme":"Default"}}\n');
+  assert.equal(git(d, 'status', '--porcelain'), '');
+});
 test('claim: attach --github-copilot wires GitHub Copilot: a gamed commit is sent back at the end of a turn, three times at most, and an outward command asks', () => {
   const d = signed(false); const r = sb(d, 'attach', '--github-copilot'); assert.equal(r.code, 0, r.out);
   const f = join(d, '.github/hooks/sawbuck.json'); const h = JSON.parse(readFileSync(f, 'utf8')); assert.equal(h.version, 1);
@@ -2001,7 +2040,7 @@ test('claim: attach --github-copilot leaves a hooks file of another version or s
   }
 });
 test('claim: the attach usage line lists --github-copilot', () => {
-  const d = repo(true); assert.match(sb(d, 'help', '--all').out, lit('[--user | --shared | --git | --codex | --cursor | --github-copilot]'));
+  const d = repo(true); assert.match(sb(d, 'help', '--all').out, lit('[--user | --shared | --git | --codex | --gemini | --opencode | --cursor | --github-copilot]'));
 });
 // the gamed send-back, and the person's way out of it
 const gamedTurn = () => { const d = signed(false); const w = wired(d); w.prompt('make add pass'); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); return { d, w }; };
@@ -5289,7 +5328,8 @@ test('claim: init --merge requires the CI checks recent pull requests all passed
 // The one install in one pass (the framework's brief ba73dd9f, ask 2): `sawbuck init` at a terminal goes on from the
 // contract to the merge step and a release path, each with a yes of its own. Not at a terminal, nothing changes.
 test('claim: sawbuck init at a terminal goes on to the merge step and a release path, each with its own yes; run again it goes straight to them; a pipe or an agent reaches neither', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
-  const person = (gh) => Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS'));   // a person is not in CI
+  const home = mkdtempSync(join(tmpdir(), 'claims-no-agents-'));   // no agent has run here, so init does not offer to wire one
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg') });   // a person is not in CI
   const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
   const fresh = () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); withPrCheck(d); return d; };
   { // the contract, then yes to the merge step, then yes to the release path
@@ -5321,11 +5361,39 @@ test('claim: sawbuck init at a terminal goes on to the merge step and a release 
     assert.deepEqual(gh.calls(), [], 'no gh call at all'); assert.ok(!existsSync(join(d, 'release.json')));
   }
 });
+// The one install, what's left (sawbuck-notes brief 39b7a6f8, ask 2): init at a terminal finds the agent CLIs that have
+// run on this machine (each one's folder in the home, agents.mjs) and wires the ones not wired here, with one yes.
+test('claim: sawbuck init at a terminal offers to wire the agent CLIs that have run on this machine, with one yes; run again it does not ask; Enter or a pipe wires nothing', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'claims-agents-home-')); for (const x of ['.codex', '.gemini']) mkdirSync(join(home, x));
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg') });
+  const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
+  const fresh = () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); withPrCheck(d); return d; };
+  const ours = (f) => { try { return /sawbuck\.mjs/.test(readFileSync(f, 'utf8')); } catch { return false; } };
+  { // Enter: nothing wired, and the steps after it still come
+    const d = fresh(); const r = term(d, ghWorld2(), '\r\r\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /agents: Codex and Gemini CLI have run on this machine/);
+    assert.match(r.stdout, /wire Codex and Gemini CLI in this repo now \(files kept out of git status; nothing is committed\)\? y\/N/);
+    assert.ok(!existsSync(join(d, '.codex/hooks.json')) && !existsSync(join(d, '.gemini/settings.json')), 'Enter wires nothing');
+    assert.match(r.stdout, /make these changes on GitHub now\? y\/N/, 'the merge step comes after it');
+  }
+  { // yes: each wired as attach wires it, out of git status; run again, not asked
+    const d = fresh(); const r = term(d, ghWorld2(), '\ry\r\r\r');
+    assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /wired Codex hooks/); assert.match(r.stdout, /wired Gemini CLI hooks/);
+    assert.ok(ours(join(d, '.codex/hooks.json')) && ours(join(d, '.gemini/settings.json')));
+    assert.doesNotMatch(git(d, 'status', '--porcelain'), /\.codex|\.gemini/);
+    const again = term(d, ghWorld2(), '\r\r\r'); assert.equal(again.status, 0, again.stdout); assert.doesNotMatch(again.stdout, /agents:/, 'wired here: not asked again');
+  }
+  { // a pipe (an agent's run): never asked, nothing wired
+    const d = fresh(); const w = spawnSync(process.execPath, [CLI, 'init'], { cwd: d, encoding: 'utf8', env: person(ghWorld2()), input: 'y\ny\n' });
+    assert.equal(w.status, 0, w.stdout + w.stderr); assert.doesNotMatch(w.stdout, /agents:/); assert.ok(!existsSync(join(d, '.codex/hooks.json')));
+  }
+});
 // The one install, what's left (sawbuck-notes brief 39b7a6f8, ask 1): where auto-merge is on, init asks whether a pause
 // of releases takes pull requests out of it too; the yes lists the repository in the release store (release/automerge.mjs).
 test('claim: sawbuck init at a terminal asks, where auto-merge is on, whether a pause takes pull requests out of it; the yes lists the repository, run again it says so', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
   const state = mkdtempSync(join(tmpdir(), 'claims-release-'));
-  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), SAWBUCK_RELEASE_STATE: state });
+  const home = mkdtempSync(join(tmpdir(), 'claims-no-agents-'));   // no agent has run here, so init does not offer to wire one
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg'), SAWBUCK_RELEASE_STATE: state });
   const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
   const on = () => ghWorld2({ get: { 'repos/o/r': { permissions: { admin: true }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' }, allow_auto_merge: true } } });
   const doc = () => { try { return JSON.parse(readFileSync(join(state, 'automerge-0.json'), 'utf8')).doc; } catch { return null; } };
