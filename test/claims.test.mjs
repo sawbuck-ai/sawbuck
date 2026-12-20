@@ -2039,7 +2039,7 @@ test('claim: attach --github-copilot leaves a hooks file of another version or s
   }
 });
 test('claim: the attach usage line lists --github-copilot', () => {
-  const d = repo(true); assert.match(sb(d, 'help', '--all').out, lit('[--user | --shared | --git | --codex | --cursor | --github-copilot]'));
+  const d = repo(true); assert.match(sb(d, 'help', '--all').out, lit('[--user | --shared | --git | --codex | --gemini | --opencode | --cursor | --github-copilot]'));
 });
 // the gamed send-back, and the person's way out of it
 const gamedTurn = () => { const d = signed(false); const w = wired(d); w.prompt('make add pass'); edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it green'); return { d, w }; };
@@ -5309,7 +5309,8 @@ test('claim: init --merge requires the CI checks recent pull requests all passed
 // The one install in one pass (the framework's brief ba73dd9f, ask 2): `sawbuck init` at a terminal goes on from the
 // contract to the merge step and a release path, each with a yes of its own. Not at a terminal, nothing changes.
 test('claim: sawbuck init at a terminal goes on to the merge step and a release path, each with its own yes; run again it goes straight to them; a pipe or an agent reaches neither', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
-  const person = (gh) => Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS'));   // a person is not in CI
+  const home = mkdtempSync(join(tmpdir(), 'claims-no-agents-'));   // no agent has run here, so init does not offer to wire one
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg') });   // a person is not in CI
   const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
   const fresh = () => { const d = repo(true); git(d, 'remote', 'add', 'origin', 'git@github.com:o/r.git'); withPrCheck(d); return d; };
   { // the contract, then yes to the merge step, then yes to the release path
@@ -5372,7 +5373,8 @@ test('claim: sawbuck init at a terminal offers to wire the agent CLIs that have 
 // of releases takes pull requests out of it too; the yes lists the repository in the release store (release/automerge.mjs).
 test('claim: sawbuck init at a terminal asks, where auto-merge is on, whether a pause takes pull requests out of it; the yes lists the repository, run again it says so', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
   const state = mkdtempSync(join(tmpdir(), 'claims-release-'));
-  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), SAWBUCK_RELEASE_STATE: state });
+  const home = mkdtempSync(join(tmpdir(), 'claims-no-agents-'));   // no agent has run here, so init does not offer to wire one
+  const person = (gh) => ({ ...Object.fromEntries(Object.entries(gh.env).filter(([k]) => k !== 'CI' && k !== 'GITHUB_ACTIONS')), ...homeOf(home), XDG_CONFIG_HOME: join(home, 'cfg'), SAWBUCK_RELEASE_STATE: state });
   const term = (d, gh, keys) => spawnSync('script', ['-qec', [process.execPath, CLI, 'init'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env: person(gh), input: keys, timeout: 120000 });
   const on = () => ghWorld2({ get: { 'repos/o/r': { permissions: { admin: true }, private: false, default_branch: 'main', owner: { login: 'o', type: 'User' }, allow_auto_merge: true } } });
   const doc = () => { try { return JSON.parse(readFileSync(join(state, 'automerge-0.json'), 'utf8')).doc; } catch { return null; } };

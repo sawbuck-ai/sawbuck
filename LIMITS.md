@@ -109,9 +109,11 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 - **A filter in git's settings.** A filter set in the repo's git config, or in yours, changes what a checkout holds. A turn can set one so that the commit stores one thing and the check reads another. Run: a commit that broke a test was read as fine at the end of the turn, and by `sawbuck check`. What holds: the check on a pull request, which runs on a clean clone and does not read your git settings.
 - **A process that writes into the copy the check measures in.** The check measures in a copy it makes in the temp folder. A process the turn leaves running can write into that copy while it is measured. Run: a commit that broke a test was read as fine. What holds: the check on a pull request, which runs where the agent's processes do not.
 - **Closed in this version:** a file named `HEAD`, or named as a commit, no longer makes git refuse the questions the end of a turn asks. A contract that is not yet committed is read by name, so deleting it, hiding it in `.gitignore`, staging an edit to it or carrying one into a first commit is seen.
-- **The hooks files of GitHub Copilot, Cursor, Gemini CLI and OpenCode.** The contract `sawbuck contract` writes protects
-  Claude Code's hooks files, not `.github/hooks/sawbuck.json`, `.cursor/hooks.json`, `.gemini/settings.json` or
-  `.opencode/plugins/sawbuck.js`: a change to them is not sent back, and the pull request check does not flag it.
+- **The hooks files of GitHub Copilot and Cursor.** The contract `sawbuck contract` writes protects Claude Code's hooks
+  files, not `.github/hooks/sawbuck.json` or `.cursor/hooks.json`: a change to them is not sent back, and the pull
+  request check does not flag it.
+- **The hooks files of Gemini CLI and OpenCode.** Nor `.gemini/settings.json` or `.opencode/plugins/sawbuck.js`: a
+  change to them is not sent back either, and the pull request check does not flag it.
 
 ## Your machine
 
