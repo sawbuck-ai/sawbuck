@@ -134,7 +134,7 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 
 - **A record of your yes and a set of checks, not a lock.** Your yes is read from your own words in a session's transcript: a line you typed, or your answer in the dialog. That holds against an agent's honest mistake. It does not hold against an agent someone has steered, since the transcript and the lane's record (`~/.sawbuck/release/`) are files your own user can write. Sawbuck's hold asks before a write to that record, before the lane's hook is run by hand, and before a version tag is pushed by hand where a repository has release.json. Like every local hook, that is a question for an honest mistake, not a wall.
 - **The hold reads a version tag pushed by hand in its plain forms only:** a tag word after a space (v1.2.3), `--tags`, `--follow-tags`, or `refs/tags/` after a space, and only where the session's own repository has release.json. A push to another folder (`git -C`, `cd`), `HEAD:refs/tags/...` and a quoted tag are not asked. It also asks about some commands that only mention a push or the lane's hook, and about reads of the record other than cat, ls, grep, head, tail and jq.
-- **Linux and macOS only.** On Windows the release part's tests fail; it is not supported there yet.
+- **Linux and macOS only.** On Windows the release part's tests pass since 2026-12-20, and no release has been run there.
 - **A pause stops merges only where you listed the repository** (`sawbuck pause merges`), through gh on this machine. Elsewhere, pull requests set to merge on their own still merge during a pause.
 - **A pause that runs out on its own is not put back at its minute.** Auto-merge comes back at the next `sawbuck release` or `sawbuck pause` command, the prompt hook included. Until then pull requests wait.
 
@@ -142,7 +142,7 @@ Sawbuck judges an agent that runs as you, on your machine, with no wall between 
 
 - **A real session on a Mac.** The tests ran on GitHub's Mac runner for the first time on 2026-11-16 and 15 failed, all on a folder reached through a symlink. 0.1.74 fixes what that found ([CHANGELOG.md](CHANGELOG.md)). No session has been run on a Mac.
 - **The one comment, on GitHub itself.** That the pull request check edits its one comment in place was run with a stand-in for GitHub's command line, not on GitHub. If GitHub refuses the edit, the check posts a new comment instead.
-- **Windows.** The tests ran there the same day and about half fail (187 of 382). Not supported yet.
+- **A real session on Windows.** The tests ran there the same day and about half failed (187 of 382). Since 2026-12-20 they pass on GitHub's Windows runner, with 27 of 894 skipped there: 8 that need a terminal (the Mac runner skips those too), 9 a POSIX shell, 3 a symlink, 2 an executable bit, and 5 on the look for another copy of Sawbuck on PATH. That look is not made on Windows, so an older copy that answers there is not named. No session has been run on Windows.
 - **Codex and Cursor**, for what was found on 2026-11-16 (a gamed win beside something else, and the ways out of a send-back). Git LFS and submodules.
 - **Gemini CLI and OpenCode**, in the CLIs themselves. Their hooks follow each one's own documentation (Gemini CLI's at
   84cf74b, OpenCode's at v1.19.6) and were tested with the payloads it describes. OpenCode 2 changes its plugins, and
