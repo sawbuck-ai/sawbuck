@@ -30,13 +30,16 @@ import { mergeStep, githubRepo } from './merge.mjs';
 import { autoMergeOn, listed, remember } from './release/automerge.mjs';
 import { openStore, defaultDir } from './release/store.mjs';
 import { init as releaseInit, facts as releaseFacts } from './release/init.mjs';
-import { execFileSync } from 'node:child_process';
+import { agentsHere, listed as andList } from './agents.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PW } from './bins.mjs';
 import { events as history } from './memory.mjs';
 import { ownGitOn, personEnv } from './own-git.mjs';
+const SELF = join(dirname(fileURLToPath(import.meta.url)), 'sawbuck.mjs');   // attach, as a person types it
 ownGitOn();   // when this file is run by itself; under sawbuck it is on already (own-git.mjs)
 
 const argv = process.argv.slice(2);
@@ -178,8 +181,8 @@ function runWizard() {
   ask();
 }
 
-// The steps after the contract, for a person at a terminal: the merge step, whether a pause takes pull requests out of
-// auto-merge here, then a release path. Each is offered only where it can be taken now, with a yes of its own (Enter is
+// The steps after the contract, for a person at a terminal: the agents on this machine wired here, the merge step,
+// whether a pause takes pull requests out of auto-merge here, then a release path. Each is offered only where it can be taken now, with a yes of its own (Enter is
 // no); the merge step's dry run says why it can't yet. One readline throughout, and nothing asynchronous between its
 // questions, so keys typed ahead are not lost.
 function moreSteps(rl = createInterface({ input: process.stdin, output: process.stdout })) {
@@ -210,12 +213,29 @@ function moreSteps(rl = createInterface({ input: process.stdin, output: process.
         release();
       });
     };
-    const plan = []; const can = mergeStep(repo, { dryRun: true, out: (s) => plan.push(s) }) === 0;
-    if (!can) { out(`\n  pull requests that merge on their own (sawbuck init --merge): not yet: ${String(plan[0] || '').replace(/^sawbuck init --merge: /, '')}`); release(); return; }
-    out(''); for (const l of plan) out('  ' + l);
-    yn('  make these changes on GitHub now? y/N ', (y) => {
-      if (y) { const shown = new Set([...plan, plan[0].replace(/ \(a dry run: nothing is changed\)$/, '')]); out(''); mergeStep(repo, { yes: true, out: (s) => { if (!shown.has(s)) out('  ' + s); } }); }
-      pauses();
+    const merging = () => {
+      const plan = []; const can = mergeStep(repo, { dryRun: true, out: (s) => plan.push(s) }) === 0;
+      if (!can) { out(`\n  pull requests that merge on their own (sawbuck init --merge): not yet: ${String(plan[0] || '').replace(/^sawbuck init --merge: /, '')}`); release(); return; }
+      out(''); for (const l of plan) out('  ' + l);
+      yn('  make these changes on GitHub now? y/N ', (y) => {
+        if (y) { const shown = new Set([...plan, plan[0].replace(/ \(a dry run: nothing is changed\)$/, '')]); out(''); mergeStep(repo, { yes: true, out: (s) => { if (!shown.has(s)) out('  ' + s); } }); }
+        pauses();
+      });
+    };
+    // the agent CLIs that have run on this machine (agents.mjs), and those not yet wired here: one yes runs sawbuck attach
+    // for each, as typed by hand (attach --codex, --gemini, --opencode, --cursor); its files stay out of git status
+    let found = []; try { found = agentsHere(repo); } catch {}
+    const todo = found.filter((a) => !a.wired && a.can);
+    if (!todo.length) { merging(); return; }
+    out(`\n  agents: ${andList(found.map((a) => a.name))} ${found.length > 1 ? 'have' : 'has'} run on this machine; Sawbuck checks each turn of an agent wired here (sawbuck attach)`);
+    yn(`  wire ${andList(todo.map((a) => a.name))} in this repo now (files kept out of git status; nothing is committed)? y/N `, (y) => {
+      if (y) {
+        for (const a of todo) {
+          const r = spawnSync(process.execPath, [SELF, 'attach', repo, ...a.flags], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+          for (const l of `${r.stdout || ''}${r.stderr || ''}`.split('\n').filter((x) => x.trim())) out('  ' + l);
+        }
+      }
+      merging();
     });
   });
 }
