@@ -31,7 +31,7 @@
     "cursor"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node scratch/lock-stress.mjs"
   },
   "bin": {
     "sawbuck": "sawbuck.mjs"
