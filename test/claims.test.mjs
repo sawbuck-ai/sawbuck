@@ -13,7 +13,24 @@ const shard = shardSpec ? /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec) : null;
 if (shardSpec && (!shard || +shard[1] > +shard[2])) throw new Error(`SAWBUCK_TEST_SHARD is "${shardSpec}": give i/n, with i from 1 to n`);
 let claimNo = 0;
 const test = (...a) => (!shard || claimNo++ % +shard[2] === +shard[1] - 1 ? nodeTest(...a) : undefined);
-import { execFileSync, spawnSync, execFile, spawn } from 'node:child_process';
+import { execFileSync as execFileSyncAny, spawnSync as spawnSyncAny, execFile, spawn } from 'node:child_process';
+// A call to another program that blocks never reaches node's own test timeout, and the claims' results print only when
+// this file ends: master's Mac shard 3/3 on c196edb (run 50736655449, 2026-12-20) printed nothing for 44 minutes and named
+// no claim. So a call that gives no time limit of its own is ended after CALL_LIMIT_MS, and the claim fails saying which
+// command did not end. A call that gives its own limit is as it was.
+const CALL_LIMIT_MS = Number(process.env.SAWBUCK_TEST_CALL_LIMIT_MS) || 600000;
+const didNotEnd = (cmd, args, o) => new Error(`${[cmd, ...args].join(' ').slice(0, 240)} did not end within ${o.timeout / 1000} s (in ${o.cwd || process.cwd()})`);
+const spawnSync = (cmd, args = [], o = {}) => {
+  if (o.timeout !== undefined) return spawnSyncAny(cmd, args, o);
+  const opts = { ...o, timeout: CALL_LIMIT_MS, killSignal: 'SIGKILL' }; const r = spawnSyncAny(cmd, args, opts);
+  if (r.error && r.error.code === 'ETIMEDOUT') throw didNotEnd(cmd, args, opts);
+  return r;
+};
+const execFileSync = (cmd, args = [], o = {}) => {
+  if (o.timeout !== undefined) return execFileSyncAny(cmd, args, o);
+  const opts = { ...o, timeout: CALL_LIMIT_MS, killSignal: 'SIGKILL' };
+  try { return execFileSyncAny(cmd, args, opts); } catch (e) { throw (e && e.code === 'ETIMEDOUT') ? didNotEnd(cmd, args, opts) : e; }
+};
 import { createServer } from 'node:http';
 import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
