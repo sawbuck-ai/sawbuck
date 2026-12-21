@@ -37,7 +37,7 @@ import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PW } from './bins.mjs';
-import { events as history } from './memory.mjs';
+import { events as history, failure as historyFailure } from './memory.mjs';
 import { ownGitOn, personEnv } from './own-git.mjs';
 const SELF = join(dirname(fileURLToPath(import.meta.url)), 'sawbuck.mjs');   // attach, as a person types it
 ownGitOn();   // when this file is run by itself; under sawbuck it is on already (own-git.mjs)
@@ -95,6 +95,7 @@ else { writeCfg(); report(); }
 // ---------------------------------------------------------------------------
 function investigateHistory() {
   const events = history(repo);   // every event, through the one adapter: not the newest 200, and none of Logbook's own count lines
+  if (!events.length && historyFailure()) return { failed: historyFailure() };   // unread is not empty
   const codeish = (p) => /\.(m?[jt]sx?|cjs|py|go|rs|rb|java|kt|c|cc|cpp|h|hpp|php|swift|scala|clj|ex|exs)$/i.test(p);
   let reverts = 0, suppressions = 0, weakenings = 0;
   const freq = new Map();
@@ -119,6 +120,7 @@ function guardRationale(ev) {
 
 function evidenceLines() {
   if (!evidence) return ['  (history investigation skipped)'];
+  if (evidence.failed) return [`  (the git history could not be read, so nothing here comes from it: ${evidence.failed})`];
   if (!evidence.commits) return ['  (no git history yet to investigate)'];
   const L = [`  history: ${evidence.commits} commits, ${evidence.reverts} reverts, ${evidence.suppressions} suppressions, ${evidence.weakenings} test-weakenings`];
   if (evidence.hot.length) { L.push('  hot files (change most often, worth watching):'); for (const h of evidence.hot) L.push(`    ${String(h.changes).padStart(3)}x  ${h.path}`); }

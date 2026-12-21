@@ -3,11 +3,21 @@
 import { execFileSync } from 'node:child_process';
 import { LB } from './bins.mjs';
 
-// null on a real failure, stdout otherwise
+// null on a real failure, stdout otherwise. Why the last call failed is kept for a caller that says so (failure()):
+// Logbook's first line on stderr, else how it ended. A Mac CI run read a 206-commit repo as "no git history" once, and
+// nothing said why (2026-12-20, sawbuck#42's run).
+let lastFailure = null;
 function run(bin, repo, args, maxBuffer = 512 * 1024 * 1024) {
-  try { return execFileSync(process.execPath, [bin, ...args], { cwd: repo, encoding: 'utf8', maxBuffer, stdio: ['ignore', 'pipe', 'ignore'] }); }
-  catch { return null; }
+  lastFailure = null;
+  try { return execFileSync(process.execPath, [bin, ...args], { cwd: repo, encoding: 'utf8', maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) {
+    const said = String(e.stderr || '').split('\n').map((l) => l.trim()).find(Boolean);
+    lastFailure = said ? said.slice(0, 200) : e.signal ? `ended by ${e.signal}` : e.status != null ? `exit ${e.status}` : String(e.code || e.message || 'failed');
+    return null;
+  }
 }
+// why the last Logbook call failed, or null when it ran clean
+export const failure = () => lastFailure;
 function parseArray(out) {
   const t = (out || '').trim();
   if (!t.startsWith('[')) return [];
@@ -33,7 +43,8 @@ const classify = (r) => ({
   testSkip: r.testSkip === true,   // Logbook classifies it
 });
 
-// events(): the raw git event record, the ranking input. [] on failure, exactly as "no history".
+// events(): the raw git event record, the ranking input. [] on failure, exactly as "no history": a caller that says
+// "no history" asks failure() first.
 export function events(repo) {
   const out = run(LB, repo, ['query', '--json', '--limit', '100000'], 256 * 1024 * 1024);
   if (out === null) return [];
