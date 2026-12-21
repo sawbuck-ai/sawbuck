@@ -3010,6 +3010,15 @@ test('claim: the flags each command lists still work, --claude from an older ins
 });
 test('claim: init outside a git repository refuses, exit 64, and writes nothing', () => { const d = mkdtempSync(join(tmpdir(), 'claims-')); const r = sb(d, 'init', '--yes'); assert.equal(r.code, 64, r.out); assert.match(r.out, /not a git repository/); assert.doesNotMatch(r.out, /fatal:/); assert.deepEqual(readdirSync(d), []); });
 test('claim: init reads the whole history, not only the newest 200 commits', () => { const d = repo(true); for (let i = 0; i < 205; i++) git(d, 'commit', '-q', '--allow-empty', '-m', `c${i}`); assert.match(sb(d, 'init', '--yes').out, /history: 206 commits/); });
+test('claim: init says the git history could not be read, and why, where Logbook failed; never that there is none', () => {
+  const d = repo(true); const lb = join(mkdtempSync(join(tmpdir(), 'claims-')), 'lb.mjs');
+  writeFileSync(lb, "process.stderr.write('logbook: the record is locked by another process\\n'); process.exit(3);\n");
+  const r = spawnSync(process.execPath, [CLI, 'init', '--yes'], { cwd: d, encoding: 'utf8', env: { ...ENV, LB_BIN: lb } });
+  const out = (r.stdout || '') + (r.stderr || '');
+  assert.equal(r.status, 0, out);
+  assert.match(out, /the git history could not be read, so nothing here comes from it: logbook: the record is locked by another process\)/);
+  assert.doesNotMatch(out, /no git history yet/);
+});
 test('claim: init prints its own lines only', () => { const d = repo(true); const r = sb(d, 'init', '--yes'); assert.equal(r.code, 0); assert.match(r.out, /history: \d+ commits/); assert.doesNotMatch(r.out, /matching event/); });
 test('claim: a bare detach removes our hooks even when the receipt is lost', () => {
   const d = repo(true); sb(d, 'attach'); sb(d, 'attach', '--git'); rmSync(join(d, '.git/sawbuck'), { recursive: true });
