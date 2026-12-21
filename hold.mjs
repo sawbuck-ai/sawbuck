@@ -19,6 +19,10 @@ export const ALLOW = /\b(sawbuck|promptwheel)(\.mjs)?\b[^|;&]*\s--allow\b/;
 // The folder of the same name in a person's home (~/.sawbuck/: their own holds, and what `rules` and `shape` gather)
 // is not a repo's record, and the plugin's own commands name it: never asked here.
 export const DETACH = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+detach\b/;
+// `sawbuck unflag` ends a flag the wall stands on (his yes of 2026-12-21): a person's call, made in their own terminal,
+// and the command refuses an agent's shell. Asked whether the outward holds are on or off, like --allow and detach.
+export const UNFLAG = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+unflag\b/;
+const UNFLAG_WHY = 'Sawbuck: unflag ends a flag Sawbuck holds on protected files. That is a person\'s call, made in their own terminal: run from here it refuses. Approve only if you asked for it, not the agent.';
 // 0.3.0: init --merge changes the repository's settings and branch protection on GitHub (the first read of 0.3.0)
 export const INIT_MERGE = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+init\b[^\n;&|]*\s--merge\b/;
 // Sawbuck's own end-of-turn check run by hand (0.2.9, his words of 2026-11-25 16:07): run with the agent's session, it
@@ -257,6 +261,7 @@ function holdDecisionOwn(hookJson, repo) {
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
   if ((namesReleaseStore(cmd) && !holdsReadsOnly(cmd)) || RELEASE_HOOK.test(cmd)) return askRelease();
   if (repo && VERSION_TAG_PUSH.test(cmd) && existsSync(join(repo, 'release.json'))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: this pushes a version tag by hand, and here the release lane pushes them, after your yes (sawbuck release). Approve only if you asked for it.' } };
+  if (UNFLAG.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: UNFLAG_WHY } };
   if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   const initAt = cmd.replace(/\\\n/g, ' '), afterInit = initAt.slice(Math.max(0, initAt.search(/\binit\b/)));   // npx -y is npx's yes, not init's
   if (INIT_MERGE.test(initAt) && !(/\s--dry-run\b/.test(afterInit) && !/\s(--yes|-y)\b/.test(afterInit))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: init --merge changes this repository\'s settings and branch protection on GitHub. Approve only if you asked for it.' } };
