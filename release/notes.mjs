@@ -91,6 +91,17 @@ const listed = (files) => (files.length > 4 ? `${files.slice(0, 4).join(', ')} a
 /** The check: {ok, since, changes, unnamed, said}. shipsText: what the package's ships command printed (null when it
  * has none, and every file counts; a list that reads as empty counts every file too, never none). */
 export function notesNameEachChange({ g, notesText, notesFile, version, pattern = 'v{version}', shipsText = null }) {
+  // This version is tagged in this commit's history already (master after a release, before the next bump): its
+  // section is not read; what changed since its tag is said for the next one. Before this, the check counted from the
+  // tag before it and asked the released section to name what merged after it (sawbuck 0.4.5, 2026-12-20).
+  const own = pattern.replace('{version}', version);
+  const tagged = g('tag', '--merged', 'HEAD', '--list', own);
+  if (!tagged.rc && tagged.out.split('\n').map((t) => t.trim()).includes(own)) {
+    const files = shipsText == null ? [] : shipsFiles(shipsText);
+    const changes = changesSince(g, own, { shipped: files.length ? new Set(files) : null, skip: [notesFile], versions: [version] });
+    const said = `${version} is released, so its section is not read; ${changes.length ? `the next version's section names these: ${changes.map((c) => `${c.name} (${listed(c.files)})`).join('; ')}` : 'no change to what ships since'}`;
+    return { ok: true, since: own, changes, unnamed: [], said };
+  }
   const last = lastTag(g, pattern, version);
   if (!last) return { ok: true, since: null, changes: [], unnamed: [], said: `no earlier release tag (${pattern.replace('{version}', '*')}) is in this commit's history: nothing to compare` };
   const files = shipsText == null ? [] : shipsFiles(shipsText);
