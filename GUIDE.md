@@ -145,8 +145,10 @@ Since 0.4.0, `sawbuck release` takes a version from a request to a receipt, and 
    the registry trusts the workflow (trusted publishing), which you set up once.
 2. `sawbuck release request <repo>` runs the checks before release: the tree is clean and the commit is pushed; the
    version reads, its tag is free, and it is written in every place `release.json` names; the notes have a heading
-   for it; the repo's own checks pass; Sawbuck's check of the last commit passes; and what the package would ship is
-   read. It prints a request number.
+   for it; the repo's own checks pass; Sawbuck's check of the last commit passes; what the package would ship is read;
+   and the notes' section for the version names each change to what ships since the last release's tag, by its pull
+   request's number or in a comment readers do not see (`<!-- covers: #12 -->`). It prints a request number.
+   `sawbuck release notes <repo>` runs that last check alone.
 3. `sawbuck release ask <N>` gives your agent the question to put to you. Your yes is read from your own words: your
    answer in the dialog, or a line you type. An agent's words never count.
 4. `sawbuck release tag <N>` pushes the tag, and the repo's workflow publishes.

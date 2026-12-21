@@ -121,6 +121,40 @@ test('a place where the version is written that says another, and notes with no 
   assert.equal(ask(R.d, s).ok, true);
 });
 
+// Reason: notes written from the pull requests one session made let a fix another merged ship unnamed (sawbuck 0.4.5,
+// #32). Each change to what ships since the last release's tag is named in this version's section, in a line or in a
+// comment readers do not see; the version change, the notes, a file that does not ship and an older section count for
+// nothing.
+test("the notes name each change to what ships since the last tag: a merge, a squash and a commit of the branch's own", () => {
+  const R = repo({ notes: 'CHANGELOG.md' }, { VERSION: '1.2.2\n', 'CHANGELOG.md': '## 1.2.2\n- the first (#9)\n' });
+  R.g('tag', 'v1.2.2');
+  R.g('checkout', '-q', '-b', 'feature'); R.commit('feat: a', { a: 'a\n' }); R.g('checkout', '-q', 'main');
+  R.g('merge', '-q', '--no-ff', '-m', 'Merge pull request #7 from o/feature', 'feature');   // as GitHub merges one
+  R.commit('fix: b (#9)', { b: 'b\n' });                                                      // a squash
+  R.commit('docs: c', { c: 'c\n' });                                                          // the branch's own
+  const own = R.g('rev-parse', '--short=7', 'HEAD');
+  R.commit('ci: d', { '.ci/d.yml': 'x\n' });                                                  // does not ship (LS lists no dot folder)
+  const older = '## 1.2.2\n- the first (#9)\n';
+  R.commit('1.2.3', { VERSION: '1.2.3\n', 'CHANGELOG.md': `## 1.2.3\n- a line for #7\n\n${older}` }).push();
+  const s = store(); const r = ask(R.d, s);
+  const st = step(r, /^CHANGELOG\.md names each change to what ships since v1\.2\.2$/);
+  assert.equal(r.ok, false); assert.equal(st.ok, false, JSON.stringify(r.steps));
+  assert.equal(st.said.split('. Give')[0], `not named in CHANGELOG.md's 1.2.3 section: #9 (b); ${own} (c)`);
+  assert.match(st.said, new RegExp(`<!-- covers: #9 ${own} -->`));
+  R.commit('notes', { 'CHANGELOG.md': `## 1.2.3\n- a line for #7\n<!-- covers: #9 ${own} -->\n\n${older}` }).push();
+  const ok = ask(R.d, s);
+  assert.equal(ok.ok, true, JSON.stringify(ok.steps));
+  assert.equal(step(ok, /^CHANGELOG\.md names each change/).said, `each named: #7, #9, ${own}`);
+});
+
+// Reason: a first release has no tag to read the changes from; the check says so and does not stop it.
+test('notes with no earlier release tag: nothing to compare, and the request goes on', () => {
+  const R = repo({ notes: 'CHANGELOG.md' }, { 'CHANGELOG.md': '## 1.2.3\n- the first\n' });
+  const r = ask(R.d, store());
+  assert.equal(r.ok, true, JSON.stringify(r.steps));
+  assert.match(step(r, /^CHANGELOG\.md names each change to what ships since the last release$/).said, /^no earlier release tag \(v\*\) is in this commit's history: nothing to compare$/);
+});
+
 // Reason: a tag names one package; two release.json in one repository with the same pattern would tag each other's
 // versions, while a package in a folder with a pattern of its own reads its folder's version and takes its own tag.
 test("two release.json with one tag pattern: not passed, naming the other; a folder's own pattern is tagged mcp-v0.8.0", () => {
