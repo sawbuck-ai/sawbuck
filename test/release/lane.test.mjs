@@ -44,6 +44,19 @@ test('notes: exit 1 naming the change the notes leave out, 0 once they name it',
   assert.equal(b.rc, 0, b.out + b.err); assert.equal(b.out, 'CHANGELOG.md names each change to what ships since v1.2.2: each named: #4');
 });
 
+// Reason: master after a release, before the next bump: the released section is not read, and what merged since its
+// tag is said for the next version, exit 0 (sawbuck 0.4.5: the check asked 0.4.5's section to name #40, #41 and #42).
+test('notes: after its tag, the released version is said as released, and what came since is listed for the next one', async () => {
+  const R = K.repo({ notes: 'CHANGELOG.md' }, { VERSION: '1.2.2\n', 'CHANGELOG.md': '## 1.2.2\n' });
+  R.g('tag', 'v1.2.2'); R.commit('fix: x (#4)', { x: 'x\n' }).commit('1.2.3', { VERSION: '1.2.3\n', 'CHANGELOG.md': '## 1.2.3\n- a fix (#4)\n' });
+  R.g('tag', 'v1.2.3'); R.commit('fix: y (#5)', { y: 'y\n' });
+  const a = await run(['notes', R.d]);
+  assert.equal(a.rc, 0, a.out + a.err); assert.equal(a.out, "CHANGELOG.md names each change to what ships since v1.2.3: 1.2.3 is released, so its section is not read; the next version's section names these: #5 (y)");
+  R.commit('2.0.0', { VERSION: '2.0.0\n' });
+  const b = await run(['notes', R.d]);
+  assert.equal(b.rc, 1, b.out + b.err); assert.match(b.out, /since v1\.2\.3: NOT YET: not named in CHANGELOG\.md's 2\.0\.0 section: #5 \(y\)\./);
+});
+
 // Reason: the whole path by command: the owner's yes in a terminal, the tag, the checks after release; a session's
 // approve is refused with the owner's line and exit 1; a command that does not read is 64.
 test('approve, tag, after by command; a session\'s approve is refused (exit 1); a command that does not read is 64', async () => {
