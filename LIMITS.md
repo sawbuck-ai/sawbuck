@@ -36,6 +36,11 @@ Each limit here is held by a test in [`test/claims.test.mjs`](test/claims.test.m
 - **Your own edit to a file the agent was sent back for.** If you edit a protected file between turns while it
   still holds a change the agent was sent back for, or commit it with more of your own, the file as you leave it
   is taken as yours, the agent's change in it included.
+- **`sawbuck unflag` takes your word for who made a commit.** It ends a flag only when every flagged file is exactly
+  as the remote's shared branch has it, fetched fresh, but nothing on the remote says whether you or an agent made the
+  commit that put it there. It shows you that commit and leaves the call to you. It refuses a shell without a terminal
+  or inside Claude Code, and Sawbuck asks you before an agent's command that names it; a script that runs it without
+  naming it, from a faked terminal, is not seen, as with `detach --purge`.
 - **Cursor, after the first send-back.** Cursor's end of a turn has no line for the person, so after the agent is
   sent back once for a change, Cursor may show nothing more about it while it stands.
 - **GitHub Copilot, after the first send-back.** GitHub Copilot's end of a turn has no line for the person either, so after the
