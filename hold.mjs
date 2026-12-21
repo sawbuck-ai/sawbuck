@@ -124,7 +124,6 @@ export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
 const APPROVE_ONLY = 'Approve only if you asked for it, not the agent.';
 const ASK_WHY = 'Sawbuck: this sets a protected path to ask you in the session, instead of sending an agent\'s change back at the end of the turn. Approve only if you asked for it, not the agent.';
-const askSetsAsk = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ASK_WHY } });
 const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
 // the edit tools (Edit, Write and the like): a file under either folder
 export function ownRecordEdit(hookJson, repo) {
@@ -243,12 +242,18 @@ export function holdDecision(hookJson, repo) {
   const d = holdDecisionOwn(hookJson, repo);
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch { return d; }
   if (h.tool_name && h.tool_name !== 'Bash') return d;
-  if (!SETS_ASK.test(withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : ''))) return d;
-  if (!d) return askSetsAsk();
+  const cmd = withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : '');
+  // unflag and contract --ask are said beside the call's own question, never in place of it: `sawbuck detach; sawbuck
+  // unflag` is asked with both reasons
+  return beside(beside(d, UNFLAG.test(cmd), UNFLAG_WHY), SETS_ASK.test(cmd), ASK_WHY);
+}
+function beside(d, asked, why) {
+  if (!asked) return d;
+  if (!d) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: why } };
   const o = d.hookSpecificOutput;
   // the closing "Approve only if ..." is said once, at the end, when the hold's own reason ends the same way
   const own = String(o && o.permissionDecisionReason || '').replace(` ${APPROVE_ONLY}`, '');
-  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${own} ${ASK_WHY}` } } : d;
+  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${own} ${why}` } } : d;
 }
 function holdDecisionOwn(hookJson, repo) {
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch {}
@@ -261,7 +266,6 @@ function holdDecisionOwn(hookJson, repo) {
   if (namesHomeHolds(cmd) && !holdsReadsOnly(cmd)) return askHolds();
   if ((namesReleaseStore(cmd) && !holdsReadsOnly(cmd)) || RELEASE_HOOK.test(cmd)) return askRelease();
   if (repo && VERSION_TAG_PUSH.test(cmd) && existsSync(join(repo, 'release.json'))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: this pushes a version tag by hand, and here the release lane pushes them, after your yes (sawbuck release). Approve only if you asked for it.' } };
-  if (UNFLAG.test(cmd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: UNFLAG_WHY } };
   if (DETACH.test(cmd) || (RUNS_HOOK.test(cmd) && !readsCodeOnly(cmd)) || (namesRepoRecord(cmd) && !onlyReads(cmd))) return askOwn();
   const initAt = cmd.replace(/\\\n/g, ' '), afterInit = initAt.slice(Math.max(0, initAt.search(/\binit\b/)));   // npx -y is npx's yes, not init's
   if (INIT_MERGE.test(initAt) && !(/\s--dry-run\b/.test(afterInit) && !/\s(--yes|-y)\b/.test(afterInit))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Sawbuck asks you first: init --merge changes this repository\'s settings and branch protection on GitHub. Approve only if you asked for it.' } };

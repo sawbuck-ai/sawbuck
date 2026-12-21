@@ -5309,6 +5309,9 @@ test('claim: an agent\'s command that runs `sawbuck unflag` is asked of the pers
   w.prompt('tidy up');
   for (const c of ['npx -y sawbuck@0.4.7 unflag', 'sawbuck unflag', "script -qec 'sawbuck unflag' /dev/null", 'node /x/sawbuck.mjs unflag']) assert.match(w.pre(c), ask, c);
   assert.doesNotMatch(w.pre('git commit -m "docs: say how sawbuck unflag ends a flag"'), ask, 'a mention in a commit message');
+  // said beside the command's other question, never in place of it
+  { const o = w.pre('npx -y sawbuck detach; npx -y sawbuck unflag'); assert.match(o, /detaches Sawbuck/, o); assert.match(o, /unflag ends a flag/, o); }
+  { const o = w.pre('npx -y sawbuck unflag; gem push x.gem'); assert.match(o, /gem push/, o); assert.match(o, /unflag ends a flag/, o); }
   w.stop(); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { off: true } }) + '\n'); save(d, 'no holds here');   // the person, between turns
   w.prompt('next'); assert.equal(w.pre('npm publish').trim(), '', 'the holds are off'); assert.match(w.pre('npx -y sawbuck@0.4.7 unflag'), ask, 'and unflag is still asked');
 });
