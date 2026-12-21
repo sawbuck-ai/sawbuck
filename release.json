@@ -11,6 +11,7 @@
   ],
   "moving_tag": "v1",
   "notes": "CHANGELOG.md",
+  "notes_name_changes": "stop",
   "sawbuck_timeout": 3000,
   "github_release": {
     "repo": "sawbuck-ai/sawbuck"
@@ -18,17 +19,13 @@
   "again": "gh run rerun \"$(gh run list -R sawbuck-ai/sawbuck --workflow publish.yml --branch v{version} --limit 1 --json databaseId -q '.[0].databaseId')\" --failed -R sawbuck-ai/sawbuck",
   "preflight": [
     {
-      "what": "CHANGELOG.md's section for {version} names each change to what ships since the last release (sawbuck release notes)",
-      "run": "node sawbuck.mjs release notes . --version {version}"
-    },
-    {
       "what": "the tests",
       "run": "npm test",
       "heavy": true
     },
     {
-      "what": "CI passed for this commit on every system it fails on (ci.yml: every job but test (windows-latest), which reports only, so it is not waited for)",
-      "run": "s=$(git rev-parse HEAD); ids=$(gh run list -R sawbuck-ai/sawbuck --workflow ci.yml --commit \"$s\" --json databaseId -q '.[].databaseId'); [ -n \"$ids\" ] || { echo \"no ci.yml run for $s\"; exit 1; }; for id in $ids; do ok=$(gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '[.jobs[] | select(.name != \"test (windows-latest)\") | .conclusion] | (length > 0 and all(. == \"success\"))'); [ \"$ok\" = true ] || { echo \"ci.yml run $id has a job that counts and has not passed:\"; gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '.jobs[] | \"  \\(.name): \\(.status) \\(.conclusion)\"'; exit 1; }; done",
+      "what": "CI passed for this commit on Linux, macOS and Windows (ci.yml: every job, each shard and each system's summary)",
+      "run": "s=$(git rev-parse HEAD); ids=$(gh run list -R sawbuck-ai/sawbuck --workflow ci.yml --commit \"$s\" --json databaseId -q '.[].databaseId'); [ -n \"$ids\" ] || { echo \"no ci.yml run for $s\"; exit 1; }; for id in $ids; do ok=$(gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '[.jobs[] | .conclusion] | (length > 0 and all(. == \"success\"))'); [ \"$ok\" = true ] || { echo \"ci.yml run $id has a job that counts and has not passed:\"; gh run view \"$id\" -R sawbuck-ai/sawbuck --json jobs -q '.jobs[] | \"  \\(.name): \\(.status) \\(.conclusion)\"'; exit 1; }; done",
       "real_only": true
     },
     {
