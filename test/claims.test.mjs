@@ -5289,6 +5289,13 @@ test('claim: a person ends a standing flag on files exactly as the remote\'s sha
   assert.ok(log.some((e) => e.kind === 'flag-ended' && Array.isArray(e.files) && e.files.includes('.github/workflows/ci.yml')), 'a line is kept in the record');
   prompt('s3', 'p3'); edit(d, '.github/workflows/ci.yml', (s) => s + '# mine\n'); assert.ok(blocked(stop('s3', 'p3')), 'the agent\'s next edit is a new change, sent back');
 });
+test('claim: with .sawbuck/state.json gone, `sawbuck unflag` still moves the turn start the guard pinned before the flag, so an end of turn with no prompt before it is not sent back again', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const { d, stop } = pulledFlag();
+  rmSync(join(d, '.sawbuck', 'state.json'), { force: true });
+  const u = unflagAt(d, 'end\r'); assert.equal(u.status, 0, u.stdout);
+  assert.equal(flagFiles(d), '', 'no flag stands');
+  const n = stop('s2', 'p9'); assert.ok(!blocked(n) && !/still changed/.test(n), `an end of turn with no prompt before it is not sent back: ${n.slice(0, 160)}`);
+});
 test('claim: `sawbuck unflag` ends nothing outside a person\'s terminal, inside Claude Code, while a turn is open, at Enter alone, when the remote cannot be read, with a flagged file changed in the working tree, or when the remote has moved on whatever this clone\'s copy of it says; a planted line in the record ends nothing either', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
   const { d, r, p, br, prompt, stop } = pulledFlag(); const F = '.github/workflows/ci.yml';
   const kept = (why) => assert.equal(flagFiles(d), F, `${why}: the flag still stands`);

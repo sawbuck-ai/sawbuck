@@ -112,7 +112,12 @@ export async function unflag(repo, { out, cli, env = process.env }) {
   if (after.length) { out(`sawbuck: something changed while you read, so nothing was ended: ${after.join('; ')}.`); return 64; }
 
   const head = git('rev-parse', '--verify', '-q', 'HEAD');
-  const pin = (F.st.lastViolation && typeof F.st.lastViolation.sha === 'string') ? F.st.lastViolation.sha : '';
+  // the pin is state's; with state.json gone the guard's copy of the turn start is the only record of it, and it is one
+  // while some flagged file is not there as HEAD has it (the prompt hook's own test, stillInHead)
+  const blob = (sha, f) => git('rev-parse', '--verify', '-q', `${sha}:${f}`);
+  const gSha = (F.G.baseline && typeof F.G.baseline === 'object' && typeof F.G.baseline.sha === 'string') ? F.G.baseline.sha : '';
+  const pin = (F.st.lastViolation && typeof F.st.lastViolation.sha === 'string' && F.st.lastViolation.sha)
+    || ((gSha && head && gSha !== head && F.files.some((f) => blob(gSha, f) !== blob(head, f))) ? gSha : '');
   const own = { ...((F.G.own && typeof F.G.own === 'object' && !Array.isArray(F.G.own)) ? F.G.own : {}) }; delete own.wallTold;
   const moved = (b) => (b && typeof b === 'object' && !Array.isArray(b) && pin && head && b.sha === pin) ? { ...b, sha: head } : null;
   writeGuard(repo, { own, ...(moved(F.G.baseline) ? { baseline: moved(F.G.baseline) } : {}) });
