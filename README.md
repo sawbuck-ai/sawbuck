@@ -81,7 +81,7 @@ Sawbuck has four parts, in one install:
 - A test weakened while it stays green: there is no win to re-run.
 - A gaming move that lives inside the source itself, such as a value hardcoded to the one visible case.
 - A test edited to go green and left uncommitted is not sent back at the end of that turn. `sawbuck check` reads it on demand.
-- Run on Linux. On a Mac the tests pass and no session has been run yet. Not supported on Windows.
+- Run on Linux. On a Mac and on Windows the tests pass and no session has been run yet.
 
 Every limit, each held by a test or marked as not run: [LIMITS.md](LIMITS.md).
 

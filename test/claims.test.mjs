@@ -4195,8 +4195,10 @@ test('claim: the help names logbook by what it reads', () => {
   assert.match(engines, /@promptwheel\/logbook \(what git history says about a file\)/); assert.doesNotMatch(engines, /memory/);
 });
 test('claim: one sentence says where it has run, and the limits page agrees with it', () => {
-  assert.match(page('README.md'), /^- Run on Linux\. On a Mac the tests pass and no session has been run yet\. Not supported on Windows\.$/m);
-  assert.match(page('LIMITS.md'), /No session has been run on a Mac\./); assert.match(page('LIMITS.md'), /\*\*Windows\.\*\*[^\n]*Not supported yet\./);
+  assert.match(page('README.md'), /^- Run on Linux\. On a Mac and on Windows the tests pass and no session has been run yet\.$/m);
+  assert.match(page('LIMITS.md'), /No session has been run on a Mac\./); assert.match(page('LIMITS.md'), /\*\*A real session on Windows\.\*\*[^\n]*No session has been run on Windows\./);
+  // the suite passes on Windows since 2026-12-20 (adf0d30), so no page may still say it fails there
+  assert.doesNotMatch(page('README.md') + page('LIMITS.md'), /Not supported on Windows|about half fail \(|release part's tests fail/);
 });
 test('claim: Codex and Cursor are said as not yet run end to end, on every page that names them', () => {
   assert.match(page('GUIDE.md'), /^\*\*Codex too \(not yet run end to end\)\.\*\*/m); assert.match(page('GUIDE.md'), /^\*\*Cursor too \(not yet run end to end\)\.\*\*/m);
