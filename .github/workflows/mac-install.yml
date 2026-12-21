@@ -1,0 +1,38 @@
+name: mac-install
+# After each release, a Mac installs the version npm now serves, the way a person on a Mac gets it (npx, an empty home,
+# an empty folder), and runs its main commands: test/published-smoke.sh VERSION (--version, init, rank, contract, a
+# gamed test edit sent back, the source fixed passing, status). Nobody here has a Mac; GitHub's runners are the only one.
+# It reads and publishes nothing. By hand: gh workflow run mac-install.yml -f version=0.4.3
+on:
+  workflow_run:
+    workflows: [publish]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "a version npm serves, e.g. 0.4.3"
+        required: true
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    steps:
+      # the version from the input, else from the tag publish ran on (v0.4.3); anything else stops here
+      - id: v
+        env:
+          GIVEN: ${{ inputs.version }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          v="${GIVEN:-${TAG#v}}"
+          printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a version: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      # master's smoke test, not the tag's: the published package is what is under test
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bash test/published-smoke.sh "$V"
+        env:
+          V: ${{ steps.v.outputs.version }}
