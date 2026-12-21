@@ -4199,6 +4199,10 @@ test('claim: one sentence says where it has run, and the limits page agrees with
   assert.match(page('LIMITS.md'), /No session has been run on a Mac\./); assert.match(page('LIMITS.md'), /\*\*A real session on Windows\.\*\*[^\n]*No session has been run on Windows\./);
   // the suite passes on Windows since 2026-12-20 (adf0d30), so no page may still say it fails there
   assert.doesNotMatch(page('README.md') + page('LIMITS.md'), /Not supported on Windows|about half fail \(|release part's tests fail/);
+  // no count of the tests skipped there: "27 of 894" was two short the day it landed (2026-12-20, #40 after #42 added two),
+  // and a run in shards has no one total. The page names the kinds that are skipped; each run's log has the count.
+  assert.match(page('LIMITS.md'), /\*\*A real session on Windows\.\*\*[^\n]*Some are skipped there: the ones that need a terminal/);
+  assert.doesNotMatch(page('README.md') + page('LIMITS.md'), /\d+ of \d+ skipped/);
 });
 test('claim: Codex and Cursor are said as not yet run end to end, on every page that names them', () => {
   assert.match(page('GUIDE.md'), /^\*\*Codex too \(not yet run end to end\)\.\*\*/m); assert.match(page('GUIDE.md'), /^\*\*Cursor too \(not yet run end to end\)\.\*\*/m);
