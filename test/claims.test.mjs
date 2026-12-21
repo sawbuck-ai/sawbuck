@@ -5278,6 +5278,7 @@ const flagFiles = (d) => { try { return Object.keys((JSON.parse(readFileSync(joi
 test('claim: a person ends a standing flag on files exactly as the remote\'s shared branch has them with `sawbuck unflag` in their own terminal: shown what brought them first, they type end; the next turn is not sent back, and the agent\'s next edit is', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
   const { d, r, prompt, stop } = pulledFlag();
   assert.equal(flagFiles(d), '.github/workflows/ci.yml');
+  assert.match(sb(d, 'status').out, /you can also end it yourself, in your own terminal: .*unflag/, 'status names the command for a flag on files as the shared branch has them');
   const u = unflagAt(d, 'end\r'); const o = u.stdout || '';
   assert.equal(u.status, 0, o);
   assert.match(o, /\.github\/workflows\/ci\.yml/, 'it names the file'); assert.match(o, lit(r), 'and the remote it fetched'); assert.match(o, /ci: on pull requests too/, 'and the commit that brought it');
