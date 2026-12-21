@@ -53,7 +53,7 @@ export async function unflag(repo, { out, cli, env = process.env }) {
   };
   let F = flagged();
   if (!F.files.length) { out('sawbuck: no flag stands here. Nothing to end.'); return 0; }
-  if (turnOpen(F.G)) { out('sawbuck: a turn is open here, so nothing was ended. Run this again once the agent\'s turn has ended.'); return 64; }
+  if (turnOpen(F.G)) { out('sawbuck: a turn is open here, so nothing was ended. Run this again once the agent\'s turn has ended (a turn stopped with Esc stays open until the next one ends).'); return 64; }
 
   // the shared branch, as C71 names it: the remote's own default as this clone last saw it, else the branch's upstream
   const shared = (() => {
