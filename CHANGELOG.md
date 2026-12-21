@@ -2,6 +2,19 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.6 (2026-12-21): the notes name each change
+
+- **A release's notes name each change.** `sawbuck release request` stops when the notes' section for the version
+  leaves out a change to what ships since the last release: a merged pull request, by its number, or a commit of the
+  branch's own. A change that needs no line is named in a comment readers do not see (`<!-- covers: #12 -->`).
+  `sawbuck release notes <repo>` runs the check alone (#41, #47).
+- **`sawbuck init` says when it could not read the history.** Where Sawbuck's reader of git history failed, init said
+  the repository had no history yet. It now says the history could not be read, and why (#45).
+- **The tests pass on Windows,** on GitHub's Windows runner since 2026-12-20. LIMITS names the kinds of test skipped
+  there, and no session has been run on Windows yet (#40, #48).
+- **A release request's save waits when Windows refuses its lock for a moment.** It failed instead, in 7 of 150 rounds
+  of eight processes saving at once; 0 of 150 with the fix (#42).
+
 ## 0.4.5 (2026-12-20): one install
 
 - **`sawbuck init` at a terminal goes on past the contract:** it offers the merge step, then a release path, each with
