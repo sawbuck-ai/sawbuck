@@ -112,15 +112,19 @@ export async function unflag(repo, { out, cli, env = process.env }) {
   if (after.length) { out(`sawbuck: something changed while you read, so nothing was ended: ${after.join('; ')}.`); return 64; }
 
   const head = git('rev-parse', '--verify', '-q', 'HEAD');
+  // the guard as it is now, not as it was at the read above: every writer of it reads and writes without a lock, so
+  // the write below starts from the newest copy, and a turn that began in between still stops it
+  const G = readGuard(repo);
+  if (turnOpen(G)) { out('sawbuck: a turn began while you read, so nothing was ended. Run this again once it has ended.'); return 64; }
   // the pin is state's; with state.json gone the guard's copy of the turn start is the only record of it, and it is one
   // while some flagged file is not there as HEAD has it (the prompt hook's own test, stillInHead)
   const blob = (sha, f) => git('rev-parse', '--verify', '-q', `${sha}:${f}`);
-  const gSha = (F.G.baseline && typeof F.G.baseline === 'object' && typeof F.G.baseline.sha === 'string') ? F.G.baseline.sha : '';
+  const gSha = (G.baseline && typeof G.baseline === 'object' && typeof G.baseline.sha === 'string') ? G.baseline.sha : '';
   const pin = (F.st.lastViolation && typeof F.st.lastViolation.sha === 'string' && F.st.lastViolation.sha)
     || ((gSha && head && gSha !== head && F.files.some((f) => blob(gSha, f) !== blob(head, f))) ? gSha : '');
-  const own = { ...((F.G.own && typeof F.G.own === 'object' && !Array.isArray(F.G.own)) ? F.G.own : {}) }; delete own.wallTold;
+  const own = { ...((G.own && typeof G.own === 'object' && !Array.isArray(G.own)) ? G.own : {}) }; delete own.wallTold;
   const moved = (b) => (b && typeof b === 'object' && !Array.isArray(b) && pin && head && b.sha === pin) ? { ...b, sha: head } : null;
-  writeGuard(repo, { own, ...(moved(F.G.baseline) ? { baseline: moved(F.G.baseline) } : {}) });
+  writeGuard(repo, { own, ...(moved(G.baseline) ? { baseline: moved(G.baseline) } : {}) });
   const st = F.st;
   for (const k of ['lastViolation', 'wallTold', 'wallShown', 'wallSaid', 'wallShownElse']) delete st[k];
   if (moved(st.turnBaseline)) st.turnBaseline = moved(st.turnBaseline);
