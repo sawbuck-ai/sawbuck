@@ -32,7 +32,7 @@ const execFileSync = (cmd, args = [], o = {}) => {
   try { return execFileSyncAny(cmd, args, opts); } catch (e) { throw (e && e.code === 'ETIMEDOUT') ? didNotEnd(cmd, args, opts) : e; }
 };
 import { createServer } from 'node:http';
-import { realpathSync, renameSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
+import { realpathSync, renameSync, appendFileSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, readdirSync, statSync, lstatSync, chmodSync, symlinkSync, utimesSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, delimiter, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -5269,6 +5269,76 @@ test('claim: an agent\'s drafted reason shows on an editable line when the perso
   const t2 = atTerminal(d, ['check', '--allow'], 'my own words\r');
   assert.doesNotMatch(t2.stdout, /the spec changed/, `an old commit's draft is not shown: ${t2.stdout}`);
   assert.match(t2.stdout, /your reason: /, 'the person is asked for their own words'); assert.doesNotMatch(t2.stdout, /an agent drafted it/, 'with no draft offered');
+});
+
+// `sawbuck unflag` (his yes of 2026-12-21 to sawbuck-notes/proposed/PLAN-end-a-standing-flag.md). A flag stands until its
+// files are back as they were, and nobody reverts a change merged on purpose: ctxtree's flag of 12-06 sent every new
+// session back once, 20 and more of them. A person, in their own terminal and between turns, ends a flag whose files
+// are exactly as the remote's shared branch has them, fetched fresh, after being shown what brought them there. C71
+// stands: the wall itself still spares nothing, since nothing on the remote says who made a commit.
+const pulledFlag = () => {
+  const d = repo(true); const was = 'name: ci\non: push\njobs: {}\n', theirs = 'name: ci\non: [push, pull_request]\njobs: {}\n';
+  put(d, '.github/workflows/ci.yml', was); save(d, 'ci'); assert.equal(sb(d, 'contract').code, 0); save(d, 'sign');
+  const r = mkdtempSync(join(tmpdir(), 'claims-remote-')); git(r, 'init', '-q', '--bare'); const br = git(d, 'branch', '--show-current');
+  git(d, 'remote', 'add', 'origin', r); git(d, 'push', '-q', '-u', 'origin', br); git(r, 'symbolic-ref', 'HEAD', `refs/heads/${br}`); git(d, 'remote', 'set-head', 'origin', '-a');
+  const p = mkdtempSync(join(tmpdir(), 'claims-person-')); git(p, 'clone', '-q', r, '.'); put(p, '.github/workflows/ci.yml', theirs); save(p, 'ci: on pull requests too'); git(p, 'push', '-q');
+  assert.equal(sb(d, 'attach').code, 0);
+  const hook = (args, ev) => spawnSync(process.execPath, [CLI, ...args], { cwd: d, encoding: 'utf8', env: ENV, input: JSON.stringify(ev) }).stdout || '';
+  const prompt = (s, pid) => hook(['turn', '--hook', d], { hook_event_name: 'UserPromptSubmit', prompt: 'go on', session_id: s, prompt_id: pid, cwd: d });
+  const stop = (s, pid) => hook(['__hook', '--by', 'claude', '--stop'], { hook_event_name: 'Stop', cwd: d, session_id: s, prompt_id: pid });
+  prompt('s', 'p1'); git(d, 'pull', '-q', '--ff-only');
+  assert.ok(blocked(stop('s', 'p1')), 'the pulled file is flagged'); assert.ok(!blocked(stop('s', 'p1')), 'then told, and the turn ends');
+  return { d, r, p, br, prompt, stop };
+};
+const unflagAt = (d, keys, env = ENV) => spawnSync('script', ['-qec', [process.execPath, CLI, 'unflag'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env, input: keys, timeout: 120000 });
+const flagFiles = (d) => { try { return Object.keys((JSON.parse(readFileSync(join(d, '.git', 'sawbuck', 'guard.json'), 'utf8')).own || {}).wallTold || {}).sort().join(','); } catch { return ''; } };
+test('claim: a person ends a standing flag on files exactly as the remote\'s shared branch has them with `sawbuck unflag` in their own terminal: shown what brought them first, they type end; the next turn is not sent back, and the agent\'s next edit is', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const { d, r, prompt, stop } = pulledFlag();
+  assert.equal(flagFiles(d), '.github/workflows/ci.yml');
+  assert.match(sb(d, 'status').out, /you can also end it yourself, in your own terminal: .*unflag/, 'status names the command for a flag on files as the shared branch has them');
+  const u = unflagAt(d, 'end\r'); const o = u.stdout || '';
+  assert.equal(u.status, 0, o);
+  assert.match(o, /\.github\/workflows\/ci\.yml/, 'it names the file'); assert.match(o, lit(r), 'and the remote it fetched'); assert.match(o, /ci: on pull requests too/, 'and the commit that brought it');
+  assert.equal(flagFiles(d), '', 'no flag stands'); assert.doesNotMatch(sb(d, 'status').out, /still changed/, 'and status names none');
+  { const n = stop('s2', 'p9'); assert.ok(!blocked(n) && !/still changed/.test(n), `an end of turn with no prompt before it (a ! line) is not sent back: ${n.slice(0, 160)}`); }
+  prompt('s3', 'p2'); { const n = stop('s3', 'p2'); assert.ok(!blocked(n) && !/still changed/.test(n), `a new session's turn is neither sent back nor told: ${n.slice(0, 160)}`); }
+  const log = readFileSync(join(d, '.sawbuck', 'activity.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(log.some((e) => e.kind === 'flag-ended' && Array.isArray(e.files) && e.files.includes('.github/workflows/ci.yml')), 'a line is kept in the record');
+  prompt('s3', 'p3'); edit(d, '.github/workflows/ci.yml', (s) => s + '# mine\n'); assert.ok(blocked(stop('s3', 'p3')), 'the agent\'s next edit is a new change, sent back');
+});
+test('claim: with .sawbuck/state.json gone, `sawbuck unflag` still moves the turn start the guard pinned before the flag, so an end of turn with no prompt before it is not sent back again', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const { d, stop } = pulledFlag();
+  rmSync(join(d, '.sawbuck', 'state.json'), { force: true });
+  const u = unflagAt(d, 'end\r'); assert.equal(u.status, 0, u.stdout);
+  assert.equal(flagFiles(d), '', 'no flag stands');
+  const n = stop('s2', 'p9'); assert.ok(!blocked(n) && !/still changed/.test(n), `an end of turn with no prompt before it is not sent back: ${n.slice(0, 160)}`);
+});
+test('claim: `sawbuck unflag` ends nothing outside a person\'s terminal, inside Claude Code, while a turn is open, at Enter alone, when the remote cannot be read, with a flagged file changed in the working tree, or when the remote has moved on whatever this clone\'s copy of it says; a planted line in the record ends nothing either', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
+  const { d, r, p, br, prompt, stop } = pulledFlag(); const F = '.github/workflows/ci.yml';
+  const kept = (why) => assert.equal(flagFiles(d), F, `${why}: the flag still stands`);
+  { const x = sb(d, 'unflag'); assert.equal(x.code, 64, x.out); assert.match(x.out, /own terminal/, x.out); kept('no terminal'); }
+  { const x = unflagAt(d, 'end\r', { ...ENV, CLAUDECODE: '1' }); assert.equal(x.status, 64, x.stdout); assert.match(x.stdout, /own terminal/, x.stdout); kept('in Claude Code'); }
+  { const x = unflagAt(d, '\r'); assert.equal(x.status, 64, x.stdout); assert.match(x.stdout, /ci\.yml/, 'shown first'); kept('Enter alone'); }
+  prompt('s5', 'p5'); { const x = unflagAt(d, 'end\r'); assert.equal(x.status, 64, x.stdout); assert.match(x.stdout, /turn is open/, x.stdout); kept('a turn open'); }
+  stop('s5', 'p5'); stop('s5', 'p5');
+  git(d, 'remote', 'set-url', 'origin', join(r, 'gone')); { const x = unflagAt(d, 'end\r'); assert.equal(x.status, 64, x.stdout); kept('the remote unread'); } git(d, 'remote', 'set-url', 'origin', r);
+  edit(d, F, (s) => s + '# wip\n'); { const x = unflagAt(d, 'end\r'); assert.equal(x.status, 64, x.stdout); assert.match(x.stdout, /ci\.yml/, x.stdout); kept('changed in the working tree'); } git(d, 'checkout', '-q', '--', F);
+  put(p, F, 'name: ci\non: [push]\njobs: {}\n'); save(p, 'ci: push only'); git(p, 'push', '-q');
+  git(d, 'update-ref', `refs/remotes/origin/${br}`, 'HEAD');   // this clone's copy of the branch made to say HEAD's content
+  { const x = unflagAt(d, 'end\r'); assert.equal(x.status, 64, x.stdout); assert.match(x.stdout, /ci\.yml/, x.stdout); kept('the remote moved on'); }
+  appendFileSync(join(d, '.sawbuck', 'activity.jsonl'), JSON.stringify({ schema: 1, at: new Date().toISOString(), kind: 'flag-ended', files: [F] }) + '\n');
+  kept('a planted line'); assert.match(sb(d, 'status').out, /still changed/, 'and status still names it');
+});
+test('claim: an agent\'s command that runs `sawbuck unflag` is asked of the person first, holds on or off; a commit message that names it is not asked', () => {
+  const d = signed(true); const w = wired(d); const ask = /"permissionDecision":"ask"/;
+  w.prompt('tidy up');
+  for (const c of ['npx -y sawbuck@0.4.7 unflag', 'sawbuck unflag', "script -qec 'sawbuck unflag' /dev/null", 'node /x/sawbuck.mjs unflag']) assert.match(w.pre(c), ask, c);
+  assert.doesNotMatch(w.pre('git commit -m "docs: say how sawbuck unflag ends a flag"'), ask, 'a mention in a commit message');
+  // said beside the command's other question, never in place of it
+  { const o = w.pre('npx -y sawbuck detach; npx -y sawbuck unflag'); assert.match(o, /detaches Sawbuck/, o); assert.match(o, /unflag ends a flag/, o); }
+  { const o = w.pre('npx -y sawbuck unflag; gem push x.gem'); assert.match(o, /gem push/, o); assert.match(o, /unflag ends a flag/, o); }
+  w.stop(); put(d, 'sawbuck.config.json', JSON.stringify({ holds: { off: true } }) + '\n'); save(d, 'no holds here');   // the person, between turns
+  w.prompt('next'); assert.equal(w.pre('npm publish').trim(), '', 'the holds are off'); assert.match(w.pre('npx -y sawbuck@0.4.7 unflag'), ask, 'and unflag is still asked');
 });
 
 // The first read of 0.3.0 (sawbuck-public-wt/reader10-scratch). Each step was wrong before this round.

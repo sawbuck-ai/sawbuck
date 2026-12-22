@@ -19,6 +19,10 @@ export const ALLOW = /\b(sawbuck|promptwheel)(\.mjs)?\b[^|;&]*\s--allow\b/;
 // The folder of the same name in a person's home (~/.sawbuck/: their own holds, and what `rules` and `shape` gather)
 // is not a repo's record, and the plugin's own commands name it: never asked here.
 export const DETACH = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+detach\b/;
+// `sawbuck unflag` ends a flag the wall stands on (his yes of 2026-12-21): a person's call, made in their own terminal,
+// and the command refuses an agent's shell. Asked whether the outward holds are on or off, like --allow and detach.
+export const UNFLAG = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+unflag\b/;
+const UNFLAG_WHY = 'Sawbuck: unflag ends a flag Sawbuck holds on protected files. That is a person\'s call, made in their own terminal: run from here it refuses. Approve only if you asked for it, not the agent.';
 // 0.3.0: init --merge changes the repository's settings and branch protection on GitHub (the first read of 0.3.0)
 export const INIT_MERGE = /\bsawbuck(?:\.mjs)?["']?(?:@[\w.-]+)?["']?\s+init\b[^\n;&|]*\s--merge\b/;
 // Sawbuck's own end-of-turn check run by hand (0.2.9, his words of 2026-11-25 16:07): run with the agent's session, it
@@ -120,7 +124,6 @@ export const HOOKS_FILE = /(?:^|[^\w.-])\.(?:claude\/settings(?:\.local)?\.json|
 const HOOKS_WHY = "Sawbuck: this may change the hooks that run Sawbuck (Claude Code's settings, or the hooks files of Codex, Cursor or GitHub Copilot), which check each turn and ask you before outward commands. Approve only if you asked for it, not the agent.";
 const APPROVE_ONLY = 'Approve only if you asked for it, not the agent.';
 const ASK_WHY = 'Sawbuck: this sets a protected path to ask you in the session, instead of sending an agent\'s change back at the end of the turn. Approve only if you asked for it, not the agent.';
-const askSetsAsk = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ASK_WHY } });
 const askHooks = () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: HOOKS_WHY } });
 // the edit tools (Edit, Write and the like): a file under either folder
 export function ownRecordEdit(hookJson, repo) {
@@ -239,12 +242,18 @@ export function holdDecision(hookJson, repo) {
   const d = holdDecisionOwn(hookJson, repo);
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch { return d; }
   if (h.tool_name && h.tool_name !== 'Bash') return d;
-  if (!SETS_ASK.test(withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : ''))) return d;
-  if (!d) return askSetsAsk();
+  const cmd = withoutCommitMessages(h.tool_input && typeof h.tool_input.command === 'string' ? h.tool_input.command : '');
+  // unflag and contract --ask are said beside the call's own question, never in place of it: `sawbuck detach; sawbuck
+  // unflag` is asked with both reasons
+  return beside(beside(d, UNFLAG.test(cmd), UNFLAG_WHY), SETS_ASK.test(cmd), ASK_WHY);
+}
+function beside(d, asked, why) {
+  if (!asked) return d;
+  if (!d) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: why } };
   const o = d.hookSpecificOutput;
   // the closing "Approve only if ..." is said once, at the end, when the hold's own reason ends the same way
   const own = String(o && o.permissionDecisionReason || '').replace(` ${APPROVE_ONLY}`, '');
-  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${own} ${ASK_WHY}` } } : d;
+  return (o && o.permissionDecision === 'ask') ? { ...d, hookSpecificOutput: { ...o, permissionDecisionReason: `${own} ${why}` } } : d;
 }
 function holdDecisionOwn(hookJson, repo) {
   let h = {}; try { h = JSON.parse(hookJson || '{}'); } catch {}

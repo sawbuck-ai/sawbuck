@@ -89,6 +89,7 @@
     "release-hand.mjs",
     "gh-cmd.mjs",
     "private-write.mjs",
+    "unflag.mjs",
     "release/",
     "README.md",
     "GUIDE.md",

@@ -217,6 +217,10 @@ Usage:
                             Remove the hooks (no flag: whatever is wired here; --all: every repo). The
                             record stays, kept out of git status; --purge deletes it. --verify proves the
                             wiring is gone and names what is left. --dry-run lists what would go
+  sawbuck unflag [repo]     End a flag on protected files that are exactly as the remote's shared branch
+                            has them (fetched fresh): a change merged on purpose is never reverted, so
+                            its flag never ends by itself. Only in your own terminal, between turns; you
+                            see what brought the files there, then type end
   sawbuck status [repo]     The inventory: caught over time + debt accruing now + whether it is armed. --json
                             --log [-n N] for the recent checks, newest first
   sawbuck improve --attempt "<cmd>" [--target <measure>] [--label "<name>"] [--json]
@@ -349,6 +353,7 @@ const KNOWN = {
   attach: ['--user', '--shared', '--git', '--dry-run', '--claude', '--codex', '--gemini', '--opencode', '--cursor', '--github-copilot', '--no-words', '--words'],
   detach: ['--user', '--all', '--verify', '--purge', '--dry-run', '--claude', '--codex', '--gemini', '--opencode', '--cursor', '--github-copilot'],
   doctor: ['--all'],
+  unflag: [],
   status: ['--json', '--log', '-n', '--words'],
   steering: ['--json', '--all'],
   align: ['--since', '--json'],
@@ -356,7 +361,7 @@ const KNOWN = {
 const TRY_N = /^--try=\d{1,3}$/;   // contract --try=50: the number rides on the flag, so it is never read as the repo's path
 // --pull-request is the Action's own flag to the engine (0.8.20); check passes the rest of its flags on, not that one
 if (cmd === 'check' && rest.includes('--pull-request')) usage('unknown flag --pull-request for check');
-if (KNOWN[cmd]) { const bad = rest.filter((a) => a.startsWith('-') && !KNOWN[cmd].includes(a) && !(cmd === 'contract' && TRY_N.test(a)) && !(cmd === 'align' && /^--since=./.test(a))); if (bad.length) usage(`unknown flag ${bad.join(' ')} for ${cmd} (it takes ${KNOWN[cmd].filter((f) => f !== '--claude').join(', ')})`); }
+if (KNOWN[cmd]) { const bad = rest.filter((a) => a.startsWith('-') && !KNOWN[cmd].includes(a) && !(cmd === 'contract' && TRY_N.test(a)) && !(cmd === 'align' && /^--since=./.test(a))); if (bad.length) { const takes = KNOWN[cmd].filter((f) => f !== '--claude'); usage(`unknown flag ${bad.join(' ')} for ${cmd} (${takes.length ? `it takes ${takes.join(', ')}` : 'it takes no flags'})`); } }
 
 switch (cmd) {
   case 'contract': {
@@ -823,6 +828,7 @@ switch (cmd) {
     if (!dry && !git && !user && top) await alignOnAttach(top);
     break;
   }
+  case 'unflag': { const { unflag } = await import('./unflag.mjs'); process.exitCode = await unflag(repoRoot(), { out, cli: (a) => cli(a, process.env) }); break; }
   case 'detach': {
     const purge = flags.has('--purge');
     if (flags.has('--all')) detachAll(purge);

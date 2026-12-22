@@ -133,6 +133,9 @@ if (seen || catchesAllTime) {
       out.push(`           ${fs.join(', ')} ${one ? 'is' : 'are'} as ${ref} has ${one ? 'it' : 'them'}: if a pull brought ${one ? 'it' : 'them'}, the agent has nothing to undo`);
     }
     out.push(`           it ends when the file is back as it was (for a commit, git revert); a reason does not end it`);
+    // all of them as one shared branch has them when flagged: `unflag` can end it from a person's terminal (his yes of
+    // 2026-12-21); it checks the branch again, fetched fresh, before anything ends
+    { const refs = [...new Set(stillChanged.map((c) => c.shared || ''))]; if (refs.length === 1 && refs[0]) out.push(`           as ${refs[0]} has ${stillChanged.length === 1 ? 'it' : 'them'}, you can also end it yourself, in your own terminal: ${cli('unflag')}`); }
   }
   // what the hooks caught and nothing has settled yet (0.2.0): shown here for as long as it is open
   for (const o of openNow) {
