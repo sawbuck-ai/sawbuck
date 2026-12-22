@@ -5,7 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { bump } from '../release/init.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,4 +41,44 @@ test("the release's source carries the manifest (nothing marks it export-ignore)
   let out;
   try { out = execFileSync('git', ['-C', ROOT, 'check-attr', 'export-ignore', '--', 'gemini-extension.json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return; }   // not a git checkout
   assert.match(out, /export-ignore: (unspecified|unset)/, 'GitHub builds a release archive with git archive, which leaves out an export-ignore file');
+});
+
+function checkout(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'sawbuck-gemini-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  for (const f of ['release.json', 'package.json', 'package-lock.json', 'gemini-extension.json', 'scripts/pin-gemini.mjs'])
+    copyFileSync(join(ROOT, f), join(dir, f));
+  return dir;
+}
+
+test('a release bump moves the extension and its exact server pin together, including the next bump', (t) => {
+  const dir = checkout(t);
+  const [major, minor, patch] = pkg.version.split('.').map(Number);
+  for (const n of [patch + 1, patch + 2]) {
+    const next = [major, minor, n].join('.');
+    const result = bump(dir, next);
+    assert.ok(result.ok, result.said.join('\n'));
+    const expected = structuredClone(ext);
+    expected.version = next;
+    expected.mcpServers.sawbuck.args[1] = 'sawbuck@' + next;
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'gemini-extension.json'), 'utf8')), expected);
+  }
+  // only the two strings moved: the file keeps its layout from release to release
+  const end = [major, minor, patch + 2].join('.');
+  const raw = readFileSync(join(ROOT, 'gemini-extension.json'), 'utf8');
+  assert.equal(readFileSync(join(dir, 'gemini-extension.json'), 'utf8'), raw.replace(`"version": "${pkg.version}"`, `"version": "${end}"`).replace(`sawbuck@${pkg.version}`, `sawbuck@${end}`));
+});
+
+test('a release bump reports a stale or floating server pin without rewriting it', (t) => {
+  const dir = checkout(t);
+  const file = join(dir, 'gemini-extension.json');
+  const stale = structuredClone(ext);
+  stale.mcpServers.sawbuck.args[1] = 'sawbuck@latest';
+  const before = JSON.stringify(stale);
+  writeFileSync(file, before);
+  const result = bump(dir, pkg.version + '-test.1');
+  assert.equal(result.ok, false);
+  assert.match(result.said.join('\n'), /prepare.*exit/);
+  assert.equal(readFileSync(file, 'utf8'), before);
 });
