@@ -3,12 +3,12 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { kit } from './testkit.mjs';
 import { pauseCommand, release } from '../../release/lane.mjs';
 import { listed } from '../../release/automerge.mjs';
-import { held } from '../../release/state.mjs';
+import { held, heldElsewhere } from '../../release/state.mjs';
 
 const K = kit('automerge');
 const two = (x) => String(x).padStart(2, '0');
@@ -17,24 +17,27 @@ const at = (secs) => { const d = new Date(Date.now() + secs * 1000); return `${d
 // A stand-in gh for one GitHub: {repos: {slug: {allow, ignore, refuseOn, prs: [{number, auto, open}]}}} in gh.json.
 // `ignore` answers that many setting changes without applying them (C127); every call is kept in gh-said.
 const GH = join(K.T, 'gh.mjs'); const STATE = join(K.T, 'gh.json'); const SAID = join(K.T, 'gh-said');
-writeFileSync(GH, `import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+const LANE = join(K.HOME, '.local', 'state', 'release-lane');   // `pauseAt`: the release lane's pause begins during that step
+writeFileSync(GH, `import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 const a = process.argv.slice(2); appendFileSync(${JSON.stringify(SAID)}, a.join(' ') + '\\n');
 const st = JSON.parse(readFileSync(${JSON.stringify(STATE)}, 'utf8')); const save = () => writeFileSync(${JSON.stringify(STATE)}, JSON.stringify(st));
+const begins = (r, step) => { if (r.pauseAt === step) { mkdirSync(${JSON.stringify(LANE)}, { recursive: true }); writeFileSync(${JSON.stringify(join(LANE, 'paused.json'))}, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'began meanwhile' })); } };
 const R = (s) => st.repos[s] ?? (process.stderr.write('HTTP 404: Not Found\\n'), process.exit(1));
 if (a[0] === 'api' && a[1] === '--method') {
   const r = R(a[3].replace('repos/', '')); const on = a[5] === 'allow_auto_merge=true';
   if (on && r.refuseOn) { process.stderr.write('HTTP 403: refused\\n'); process.exit(1); }
-  if (r.ignore > 0) r.ignore--; else r.allow = on; save(); console.log(JSON.stringify({ allow_auto_merge: r.allow }));
+  if (r.ignore > 0) r.ignore--; else r.allow = on; save(); if (on) begins(r, 'setting'); console.log(JSON.stringify({ allow_auto_merge: r.allow }));
 } else if (a[0] === 'api') { console.log(JSON.stringify({ allow_auto_merge: R(a[1].replace('repos/', '')).allow })); }
 else if (a[0] === 'pr' && a[1] === 'list') {
   const r = R(a[a.indexOf('-R') + 1]);
-  console.log(JSON.stringify(r.prs.filter((p) => p.open).map((p) => ({ number: p.number, autoMergeRequest: p.auto ? { mergeMethod: p.auto } : null }))));
+  if (r.failList) process.exit(1); if (!r.allow) begins(r, 'list');
+  console.log(JSON.stringify(r.prs.filter((p) => p.open).map((p) => ({ number: p.number, headRefOid: a.includes('--json') && a[a.indexOf('--json') + 1].includes('headRefOid') ? p.head || 'a'.repeat(40) : undefined, autoMergeRequest: p.auto ? { mergeMethod: p.auto } : null }))));
 } else if (a[0] === 'pr' && a[1] === 'merge') {
   const r = R(a[a.indexOf('-R') + 1]); const p = r.prs.find((x) => x.number === Number(a[2]));
   if (a.includes('--disable-auto')) p.auto = null;
   else if (!r.allow) { process.stderr.write('Auto merge is not allowed for this repository\\n'); process.exit(1); }
   else p.auto = a.includes('--squash') ? 'SQUASH' : a.includes('--rebase') ? 'REBASE' : 'MERGE';
-  save();
+  save(); if (a.includes('--auto')) begins(r, 'merge');
 } else process.exit(2);
 `);
 const github = (repos) => { writeFileSync(STATE, JSON.stringify({ repos })); if (existsSync(SAID)) rmSync(SAID); };
@@ -117,3 +120,92 @@ test('pause merges lists, adds and drops; it takes only OWNER/REPO', async () =>
   assert.match((await run(pauseCommand, ['merges', 'drop', A], s)).said, /no longer touches o\/tool/);
   assert.equal((await run(pauseCommand, ['merges', 'drop'], s)).code, 64);
 });
+
+test('the framework pause holds back restoration after a local off and after expiry, even from the prompt hook', async () => {
+  const dir = join(K.HOME, '.local', 'state', 'release-lane'); mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'paused.json');
+  for (const manual of [true, false]) {
+    const s = K.store(); github({ [A]: repoA() });
+    await run(pauseCommand, ['merges', 'add', A], s);
+    await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+    writeFileSync(file, JSON.stringify({ until: Date.now() / 1000 + 3600, said: 'framework' }));
+    try {
+      if (manual) await run(pauseCommand, ['off'], s);
+      else { s.put('hold', 0, {}); await run(release, ['hook'], s); }
+      assert.equal(now()[A].allow, false); assert.ok(listed(s).off[A]);
+      assert.ok(!calls().some((l) => l.includes('--auto')));
+    } finally { rmSync(file, { force: true }); }
+    await run(pauseCommand, [], s);
+    assert.equal(now()[A].allow, true);
+  }
+});
+
+test('the standing pause uses Pacific weekdays, including summer, with a lift for one window', () => {
+  const dir = join(K.HOME, '.local', 'state', 'release-lane'); mkdirSync(dir, { recursive: true });
+  const f = join(dir, 'paused.json');
+  const rule = { days: '01234', zone: 'America/Los_Angeles', from: '07:00', to: '15:00' };
+  const check = (when, extra = {}) => {
+    writeFileSync(f, JSON.stringify({ standing: { ...rule, ...extra } }));
+    return heldElsewhere(K.ENV, Date.parse(when) / 1000);
+  };
+  try {
+    assert.equal(check('2026-12-18T14:59:59Z'), null);
+    assert.match(check('2026-12-18T15:00Z'), /standing rule/);
+    assert.equal(check('2026-12-18T23:00Z'), null);
+    assert.equal(check('2026-12-19T18:00Z'), null);
+    assert.match(check('2026-07-20T14:00Z'), /standing rule/);
+    assert.equal(check('2026-07-20T14:00Z', { off_until: Date.parse('2026-07-20T22:00Z') / 1000 }), null);
+    assert.match(check('2026-07-20T14:00Z', { zone: 'invalid' }), /cannot be read/);
+  } finally { rmSync(f, { force: true }); }
+});
+
+test('renewing a pause never requeues first, and a repository already off stays off', async () => {
+  for (const allow of [true, false]) {
+    const s = K.store(); github({ [A]: repoA({ allow }) });
+    await run(pauseCommand, ['merges', 'add', A], s);
+    await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+    s.put('hold', 0, {});
+    await run(pauseCommand, ['until', at(7200), '--said', 'renewed'], s);
+    assert.ok(!calls().some((l) => l.includes('--auto') || l.includes('allow_auto_merge=true')));
+    await run(pauseCommand, ['off'], s);
+    assert.equal(now()[A].allow, allow);
+    if (!allow) assert.ok(!calls().some((l) => l.includes('--auto') || l.includes('allow_auto_merge=true')));
+  }
+});
+
+test('a failed read waits, a changed head needs review, and the unchanged one is queued at its exact commit', async () => {
+  const s = K.store(); github({ [A]: repoA() });
+  await run(pauseCommand, ['merges', 'add', A], s);
+  await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+  const r = now()[A]; r.prs[0].head = 'b'.repeat(40); github({ [A]: { ...r, failList: true } });
+  await run(pauseCommand, ['off'], s);
+  assert.equal(now()[A].allow, false); assert.ok(listed(s).off[A]);
+  github({ [A]: r });
+  const o = await run(pauseCommand, [], s);
+  assert.match(o.said, /#1 changed/);
+  assert.deepEqual(now()[A].prs.map((p) => p.auto), [null, 'SQUASH', null]);
+  assert.ok(calls().some((l) => l.includes('--auto --squash --match-head-commit ' + 'a'.repeat(40))));
+  assert.deepEqual(listed(s).off, {});
+});
+
+// Reason: a review of 0.4.6 (2026-12-21) began a pause inside the setting's change: the pull request was queued again
+// all the same, and the record of what to put back was gone.
+for (const step of ['list', 'setting', 'merge']) {
+  test(`a pause that begins while auto-merge is being put back (${step}) leaves it off, the record kept, and its end puts it back`, async () => {
+    const s = K.store(); const file = join(LANE, 'paused.json'); github({ [A]: repoA() });
+    await run(pauseCommand, ['merges', 'add', A], s);
+    await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+    const kept = listed(s).off; github({ [A]: { ...now()[A], pauseAt: step } });
+    try {
+      const o = await run(pauseCommand, ['off'], s);
+      assert.match(o.said, step === 'list' ? /auto-merge stays off/ : /a pause began while auto-merge was being put back: it is off again/);
+      assert.equal(now()[A].allow, false); assert.deepEqual(now()[A].prs.map((p) => p.auto), [null, null, null]);
+      assert.equal(calls().filter((l) => l.includes('--auto')).length, step === 'merge' ? 1 : 0, calls().join('\n'));
+      assert.deepEqual(listed(s).off, kept);
+    } finally { rmSync(file, { force: true }); }
+    github({ [A]: { ...now()[A], pauseAt: undefined } });
+    await run(release, ['hook'], s);
+    assert.equal(now()[A].allow, true); assert.deepEqual(now()[A].prs.map((p) => p.auto), ['MERGE', 'SQUASH', null]);
+    assert.deepEqual(listed(s).off, {});
+  });
+}

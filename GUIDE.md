@@ -161,8 +161,9 @@ longer, never shorter; "pause off", typed by you, ends it.
 
 A pause can stop merges too. After its merge step, `sawbuck init` asks whether a pause takes the repository's pull
 requests out of auto-merge (or run `sawbuck pause merges add OWNER/REPO`). In a repository you listed, a pause takes each
-queued pull request out of auto-merge and turns auto-merge off; when it ends, auto-merge goes back on and those pull
-requests are put back in it. `sawbuck pause merges` shows the list.
+queued pull request out of auto-merge and turns auto-merge off. When it ends, auto-merge goes back on if it was on
+before, and each of those pull requests is put back in it if its commit is still the same; one that changed is named for
+you to look at. `sawbuck pause merges` shows the list.
 
 This is a record of your yes and a set of checks, not a lock: see [LIMITS](LIMITS.md#the-release-part).
 
