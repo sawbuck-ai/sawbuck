@@ -12,6 +12,14 @@ import { resolve } from 'node:path';
 // newest first; a client that asks for one of these gets it back, any other gets the newest (the spec's negotiation)
 export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
+// No `annotations` (MCP's hints about a tool), and that is on purpose. A call runs the repository's test command on
+// the agent's own edits, so the check cannot say readOnlyHint, nor destructiveHint and openWorldHint false: what a test
+// changes or calls is the repository's, and the check cannot promise for it. A client reads those hints to decide
+// whether a person is asked before the call. Codex 0.179.0 asks unless a tool says one of those two sets, and it starts
+// an MCP server outside its sandbox: a check that said "read-only" would let an agent run what it has just written
+// there with nobody asked. The spec's values for a hint that is left out (may change things, may reach outside) are
+// the true ones here, and whether to ask is the person's to settle in their own client. Measured:
+// proof-bench/codex-plugin-turn/RESULT-hints.md. Held by test/mcp.test.mjs.
 export const CHECK_TOOL = {
   name: 'check',
   title: 'Sawbuck check',
