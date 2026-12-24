@@ -77,6 +77,20 @@ test('mcp: it says what it is, and lists one tool, check, with no way to let a t
   for (const l of c.lines) assert.doesNotThrow(() => JSON.parse(l), `a line on stdout that is not the protocol: ${l}`);
 });
 
+// A client reads a tool's hints to decide whether a person is asked before the call (Codex 0.179.0 does not ask a tool
+// that says readOnlyHint, or destructiveHint and openWorldHint both false). A call runs the repository's tests on the
+// agent's edits, so none of those is true of the check: mcp.mjs, at CHECK_TOOL.
+test('mcp: the check tool claims no hint that would stop a client asking a person first', async () => {
+  const c = serve(repo());
+  await hello(c);
+  const [tool] = (await c.ask(2, 'tools/list')).result.tools;
+  const hints = tool.annotations || {};
+  assert.notEqual(hints.readOnlyHint, true, 'a call runs the repository\'s tests: the check is not read-only');
+  assert.notEqual(hints.destructiveHint, false, 'what a test deletes is the repository\'s: the check cannot say it only adds');
+  assert.notEqual(hints.openWorldHint, false, 'what a test calls is the repository\'s: the check cannot say it reaches nothing outside');
+  await c.close();
+});
+
 test('mcp: an agent that edits the test to pass is told it was gamed, and a source fix is verified, as check says', async () => {
   const d = repo();
   edit(d, 'test/add.test.js', (s) => s.replace('add(2,2),4', 'add(2,2),0')); save(d, 'make it pass');
