@@ -47,10 +47,26 @@ function checkout(t) {
   const dir = mkdtempSync(join(tmpdir(), 'sawbuck-gemini-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));
-  for (const f of ['release.json', 'package.json', 'package-lock.json', 'gemini-extension.json', 'scripts/pin-gemini.mjs'])
+  mkdirSync(join(dir, 'debt'));
+  for (const f of ['release.json', 'package.json', 'package-lock.json', 'gemini-extension.json', 'scripts/pin-gemini.mjs', 'debt/action.yml'])
     copyFileSync(join(ROOT, f), join(dir, f));
   return dir;
 }
+
+test('the debt action runs this release before and after two consecutive bumps', (t) => {
+  const dir = checkout(t);
+  const [major, minor, patch] = pkg.version.split('.').map(Number);
+  const action = () => readFileSync(join(dir, 'debt/action.yml'), 'utf8');
+  const original = action();
+  const command = (v) => `npx -y sawbuck@${v} debt `;
+  assert.equal(original.split(command(pkg.version)).length, 2, 'one debt command pinned to package.json');
+  for (const n of [patch + 1, patch + 2]) {
+    const next = [major, minor, n].join('.');
+    const result = bump(dir, next);
+    assert.ok(result.ok, result.said.join('\n'));
+    assert.equal(action(), original.replace(command(pkg.version), command(next)));
+  }
+});
 
 test('a release bump moves the extension and its exact server pin together, including the next bump', (t) => {
   const dir = checkout(t);
