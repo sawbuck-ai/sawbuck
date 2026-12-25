@@ -1,6 +1,6 @@
 {
   "name": "sawbuck",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Write down the rules your agent follows, and prove they held. A deterministic, zero-LLM check re-proves each win from the agent's source edits alone, so a test that went green by editing the test, grader, or config is sent back. For Claude Code, with Codex untested.",
   "type": "module",
   "license": "Apache-2.0",
@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@promptwheel/logbook": "0.11.3",
-    "promptwheel": "0.9.2"
+    "promptwheel": "0.9.4"
   },
   "files": [
     "sawbuck.mjs",
@@ -97,5 +97,5 @@
     "CHANGELOG.md",
     "CONTRACT.md"
   ],
-  "promptwheelAction": "216ed4895230cb84ae1403136c265173fb4eb7d3"
+  "promptwheelAction": "280a42a7ecf2d8c889cfd0119c2451dd92b4b0f5"
 }
