@@ -2,6 +2,21 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.8 (2026-12-25)
+
+- **When a flagged change is already merged, the message at the end of a turn says so** and names `sawbuck unflag`
+  (#58).
+- **The README and the guide give the line that installs the check in Gemini CLI** (#59).
+- **A new pause also cancels a merge that GitHub queued without confirming it.** Any it can't confirm is named for you
+  to check (#60).
+- **The pull request check runs the engine it names.** Since 0.4.4 it said v0.9.2 and ran v0.9.1. It now runs 0.9.4,
+  and a release stops if the two differ. If your workflow pins a commit marked v0.9.2, run `sawbuck status` to see
+  whether it needs updating (#62).
+- **The engine is 0.9.4.** A check with no time limit of its own now takes one from how long it ran before the change,
+  and one that was stopped at its limit says so.
+- **Two release commands saving the same record at once no longer lose one of the saves.** A command waiting its turn
+  could remove the lock another had just taken (#63).
+
 ## 0.4.7 (2026-12-25): end a standing flag yourself
 
 - **`sawbuck unflag` ends a flag on a change you merged on purpose.** Such a change is never reverted, so its flag
