@@ -5290,6 +5290,22 @@ const pulledFlag = () => {
   assert.ok(blocked(stop('s', 'p1')), 'the pulled file is flagged'); assert.ok(!blocked(stop('s', 'p1')), 'then told, and the turn ends');
   return { d, r, p, br, prompt, stop };
 };
+// ctxtree's owner, 2026-12-25, of merges they had made and the agent pulled: "this wording is off for a change we are
+// trying to make right?" The send-back said all of it changed in that turn, to undo it, and to loosen the rule.
+test('claim: a send-back where every flagged file is as the shared branch has it says so, tells what stood from what is new, and names unflag, with no word to undo the merge or change the rule; an edit of the agent\'s own beside them is still told to be undone', () => {
+  const { d, p, br, prompt, stop } = pulledFlag(); const F = '.github/workflows/ci.yml';
+  put(p, '.npmrc', 'registry=https://example.invalid/\n'); save(p, 'our own registry'); git(p, 'push', '-q');
+  prompt('s', 'p2'); git(d, 'pull', '-q', '--ff-only');
+  const back = stop('s', 'p2'); assert.ok(blocked(back), 'the turn is still sent back'); const { reason } = JSON.parse(back);
+  assert.match(reason, /registry-config-frozen/); assert.match(reason, /workflows-frozen/);
+  assert.match(reason, lit(`as origin/${br} has them: if a pull brought them, they are not yours to undo.`));
+  assert.match(reason, new RegExp(`Flagged before now: ${lit(F).source} \\(since 20\\d\\d-\\d\\d-\\d\\d\\)\\. New: \\.npmrc\\.`));
+  assert.match(reason, /they can end the flag in their own terminal, between turns: \S.*unflag\./);
+  assert.doesNotMatch(reason, /changed in this turn|undo it|reverting the change|change the rule|revert the path|check --allow/);
+  assert.ok(!blocked(stop('s', 'p2')), 'once');
+  prompt('s', 'p3'); put(d, F, 'name: ci\non: workflow_dispatch\njobs: {}\n');
+  const own = stop('s', 'p3'); assert.ok(blocked(own)); assert.match(own, /If you made this change: undo it/); assert.doesNotMatch(own, /unflag/);
+});
 const unflagAt = (d, keys, env = ENV) => spawnSync('script', ['-qec', [process.execPath, CLI, 'unflag'].map(shq).join(' '), '/dev/null'], { cwd: d, encoding: 'utf8', env, input: keys, timeout: 120000 });
 const flagFiles = (d) => { try { return Object.keys((JSON.parse(readFileSync(join(d, '.git', 'sawbuck', 'guard.json'), 'utf8')).own || {}).wallTold || {}).sort().join(','); } catch { return ''; } };
 test('claim: a person ends a standing flag on files exactly as the remote\'s shared branch has them with `sawbuck unflag` in their own terminal: shown what brought them first, they type end; the next turn is not sent back, and the agent\'s next edit is', { skip: !hasScript && 'needs util-linux script for a terminal' }, () => {
