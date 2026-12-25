@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readdirSync, existsSync, rmSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readdirSync, existsSync, readFileSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -81,6 +81,22 @@ test('put: processes saving the same request at once lose no state, and the file
   assert.equal(states.length, 80);
   assert.equal(new Set(states).size, 80);
   assert.ok(s.get('req', i).by !== undefined);
+});
+
+// Reason (2026-12-25, the Windows check of sawbuck#60): the test above kept 78 of 80. A waiter read the lock, its holder
+// left and another process took it, and the waiter, finding the first one gone, removed the lock of the second. The
+// swap is made here at that very moment, so it happens every time and on every system.
+test('put: a lock taken by a live process while its last holder is looked for is not removed', () => {
+  const dir = fresh(); const s = openStore(dir, { lockMs: 200 }); const i = s.reserve('req');
+  const lock = join(dir, `req-${i}.json.lock`);
+  const gone = spawnSync(process.execPath, ['-e', '']).pid; writeFileSync(lock, String(gone));
+  const kill = process.kill; let swapped = 0;
+  process.kill = (pid, sig) => { if (pid === gone) { swapped++; writeFileSync(lock, String(process.pid)); } return kill.call(process, pid, sig); };
+  try { assert.throws(() => s.put('req', i, { id: i }, 'asked'), /is held by process/); } finally { process.kill = kill; }
+  assert.equal(swapped, 1); assert.equal(readFileSync(lock, 'utf8'), String(process.pid), 'the live lock is still there');
+  assert.equal(s.get('req', i), null, 'nothing was saved');
+  writeFileSync(lock, String(gone)); s.put('req', i, { id: i }, 'asked');   // one truly left behind is still taken away
+  assert.deepEqual(s.get('req', i), { id: i }); assert.deepEqual(readdirSync(dir), [`req-${i}.json`]);
 });
 
 // A folder's permission bits stand in for Windows' refusal on the systems that have them; root is refused nothing.

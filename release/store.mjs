@@ -10,7 +10,7 @@
 //    never half of one; the save holds `<file>.lock` meanwhile, so two saves of one document lose neither's state.
 //  - A document that is reserved and not yet written, or cleared ({}), reads as null, as the lane's empty row did.
 //  - A broken document stops the read, naming its file: a request read as missing could be asked again and tagged twice.
-import { mkdirSync, openSync, writeSync, fsyncSync, closeSync, readFileSync, renameSync, readdirSync, unlinkSync, statSync } from 'node:fs';
+import { mkdirSync, openSync, writeSync, fsyncSync, closeSync, readFileSync, renameSync, readdirSync, unlinkSync, statSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -43,6 +43,21 @@ function replace(from, to) {
 function writeWhole(path, text, flag) {
   const fd = openSync(path, flag);
   try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+// Take away a lock its holder left behind: only the very file that was judged, and one process at a time. Between a
+// waiter's read of the lock and its look at the holder, that holder can leave and another process take the lock: an
+// unlink by path alone then removes the live one, two saves run at once and one loses its state (78 of 80 kept, the
+// Windows check of sawbuck#60, 2026-12-25).
+function clearLeft(lock, seen) {
+  const turn = lock + '.take';
+  try { writeWhole(turn, String(process.pid), 'wx'); } catch {
+    try { if (Date.now() - statSync(turn).mtimeMs > 5000) unlinkSync(turn); } catch { /* gone meanwhile */ }   // its taker died
+    return;
+  }
+  try {
+    if (statSync(lock).mtimeMs === seen.mtimeMs && readFileSync(lock, 'utf8') === seen.text) unlinkSync(lock);
+  } catch { /* gone, or refused for a moment: the caller tries again */ } finally { try { unlinkSync(turn); } catch { /* already gone */ } }
 }
 
 /** The store in `dir` (made on first use). lockMs: how long a save waits on another's lock before it says so.
@@ -87,8 +102,11 @@ export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Dat
         }
       }
       refused = 0;
-      let holder = NaN, age = 0;
-      try { holder = Number(readFileSync(lock, 'utf8')); age = Date.now() - statSync(lock).mtimeMs; } catch (e) {
+      let holder = NaN, age = 0, seen = null;
+      try {
+        const { mtimeMs } = statSync(lock); const text = readFileSync(lock, 'utf8');
+        seen = { mtimeMs, text }; holder = Number(text); age = Date.now() - mtimeMs;
+      } catch (e) {
         if (e.code === 'ENOENT' && Date.now() < end) continue;   // gone meanwhile: it is tried again at once
         // There and not read (another user's lock, or one on its way out): held, by a process not known. Waited on
         // below like any held lock, where before this went round with no pause and no end.
@@ -96,8 +114,8 @@ export function openStore(dir = defaultDir(), { lockMs = 30_000, now = () => Dat
       }
       // A holder that is gone left it behind; so did one killed before it wrote its number (empty, a few seconds old).
       if ((Number.isInteger(holder) && holder > 0 && !alive(holder)) || (!holder && age > 5000)) {
-        try { unlinkSync(lock); } catch { /* another took it over first */ }
-        continue;
+        clearLeft(lock, seen);
+        if (!existsSync(lock)) continue;
       }
       if (Date.now() >= end) throw new Error(`store: ${path} is held by process ${holder || '?'} (its lock ${lock}); waited ${lockMs} ms`);
       pause(10 + Math.floor(Math.random() * 20));
