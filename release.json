@@ -35,6 +35,10 @@
       "run": "node -e \"const d=require('./package.json').dependencies; for (const [n,v] of Object.entries(d)) console.log(n+'@'+v)\" | while read -r p; do test \"$(npm view \"$p\" version 2>/dev/null)\" = \"${p##*@}\" || { echo \"npm does not serve $p\"; exit 1; }; done"
     },
     {
+      "what": "the check on pull requests runs the engine it names: promptwheelAction and action.yml are the commit of the pinned engine's tag",
+      "run": "v=$(node -p \"require('./package.json').dependencies.promptwheel\"); a=$(node -p \"require('./package.json').promptwheelAction\"); t=$(git ls-remote https://github.com/promptwheel-ai/promptwheel \"refs/tags/v$v\" \"refs/tags/v$v^{}\" | tail -1 | cut -f1); [ -n \"$t\" ] || { echo \"no tag v$v on promptwheel-ai/promptwheel\"; exit 1; }; [ \"$a\" = \"$t\" ] || { echo \"package.json's promptwheelAction is $a, but the engine it pins, v$v, is $t\"; exit 1; }; grep -q \"promptwheel-ai/promptwheel@$t\" action.yml || { echo \"action.yml does not run the engine at $t (v$v)\"; exit 1; }"
+    },
+    {
       "what": "the pack check, as prepare runs it: the packed sawbuck, engine and logbook install together, then the live checks, every claim and the suite in the runner's layout on them (trommel/scripts/pack-check.sh; reads the three checkouts under ~/IdeaProjects)",
       "run": "test \"$(git -C ~/IdeaProjects/sawbuck-public rev-parse HEAD)\" = \"$(git rev-parse HEAD)\" || { echo \"the pack check packs ~/IdeaProjects/sawbuck-public, which is not at this commit: move it here first and install what it pins (cd ~/IdeaProjects/sawbuck-public && git merge --ff-only origin/master && npm ci)\"; exit 1; }; bash ~/IdeaProjects/trommel/scripts/pack-check.sh",
       "heavy": true
