@@ -4,6 +4,7 @@
   "remote": "origin",
   "branch": "master",
   "version": "node -p \"require('./package.json').version\"",
+  "versions": ["package.json", "debt/action.yml"],
   "prepare": ["node scripts/pin-gemini.mjs {old}"],
   "tag": "v{version}",
   "ships": "npm pack --dry-run 2>&1",
