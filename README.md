@@ -17,6 +17,8 @@ Run `claude update` first: the plugin needs a current Claude Code.
 
 The first time you open a git repository with no rules, Claude finishes your task and offers once to add them. Say yes: it writes the rule, sets your protected paths, and watches every turn: protected paths at the end of each turn, each commit re-proved from the source.
 
+In Gemini CLI: `gemini extensions install https://github.com/sawbuck-ai/sawbuck` (the check alone).
+
 Or from the command line:
 
 ```sh
