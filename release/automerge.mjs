@@ -144,16 +144,32 @@ export function switchOn(store, opts = {}) {
       why = paused();
     }
     if (why) {
-      const stuck = back.filter((p) => !gh(['pr', 'merge', String(p.number), '-R', slug, '--disable-auto'], opts).ok);
+      // A failed reply does not tell us whether GitHub queued the pull
+      // request. Undo every restore we attempted, including uncertain ones.
+      const cancel = (p) => gh(['pr', 'merge', String(p.number), '-R', slug, '--disable-auto'], opts).ok;
+      const stuck = [...back, ...lost].filter((p) => !cancel(p));
       const off = setting(slug, false, opts);
+      // A timed-out restore can land after the first cancellation. Read back
+      // once after the setting change. Never repeat an unconfirmed cancel,
+      // act on a different head or treat a missing PR as proof of removal.
+      const uncertain = lost.filter((p) => !stuck.includes(p));
+      if (uncertain.length) {
+        const after = openPulls(slug, opts);
+        for (const p of uncertain) {
+          const current = after.prs.find((q) => q.number === p.number);
+          if (after.err || current?.headRefOid !== p.head) { stuck.push(p); continue; }
+          if (current.autoMergeRequest === null) continue;
+          if (current.autoMergeRequest?.mergeMethod !== p.method || !cancel(p)) stuck.push(p);
+        }
+      }
       said.push(`${slug}: a pause began while auto-merge was being put back: ${off ? `it could not be turned off again (${off}): turn it off under Settings, General` : 'it is off again until that pause ends'}; ${why}`);
-      if (stuck.length) said.push(`${slug}: ${nums(stuck)} could not be taken out of auto-merge again: they may have merged, or may still merge during the pause`);
+      if (stuck.length) said.push(`${slug}: could not confirm removal of ${nums(stuck)} from auto-merge: they may have merged, or may still merge during the pause`);
       break;
     }
     letGo(slug);
     said.push(`${slug}: auto-merge is back on${back.length ? `; ${nums(back)} put back in auto-merge` : ''}`);
     if (changed.length) said.push(`${slug}: ${nums(changed)} changed during the pause, or its commit was not kept: look at it, then put it back yourself (gh pr merge --auto)`);
-    if (lost.length) said.push(`${slug}: ${nums(lost)} could not be put back in auto-merge: do it yourself (gh pr merge --auto)`);
+    if (lost.length) said.push(`${slug}: could not confirm auto-merge for ${nums(lost)}: check GitHub before trying again`);
   }
   return said;
 }
