@@ -574,6 +574,16 @@ if (stop && !process.env.SAWBUCK_NO_ENFORCE) {
     if (fresh) {
     wallLine = '';
     saveState('back');
+    // Every flagged file is as the shared branch has it (ctxtree's owner, 2026-12-25: "this wording is off for a change we
+    // are trying to make right?"). The words for an agent's own edit were said for merges the owner had made: that all of
+    // it changed in this turn, to undo it, and to loosen the rule just tightened. The turn still goes back once (C71: nothing on the
+    // remote says who made a commit). Kept to the case with nothing of the person's to put back and no gamed commit.
+    if (nf > 0 && asShared.length === nf && !keepApproved.length && !overwrote.length && !mine) {
+      const rules = [...new Set(hits.map((h) => `"${h.name}"${h.reason ? ' (' + h.reason + ')' : ''}`))];
+      const stood = hitFiles.filter((f) => toldBefore[f] && toldNow[f] && toldNow[f].at !== now), isNew = hitFiles.filter((f) => !stood.includes(f));
+      const since = stood.length ? ` Flagged before now: ${stood.map((f) => `${f} (since ${String(toldNow[f].at).slice(0, 10)})`).join(', ')}.${isNew.length ? ` New: ${isNew.join(', ')}.` : ''}` : '';
+      wallSend(`Sawbuck: ${nf} protected file${nf === 1 ? ' is' : 's are'} flagged, by the contract's rule${rules.length === 1 ? '' : 's'} ${rules.join('; ')}.${pulledAgent}${since}${wallMax === 1 ? ' You are sent back for it once.' : ''} Undo nothing, leave the contract as it is, and tell the person in one line. If you made any of these changes yourself, say which: whether it stays is theirs to decide. If they merged it on purpose, they can end the flag in their own terminal, between turns: ${cli('unflag')}.${spared}${upgrade}`);
+    }
     wallSend(`Sawbuck: a protected path in the contract was changed in this turn: ${desc}.${pulledAgent}${approvedFirst}${wallMax === 1 ? ' You are sent back for it once.' : ''} A reason does not end this, whoever gives it; reverting the change does (for a commit, git revert). If you made this change: undo it and make the fix elsewhere, and do not revert anything you did not change. If the person wants the change, they make it themselves, in their editor or another terminal between your turns; a line they type with ! in this session reads as yours. If the fix can't be made elsewhere, say what you would change and why, and leave it to the person.${person} If you made none of these changes: undo nothing and stop, and tell the person so in one line; once a turn has run to its end after the revert, the same change made in their editor before the next prompt is theirs.${spared}${restore}${accept}${upgrade}${alsoGamed}`);
     }
     saveState();   // told, and a gamed test of this turn goes on to its own send-back below, its last line naming this one too
