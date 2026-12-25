@@ -181,7 +181,8 @@ export async function pauseCommand(args, io = {}) {
   const store = io.store ?? openStore(defaultDir(env)); const tell = (ls) => { for (const l of ls) out(`sawbuck pause: ${l}`); };
   const opts = { ...io, env, store, onPause: (doc) => tell(switchFor(store, doc, { ...io, env })) };
   try {
-    tell(catchUp(store, { ...io, env }));
+    // `until` and `off` settle auto-merge themselves: putting it back first, even briefly, could merge a ready pull request
+    if (args[0] !== 'until' && args[0] !== 'off') tell(catchUp(store, { ...io, env }));
     if (args[0] === 'merges') {
       if (args.length === 3 && args[1] === 'add') { out(`sawbuck pause: ${remember(store, args[2])}`); return 0; }
       if (args.length === 3 && args[1] === 'drop') { out(`sawbuck pause: ${forget(store, args[2])}`); return 0; }

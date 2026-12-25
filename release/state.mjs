@@ -52,6 +52,29 @@ export function held(store, now = Date.now() / 1000) {
   return `releases are paused until ${when(h.until)}, in the owner's words "${h.said}": nothing is tagged or published before then`;
 }
 
+// The framework writes the weekly rule as well as a one-off deadline. Use its zone and Monday-based
+// weekdays, even on a machine whose clock is in another zone. A lift lasts through this window's end.
+function standingPause(rule, now) {
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (typeof rule.days !== 'string' || !/^[0-6]+$/.test(rule.days) || !clock.test(rule.from) || !clock.test(rule.to) || rule.from >= rule.to ||
+      !rule.zone || !Number.isFinite(rule.off_until ?? 0)) throw new Error('invalid standing pause');
+  const format = new Intl.DateTimeFormat('en-GB', { timeZone: rule.zone, year: 'numeric', month: '2-digit',
+    day: '2-digit', weekday: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+  const local = (t) => {
+    const fields = Object.fromEntries(format.formatToParts(t * 1000).map((p) => [p.type, p.value]));
+    return { day: `${fields.year}-${fields.month}-${fields.day}`, time: `${fields.hour}:${fields.minute}`,
+      weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(fields.weekday) };
+  };
+  const d = local(now);
+  if (d.weekday < 0) throw new Error('unrecognized weekday');
+  if (!rule.days.includes(String(d.weekday)) || d.time < rule.from || d.time >= rule.to) return null;
+  if (rule.off_until > now) {
+    const lift = local(rule.off_until);
+    if (lift.day > d.day || (lift.day === d.day && lift.time >= rule.to)) return null;
+  }
+  return `releases are paused until ${d.day} ${rule.to} ${rule.zone} by the release lane's standing rule: nothing is tagged or published before then`;
+}
+
 /** The pause of the release lane this part was ported from, where its file exists on this machine
  * (~/.local/state/release-lane/paused.json: {until, said}, or {} for none): while both run side by side, a pause set
  * there holds here too. Only that file is read. One that cannot be read holds as well: a pause is not guessed away. */
@@ -62,7 +85,11 @@ export function heldElsewhere(env = process.env, now = Date.now() / 1000) {
     return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`;
   }
   let d; try { d = JSON.parse(text); } catch { return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`; }
-  if (!d || typeof d.until !== 'number' || now >= d.until) return null;
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !Number.isFinite(d.until ?? 0)) return `the release lane's pause file cannot be read (${p}): nothing is tagged or published until it can be`;
+  if (now >= (d.until ?? 0)) {
+    try { return d.standing ? standingPause(d.standing, now) : null; }
+    catch { return `the release lane's standing pause cannot be read (${p}): nothing is tagged or published until it can be`; }
+  }
   return `releases are paused until ${when(d.until)} in the release lane on this machine, in the owner's words "${d.said ?? ''}" (${p}): nothing is tagged or published before then; it ends at its time, or with "hold off" typed by you in a session where the release lane's hook runs, or release-lane hold off in a terminal of your own`;
 }
 
