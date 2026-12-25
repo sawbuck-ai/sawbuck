@@ -2,6 +2,21 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## 0.4.7 (2026-12-25): end a standing flag yourself
+
+- **`sawbuck unflag` ends a flag on a change you merged on purpose.** Such a change is never reverted, so its flag
+  never ended, and every new session was sent back once for it. The command ends it only when every flagged file is
+  exactly as the remote's shared branch has it, fetched fresh. It runs only in your own terminal, between turns: it
+  shows what brought the files there, and you type `end`. `sawbuck status` names it where it could apply. LIMITS says
+  what it cannot tell (#50).
+- **A pause that begins while auto-merge is being put back stops it.** Auto-merge goes off again, and the list of pull
+  requests to put back is kept for the next try. When a pause ends, auto-merge goes back on only if it was on before,
+  and a pull request goes back in only at the commit it had; one that changed is named for you to look at (#54).
+- **This repository is a Gemini CLI extension:** its manifest starts `sawbuck mcp`, the check as one MCP tool (#52).
+- **Each release moves every pin to its own version:** the extension's and the debt action's now change with the
+  package's (#53, #56).
+<!-- covers: #55 -->
+
 ## 0.4.6 (2026-12-21): the notes name each change
 
 - **A release's notes name each change.** `sawbuck release request` stops when the notes' section for the version

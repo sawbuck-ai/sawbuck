@@ -1,11 +1,11 @@
 {
   "name": "sawbuck",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Write down the rules your agent follows, and prove they held.",
   "mcpServers": {
     "sawbuck": {
       "command": "npx",
-      "args": ["-y", "sawbuck@0.4.6", "mcp"]
+      "args": ["-y", "sawbuck@0.4.7", "mcp"]
     }
   }
 }
