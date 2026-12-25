@@ -26,6 +26,15 @@ const R = (s) => st.repos[s] ?? (process.stderr.write('HTTP 404: Not Found\\n'),
 if (a[0] === 'api' && a[1] === '--method') {
   const r = R(a[3].replace('repos/', '')); const on = a[5] === 'allow_auto_merge=true';
   if (on && r.refuseOn) { process.stderr.write('HTTP 403: refused\\n'); process.exit(1); }
+  // A restore sent earlier arrives after the first cancellation.
+  if (!on && r.deferred) {
+    const p = r.prs.find((x) => x.number === r.deferred.number);
+    p.auto = r.deferred.method; delete r.deferred;
+    if (r.readback === 'unavailable') r.failList = true;
+    if (r.readback === 'new head') p.head = 'b'.repeat(40);
+    if (r.readback === 'different method') p.auto = 'SQUASH';
+    if (r.readback === 'closed') p.open = false;
+  }
   if (r.ignore > 0) r.ignore--; else r.allow = on; save(); if (on) begins(r, 'setting'); console.log(JSON.stringify({ allow_auto_merge: r.allow }));
 } else if (a[0] === 'api') { console.log(JSON.stringify({ allow_auto_merge: R(a[1].replace('repos/', '')).allow })); }
 else if (a[0] === 'pr' && a[1] === 'list') {
@@ -34,10 +43,16 @@ else if (a[0] === 'pr' && a[1] === 'list') {
   console.log(JSON.stringify(r.prs.filter((p) => p.open).map((p) => ({ number: p.number, headRefOid: a.includes('--json') && a[a.indexOf('--json') + 1].includes('headRefOid') ? p.head || 'a'.repeat(40) : undefined, autoMergeRequest: p.auto ? { mergeMethod: p.auto } : null }))));
 } else if (a[0] === 'pr' && a[1] === 'merge') {
   const r = R(a[a.indexOf('-R') + 1]); const p = r.prs.find((x) => x.number === Number(a[2]));
+  if (a.includes('--disable-auto') && r.refuseUndo === p.number) process.exit(1);
   if (a.includes('--disable-auto')) p.auto = null;
   else if (!r.allow) { process.stderr.write('Auto merge is not allowed for this repository\\n'); process.exit(1); }
   else p.auto = a.includes('--squash') ? 'SQUASH' : a.includes('--rebase') ? 'REBASE' : 'MERGE';
-  save(); if (a.includes('--auto')) begins(r, 'merge');
+  if (a.includes('--auto') && r.deferReply === p.number) {
+    r.deferred = { number: p.number, method: p.auto };
+    p.auto = null; save(); begins(r, 'merge'); process.exit(1);
+  }
+  save(); if (a.includes('--auto') && (!r.pauseNumber || r.pauseNumber === p.number)) begins(r, 'merge');
+  if (a.includes('--auto') && r.loseReply === p.number) process.exit(1);
 } else process.exit(2);
 `);
 const github = (repos) => { writeFileSync(STATE, JSON.stringify({ repos })); if (existsSync(SAID)) rmSync(SAID); };
@@ -186,6 +201,76 @@ test('a failed read waits, a changed head needs review, and the unchanged one is
   assert.deepEqual(now()[A].prs.map((p) => p.auto), [null, 'SQUASH', null]);
   assert.ok(calls().some((l) => l.includes('--auto --squash --match-head-commit ' + 'a'.repeat(40))));
   assert.deepEqual(listed(s).off, {});
+});
+
+// GitHub can queue a pull request and then lose the reply. The repository
+// setting alone does not remove it from the queue.
+test('a pause cancels a queued restore even when its reply was lost', async () => {
+  const s = K.store(); const file = join(LANE, 'paused.json'); github({ [A]: repoA() });
+  await run(pauseCommand, ['merges', 'add', A], s);
+  await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+  const kept = listed(s).off;
+  github({ [A]: { ...now()[A], pauseAt: 'merge', loseReply: 1 } });
+  try {
+    await run(pauseCommand, ['off'], s);
+    assert.equal(now()[A].allow, false);
+    assert.deepEqual(now()[A].prs.map((p) => p.auto), [null, null, null]);
+    assert.equal(calls().filter((l) => l.includes('--auto')).length, 1);
+    assert.deepEqual(listed(s).off, kept);
+  } finally { rmSync(file, { force: true }); }
+  github({ [A]: { ...now()[A], pauseAt: undefined, loseReply: undefined } });
+  await run(release, ['hook'], s);
+  assert.deepEqual(now()[A].prs.map((p) => p.auto), ['MERGE', 'SQUASH', null]);
+  assert.deepEqual(listed(s).off, {});
+});
+
+test('a later pause reports any earlier uncertain restore that could not be cancelled', async () => {
+  const s = K.store(); const file = join(LANE, 'paused.json'); github({ [A]: repoA() });
+  await run(pauseCommand, ['merges', 'add', A], s);
+  await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+  const kept = listed(s).off;
+  github({ [A]: { ...now()[A], pauseAt: 'merge', pauseNumber: 2, loseReply: 1, refuseUndo: 1 } });
+  try {
+    const result = await run(pauseCommand, ['off'], s);
+    assert.match(result.said, /could not confirm removal of #1 from auto-merge/);
+    assert.deepEqual(now()[A].prs.map((p) => p.auto), ['MERGE', null, null]);
+    assert.equal(calls().filter((l) => l.includes('--disable-auto')).length, 2);
+    assert.deepEqual(listed(s).off, kept);
+  } finally { rmSync(file, { force: true }); }
+});
+
+for (const readback of ['same request', 'unavailable', 'new head', 'different method', 'closed']) {
+  test('a lost reply can arrive after the first cancellation, readback ' + readback, async () => {
+    const s = K.store(); const file = join(LANE, 'paused.json'); github({ [A]: repoA() });
+    await run(pauseCommand, ['merges', 'add', A], s);
+    await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+    const kept = listed(s).off;
+    github({ [A]: { ...now()[A], pauseAt: 'merge', deferReply: 1, readback } });
+    try {
+      const result = await run(pauseCommand, ['off'], s);
+      assert.equal(now()[A].allow, false);
+      assert.equal(calls().filter((l) => l.includes('--auto')).length, 1);
+      if (readback !== 'same request') {
+        assert.match(result.said, /could not confirm removal of #1 from auto-merge/);
+        assert.equal(calls().filter((l) => l.includes('--disable-auto')).length, 1);
+      } else {
+        assert.deepEqual(now()[A].prs.map((p) => p.auto), [null, null, null]);
+        assert.equal(calls().filter((l) => l.includes('--disable-auto')).length, 2);
+      }
+      assert.deepEqual(listed(s).off, kept);
+    } finally { rmSync(file, { force: true }); }
+  });
+}
+
+test('without a new pause an uncertain restore asks for a check before another attempt', async () => {
+  const s = K.store(); github({ [A]: repoA() });
+  await run(pauseCommand, ['merges', 'add', A], s);
+  await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
+  github({ [A]: { ...now()[A], loseReply: 1 } });
+  const result = await run(pauseCommand, ['off'], s);
+  assert.match(result.said, /could not confirm auto-merge for #1: check GitHub, and if it isn't queued, put it back yourself \(gh pr merge --auto\)/);
+  assert.equal(now()[A].prs[0].auto, 'MERGE');
+  assert.equal(calls().filter((l) => l.includes('--disable-auto')).length, 0);
 });
 
 // Reason: a review of 0.4.6 (2026-12-21) began a pause inside the setting's change: the pull request was queued again
