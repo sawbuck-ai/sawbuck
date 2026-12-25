@@ -169,7 +169,7 @@ export function switchOn(store, opts = {}) {
     letGo(slug);
     said.push(`${slug}: auto-merge is back on${back.length ? `; ${nums(back)} put back in auto-merge` : ''}`);
     if (changed.length) said.push(`${slug}: ${nums(changed)} changed during the pause, or its commit was not kept: look at it, then put it back yourself (gh pr merge --auto)`);
-    if (lost.length) said.push(`${slug}: could not confirm auto-merge for ${nums(lost)}: check GitHub before trying again`);
+    if (lost.length) said.push(`${slug}: could not confirm auto-merge for ${nums(lost)}: check GitHub, and if it isn't queued, put it back yourself (gh pr merge --auto)`);
   }
   return said;
 }

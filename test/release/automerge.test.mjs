@@ -268,7 +268,7 @@ test('without a new pause an uncertain restore asks for a check before another a
   await run(pauseCommand, ['until', at(7200), '--said', 'local'], s);
   github({ [A]: { ...now()[A], loseReply: 1 } });
   const result = await run(pauseCommand, ['off'], s);
-  assert.match(result.said, /could not confirm auto-merge for #1: check GitHub before trying again/);
+  assert.match(result.said, /could not confirm auto-merge for #1: check GitHub, and if it isn't queued, put it back yourself \(gh pr merge --auto\)/);
   assert.equal(now()[A].prs[0].auto, 'MERGE');
   assert.equal(calls().filter((l) => l.includes('--disable-auto')).length, 0);
 });
