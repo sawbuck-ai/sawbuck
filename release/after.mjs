@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git, sh, lastLine } from './request.mjs';
 import { readManifest } from './checks.mjs';
-import { save, stateOf, held, heldElsewhere, supersededBy, when, publishedButNotServed, howToSayYes, codeOf, hookWired } from './state.mjs';
+import { save, stateOf, held, heldElsewhere, supersededBy, when, publishedButNotServed, howToWithdraw, codeOf, hookWired } from './state.mjs';
 import { load, yesHolds, inSession } from './approve.mjs';
 import { typed } from './yes.mjs';
 import { npmName, trustLeft, trustValidated, TRUST_HOURS } from './trust.mjs';
@@ -197,7 +197,7 @@ export function withdraw(store, id, said, opts = {}) {
   const { env = process.env, cli = plainCli, settings } = opts;
   const r = load(store, id, cli); const i = r.id; const w = r.withdraw_yes;
   if (inSession(env)) {
-    if (!(w && typed(w) && now() - w.at < 7200)) throw new Error(`taking a release's tag back is the owner's own act: ${howToSayYes(codeOf(r), cli(`release withdraw ${i} --said "..."`), { wired: hookWired(settings), cli }).replace('`approve ', '`withdraw ')}`);
+    if (!(w && typed(w) && now() - w.at < 7200)) throw new Error(`taking a release's tag back is the owner's own act: ${howToWithdraw(codeOf(r), cli(`release withdraw ${i} --said "..."`), { wired: hookWired(settings) })}`);
     said = w.said;
   }
   if (!String(said ?? '').trim()) throw new Error('say why, in the owner\'s words: --said "..."');
