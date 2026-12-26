@@ -17,6 +17,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **Two release commands saving the same record at once no longer lose one of the saves.** A command waiting its turn
   could remove the lock another had just taken (#63).
 
+<!-- covers: #64 -->
+
 ## 0.4.7 (2026-12-25): end a standing flag yourself
 
 - **`sawbuck unflag` ends a flag on a change you merged on purpose.** Such a change is never reverted, so its flag
