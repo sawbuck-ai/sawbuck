@@ -3,7 +3,7 @@
 //
 // They start only after the owner chose them in the session's dialog (the question word for word, his own answer in the
 // main conversation, never runwatch's), and only for patch and minor versions. Every automatic check must pass: on,
-// and on for this tool; not paused; a release before this one, and a step that is not major; the commit unchanged for
+// their answer still in the transcript it was recorded from, and on for this tool; not paused; a release before this one, and a step that is not major; the commit unchanged for
 // settleHours (2) on its branch; at most one a day for the tool; npm's trusted publisher not lapsed; no install script
 // added or changed, no new runtime dependency, the same commands; nothing new at the repository's top; no secret in
 // what changed and ships; size under half again. Then the checks before release, which must hold a CI step and
@@ -16,8 +16,8 @@ import { realpathSync } from 'node:fs';
 import { git, sh, request, resolveRepo, tagTaken, lastLine } from './request.mjs';
 import { readManifest, tagFor, versionReads, shipsFiles } from './checks.mjs';
 import { held, heldElsewhere } from './state.mjs';
-import { recordYes, sessionTranscript } from './approve.mjs';
-import { answerRows, chose, promptRows } from './yes.mjs';
+import { recordYes, sessionTranscript, sessionsFolder } from './approve.mjs';
+import { answerRows, chose, promptRows, typed } from './yes.mjs';
 import { tag } from './tag.mjs';
 import { after, autoLearned } from './after.mjs';
 export { autoLearned };
@@ -38,6 +38,19 @@ export const SECRETS = /github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|
 const EXAMPLE_KEYS = /AKIA[0-9A-Z]{9}EXAMPLE/g;   // keys published as examples in their makers' documentation, never live
 
 const rule = (store) => store.get('auto', 0);
+
+/** Why the owner's answer behind the standing rule can't be read back, or ''. The store alone is no proof: whoever can
+ * write it could turn automatic releases on. So the record must name an answer in a session's transcript, and that very
+ * row must still be a person's AUTO_YES to AUTO_Q: their yes to another question is not this one. Read at each check,
+ * never kept. If AUTO_Q's words ever change, accept the older ones here too, or every rule given to them stops. */
+export function autoUnread(r, opts = {}) {
+  const { env = process.env, projects = sessionsFolder(env) } = opts; const via = r?.via ?? {};
+  if (via.how !== 'answer' || via.line !== AUTO_YES || via.question !== AUTO_Q) return "the record names no answer of the owner's to Sawbuck's question";
+  let at; try { at = realpathSync.native(String(via.transcript)); } catch { return 'the transcript the record names is gone (Claude Code deletes old ones)'; }
+  let folder; try { folder = realpathSync.native(projects); } catch { folder = null; }
+  if (!folder || !at.startsWith(folder + sep)) return "the record names a file that is not a session's transcript";
+  return typed({ ...via, transcript: at }, env) ? '' : "the owner's answer is not in the transcript the record names";
+}
 
 /** The standing rule, put to the owner as a choice, word for word. */
 export const autoAsk = () => ({ questions: [{ question: AUTO_Q, header: 'Automatic', multiSelect: false, options: [
@@ -99,6 +112,10 @@ export function autoChecks(store, repo, m, version, opts = {}) {
   const { env = process.env, settleHours = 2 } = opts; const out = []; const add = (what, ok, said = '') => out.push({ what, ok: Boolean(ok), said });
   const r = rule(store); const name = m.name;
   add('automatic releases are on', r && !r.all_off, r ? (r.all_off?.why ?? '') : `never allowed: ${(opts.cli ?? plainCli)('release auto ask')}, then the owner's choice`);
+  if (r) {
+    const why = autoUnread(r, opts); const cli = opts.cli ?? plainCli;
+    add("the owner's answer behind automatic releases reads back", !why, `${why}: ask them again (${cli('release auto ask')}, then ${cli('release auto allow --answered')})`);
+  }
   if (r?.off?.[name]) add(`automatic releases are on for ${name}`, false, r.off[name].why);
   const pause = held(store) ?? heldElsewhere(opts.env); add('releases are not paused', !pause, pause ?? '');
   const last = lastReleased(repo, m, version, env); const nv = vparts(version); const lv = last ? vparts(last) : null;

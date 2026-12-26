@@ -7,6 +7,9 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **The line that approves a release says where it goes:** in the chat with Claude, not in a terminal. When a session
   can't take a release's tag back, it now gives you only the two ways to do that yourself, and no longer offers
   `sawbuck release ask`, which asks for a yes to the release.
+- **An automatic release first reads your answer back.** If the answer that turned automatic releases on is no longer in
+  its session's transcript, nothing goes out and you're asked again. Claude Code deletes old transcripts, after 30 days
+  unless you set `cleanupPeriodDays`.
 
 ## 0.4.8 (2026-12-25)
 
