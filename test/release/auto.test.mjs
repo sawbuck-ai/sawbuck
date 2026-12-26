@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
 import { join, dirname, sep } from 'node:path';
 import { openStore } from '../../release/store.mjs';
 import { kit } from './testkit.mjs';
@@ -78,6 +78,34 @@ test('auto ask and allow: the rule put as a choice; a hook\'s answer records not
   assert.throws(() => autoAllow(s, opts({ env })), /nothing recorded/); assert.equal(s.get('auto', 0), null);
   const u = t.answer(AUTO_Q, AUTO_YES); autoAllow(s, opts({ env }));
   assert.equal(s.get('auto', 0).via.row, u); assert.equal(s.get('auto', 0).bump, 'minor');
+});
+
+// Reason: the rule in the store is not proof of the owner's answer. A run reads that answer back first, so a record
+// nobody answered, or one that names a real answer to something else, releases nothing and makes no request.
+test("auto: the owner's answer must read back: gone, a hook's, runwatch's, to another question or outside the sessions' folder releases nothing", () => {
+  const READS = "the owner's answer behind automatic releases reads back";
+  const R = tool(); const s = allowed(); const rec = s.get('auto', 0); const path = rec.via.transcript; const talk = readFileSync(path, 'utf8');
+  const stops = (what, why) => {
+    const o = autoOne(s, R.d, opts());
+    assert.equal(o.released, false, what); assert.deepEqual(notOk(o), [READS], what);
+    assert.match(o.said.join('\n'), why, what); assert.match(o.said.join('\n'), /ask them again \(sawbuck release auto ask, then sawbuck release auto allow --answered\)/, what);
+    assert.deepEqual(s.every('req'), [], what); assert.ok(!R.remoteTags().includes('v1.2.4'), what);
+  };
+  const via = (x) => s.put('auto', 0, { ...rec, via: { ...rec.via, ...x } });
+  writeFileSync(path, ''); stops('the answer is gone', /answer is not in the transcript/);
+  rmSync(path); stops('the transcript is gone', /transcript the record names is gone/);
+  writeFileSync(path, talk.replace('"user_temporary"', '"hook"')); stops("a hook's answer", /answer is not in the transcript/);
+  writeFileSync(path, talk.replace('"type":"tool_result"', '"type":"tool_result","tool_use_id":"toolu_auto"'));
+  const guesses = join(K.HOME, '.local', 'state', 'runwatch', 'guess-log.jsonl'); K.write(dirname(guesses), { 'guess-log.jsonl': '{"kind":"auto","tool_use_id":"toolu_auto"}\n' });
+  stops("runwatch's answer", /answer is not in the transcript/); rmSync(guesses);
+  writeFileSync(path, talk);
+  const t = K.transcript(); const row = t.answer('Lunch?', AUTO_YES);
+  via({ transcript: t.path, row, question: 'Lunch?' }); stops('a real answer to another question', /no answer of the owner's to Sawbuck's question/);
+  via({ transcript: t.path, row }); stops("another question's row under the rule's own question", /answer is not in the transcript/);
+  const out = join(K.T, 'outside.jsonl'); writeFileSync(out, talk); via({ transcript: out }); stops("a file outside the sessions' folder", /not a session's transcript/);
+  s.put('auto', 0, { ...rec, via: undefined }); stops('a record that names no answer', /no answer of the owner's/);
+  s.put('auto', 0, rec); const o = autoOne(s, R.d, opts()); assert.equal(o.released, true, o.said.join('\n'));
+  assert.ok(o.checks.some((c) => c.what === READS && c.ok));
 });
 
 // Reason: with the rule and every check passing, the patch goes out on its own: tagged, its yes the standing rule.
