@@ -104,9 +104,17 @@ export function hookWired(settings = join(process.env.HOME || process.env.USERPR
 /** How the owner gives a yes: in the session (with the hook wired), as a choice, or in a terminal of their own. */
 export function howToSayYes(code, terminal, { wired = false, cli = plainCli } = {}) {
   return wired
-    ? `type in the session, as a message of its own: \`approve ${code}: <your words>\`; or have the session ask you as a choice (${cli(`release ask ${code.split(' ')[0]}`)}); or in a terminal of your own: \`${terminal}\``
+    ? `${inTheChat(`approve ${code}: <your words>`)}; or have the session ask you as a choice (${cli(`release ask ${code.split(' ')[0]}`)}); or in a terminal of your own: \`${terminal}\``
     : `in a terminal of your own: \`${terminal}\``;
 }
+
+/** A line the prompt hook takes, and where it goes: an owner pasted one into a terminal, where it is no command (2026-12-25). */
+const inTheChat = (line) => `in the chat with Claude, not in a terminal, as a message of its own: \`${line}\``;
+
+/** How the owner takes a tag back: their withdraw line where the hook is wired, or a terminal. Never `release ask`,
+ * whose choice is a yes to the release. */
+export const howToWithdraw = (code, terminal, { wired = false } = {}) =>
+  `${wired ? `${inTheChat(`withdraw ${code}: <why>`)}; or ` : ''}in a terminal of your own: \`${terminal}\``;
 
 /** The publish run passed and only a registry's check failed: a version staged for approval there, or not shown yet.
  * `again` would run a publish that already passed. */

@@ -156,6 +156,11 @@ test('withdraw: a session cannot without the owner\'s word; the owner\'s takes t
   const { R, s, id } = released({ after: [{ what: 'served', run: 'exit 1' }] });
   after(s, id, opts());
   assert.throws(() => withdraw(s, id, '', opts({ env: K.inSession })), /owner's own act/);
+  // the refusal offers the two ways to withdraw, and never `release ask`, whose choice is a yes to the release
+  const how = (wired) => { try { withdraw(s, id, '', opts({ env: K.inSession, settings: K.settings(wired) })); } catch (e) { return e.message.split("owner's own act: ")[1]; } return 'not refused'; };
+  const inTerminal = `in a terminal of your own: \`sawbuck release withdraw ${id} --said "..."\``;
+  assert.equal(how(true), `in the chat with Claude, not in a terminal, as a message of its own: \`withdraw ${id} ${s.get('req', id).commit.slice(0, 4)}: <why>\`; or ${inTerminal}`);
+  assert.equal(how(false), inTerminal);
   const tr = K.transcript(); const r0 = s.get('req', id); const line = `withdraw ${id} ${r0.commit.slice(0, 4)}: the workflow is wrong`;
   tr.user(line); await hook(s, JSON.stringify({ prompt: line, session_id: tr.session, transcript_path: tr.path }), opts({ waitMs: 0 }));
   withdraw(s, id, '', opts({ env: K.inSession }));

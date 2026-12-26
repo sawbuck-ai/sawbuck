@@ -60,7 +60,8 @@ test("with the hook in the owner's settings, a waiting request says the line to 
   writeFileSync(settings, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'npx -y sawbuck release hook' }] }] } }));
   assert.equal(hookWired(settings), true);
   const wired = howToSayYes('4 abcd', 'sawbuck release approve 4 --said "..."', { wired: true });
-  assert.match(wired, /`approve 4 abcd: <your words>`/); assert.match(wired, /sawbuck release ask 4/); assert.match(wired, /in a terminal of your own: `sawbuck release approve 4/);
+  // an owner pasted the line into a terminal, where it is no command (2026-12-25): it says where it goes
+  assert.match(wired, /^in the chat with Claude, not in a terminal, as a message of its own: `approve 4 abcd: <your words>`;/); assert.match(wired, /sawbuck release ask 4/); assert.match(wired, /in a terminal of your own: `sawbuck release approve 4/);
   assert.equal(howToSayYes('4 abcd', 'T', { wired: false }), 'in a terminal of your own: `T`');
   writeFileSync(settings, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ command: 'sawbuck hook' }] }] } }));
   assert.equal(hookWired(settings), false);
