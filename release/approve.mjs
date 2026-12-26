@@ -64,8 +64,11 @@ export function approve(store, id, said, opts = {}) {
   return recordYes(store, r, said, null, opts);
 }
 
+/** The folder Claude Code keeps every session's transcript under. */
+export const sessionsFolder = (env = process.env) => join(env.HOME || env.USERPROFILE || homedir(), '.claude', 'projects');
+
 /** This session's transcript: <projects>/<folder>/<CLAUDE_CODE_SESSION_ID>.jsonl, or null. */
-export function sessionTranscript(env = process.env, projects = join(env.HOME || env.USERPROFILE || homedir(), '.claude', 'projects')) {
+export function sessionTranscript(env = process.env, projects = sessionsFolder(env)) {
   const sid = String(env.CLAUDE_CODE_SESSION_ID ?? '');
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(sid)) return null;
   let dirs = []; try { dirs = readdirSync(projects); } catch { return null; }

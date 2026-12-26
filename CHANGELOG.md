@@ -2,6 +2,12 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## Unreleased
+
+- **An automatic release first reads your answer back.** If the answer that turned automatic releases on is no longer in
+  its session's transcript, nothing goes out and you're asked again. Claude Code deletes old transcripts, after 30 days
+  unless you set `cleanupPeriodDays`.
+
 ## 0.4.8 (2026-12-25)
 
 - **When a flagged change is already merged, the message at the end of a turn says so** and names `sawbuck unflag`
