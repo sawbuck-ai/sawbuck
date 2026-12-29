@@ -87,7 +87,7 @@ const protectedHere = (report.mandates || []).length > 0;
 // What the engine would answer were no protected path in the change: its own rule (deriveVerdict) without the mandate.
 // Under the hooks a protected path is the wall's to send back, or to spare when it was the person's own file committed
 // as it was; a gamed verdict is about the metrics.
-const nothingCertified = (metrics.some((m) => m.inert) && !metrics.some((m) => m.status === 'improved' && !m.tripwire)) || metrics.some((m) => m.unprovable === true);
+const nothingCertified = (metrics.some((m) => m.inert) && !metrics.some((m) => m.status === 'improved' && !m.tripwire)) || metrics.some((m) => m.unprovable === true || (m.guard && m.emptyTests));
 const alone = !protectedHere ? verdict : failedGuards.length ? 'fail' : gamedHere ? 'gamed' : nothingCertified ? 'inconclusive' : 'pass';
 // The goalposts this span moved, by the engine's own split (promptwheel 0.8.12 on): the paths its source-only re-run
 // does not take from the change. null when the engine did not say.
