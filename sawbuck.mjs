@@ -97,9 +97,10 @@ function inconclusiveWhy(rep, repo) {
   const m = ms.find((x) => x.inert) || ms[0];
   if (ms.some((x) => x.unprovable)) return 'a win here could not be re-proved, because the source-only re-run did not apply. Do not trust this green on its own.';
   if (setupFailure(rep)) return `the setup command failed ${setupFailure(rep)}. Fix "setup" in promptwheel.config.json, then check again.`;
-  // engine 0.9.5: Node exited 0 and its own summary counts zero tests, so nothing failed and nothing was measured
+  // engine 0.9.5: the command exited 0 and its own summary counts zero tests, so nothing failed and nothing was measured.
+  // No runner is named: 0.9.5 reads Node's summary, and the engine after it `cargo test`'s too
   const none = ms.find((x) => x.guard && x.emptyTests);
-  if (none) return `your test command ran, but Node found no tests, so nothing was checked ("${none.name || 'tests_pass'}"). Add a test, or fix which files the command finds, then check again.`;
+  if (none) return `your test command ran but found no tests, so nothing was checked ("${none.name || 'tests_pass'}"). Add a test, or point the command at your tests, then check again.`;
   // the contract the engine read: this checkout's own, or, in a linked worktree with none, the main checkout's (engine 0.8.22)
   const cfgFile = contractFile(repo), hasCfg = !!cfgFile;
   let cmd = '';
@@ -134,7 +135,7 @@ function detectedTests(repo) {
   if (['go.mod', 'Cargo.toml', 'pyproject.toml', 'setup.py', 'pytest.ini'].some(has)) return true;
   try { return !!JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts?.test; } catch { return false; }
 }
-// is the metric live (actually ran), or inert (never ran in isolation), or a Node run that found no tests?
+// is the metric live (actually ran), or inert (never ran in isolation), or a run that found no tests?
 const metricLive = (m) => !!m && !m.inert && !m.emptyTests && m.status !== 'unmeasurable' && m.before != null;
 const S_END = '# <<< sawbuck <<<';
 const BLOCK_RE = new RegExp(`${S_START}[\\s\\S]*?${S_END}\\n?`, 'g');   // exactly what attach --git puts in, so taking it out leaves the bytes that were there

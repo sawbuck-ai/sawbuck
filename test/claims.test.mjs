@@ -3192,10 +3192,10 @@ test('claim: a check whose Node run finds no tests says that, and attach does no
   const d = repo(true); rmSync(join(d, 'test'), { recursive: true, force: true }); save(d, 'no tests yet'); edit(d, 'src/add.js', (s) => s + '// x\n');
   const r = sb(d, 'check');
   assert.equal(r.code, 3, r.out);
-  assert.match(r.out, /inconclusive: your test command ran, but Node found no tests, so nothing was checked \("tests_pass"\)\. Add a test, or fix which files the command finds, then check again\./, r.out);
+  assert.match(r.out, /inconclusive: your test command ran but found no tests, so nothing was checked \("tests_pass"\)\. Add a test, or point the command at your tests, then check again\./, r.out);
   assert.doesNotMatch(r.out, /your tests fail before and after|no test command here/);
   save(d, 'a change'); const a = sb(d, 'attach');
-  assert.match(a.out, /could not measure anything here yet: your test command ran, but Node found no tests/, a.out); assert.doesNotMatch(a.out, /I can measure "tests_pass" here/);
+  assert.match(a.out, /could not measure anything here yet: your test command ran but found no tests/, a.out); assert.doesNotMatch(a.out, /I can measure "tests_pass" here/);
   // one test is enough, though the commit before it had none
   put(d, 'test/add.test.js', TEST); const one = sb(d, 'check');
   assert.equal(one.code, 0, one.out); assert.doesNotMatch(one.out, /found no tests/);
