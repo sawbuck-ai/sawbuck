@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## Unreleased
+## 0.4.9 (2026-12-29)
 
 - **The line that approves a release says where it goes:** in the chat with Claude, not in a terminal. When a session
   can't take a release's tag back, it now gives you only the two ways to do that yourself, and no longer offers
@@ -10,6 +10,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 - **An automatic release first reads your answer back.** If the answer that turned automatic releases on is no longer in
   its session's transcript, nothing goes out and you're asked again. Claude Code deletes old transcripts, after 30 days
   unless you set `cleanupPeriodDays`.
+
+<!-- covers: #65, #67, #68 -->
 
 ## 0.4.8 (2026-12-25)
 
