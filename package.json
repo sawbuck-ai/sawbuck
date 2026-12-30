@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@promptwheel/logbook": "0.11.3",
-    "promptwheel": "0.9.4"
+    "promptwheel": "0.9.5"
   },
   "files": [
     "sawbuck.mjs",
@@ -97,5 +97,5 @@
     "CHANGELOG.md",
     "CONTRACT.md"
   ],
-  "promptwheelAction": "280a42a7ecf2d8c889cfd0119c2451dd92b4b0f5"
+  "promptwheelAction": "95b63cb56be7b3a9c980e371697c7a60fcda848c"
 }
