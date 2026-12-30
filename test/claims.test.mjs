@@ -3186,6 +3186,20 @@ test('claim: an inconclusive check whose tests were stopped at their time limit 
   assert.match(o, /set "timeoutSec" \(seconds\) on it in promptwheel\.config\.json, then check again\./);
   assert.doesNotMatch(o, /your tests fail before and after this change/);
 });
+// engine 0.9.5: a Node run that exits 0 and finds no tests measures nothing (metrics[].emptyTests). Until Sawbuck read
+// that, its own hint was "your tests fail before and after this change", where nothing had failed (2026-12-29)
+test('claim: a check whose Node run finds no tests says that, and attach does not say it can measure', () => {
+  const d = repo(true); rmSync(join(d, 'test'), { recursive: true, force: true }); save(d, 'no tests yet'); edit(d, 'src/add.js', (s) => s + '// x\n');
+  const r = sb(d, 'check');
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /inconclusive: your test command ran but found no tests, so nothing was checked \("tests_pass"\)\. Add a test, or point the command at your tests, then check again\./, r.out);
+  assert.doesNotMatch(r.out, /your tests fail before and after|no test command here/);
+  save(d, 'a change'); const a = sb(d, 'attach');
+  assert.match(a.out, /could not measure anything here yet: your test command ran but found no tests/, a.out); assert.doesNotMatch(a.out, /I can measure "tests_pass" here/);
+  // one test is enough, though the commit before it had none
+  put(d, 'test/add.test.js', TEST); const one = sb(d, 'check');
+  assert.equal(one.code, 0, one.out); assert.doesNotMatch(one.out, /found no tests/);
+});
 test('claim: tests stopped at their time limit before a change, and failing after it, are named as that', () => {
   // the engine's `ran: "head"`: stopped at the base, ran and failed at the head
   const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd: 'if [ -f src/slow ]; then sleep 5; else exit 1; fi', extract: 'exit', direction: 'pass', guard: true, timeoutSec: 1 }] }) + '\n');

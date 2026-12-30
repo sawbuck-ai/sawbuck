@@ -2,6 +2,12 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## Unreleased
+
+- **A check that finds no tests says so.** When Node's test runner finds no tests, the check is now `inconclusive`
+  (exit 3) and tells you that. It used to pass. The pull request check fails on it too, so a new Node project needs one
+  test first, or `inconclusive: pass` in its workflow. `sawbuck attach` no longer says it can measure such a repo.
+
 ## 0.4.9 (2026-12-29)
 
 - **The line that approves a release says where it goes:** in the chat with Claude, not in a terminal. When a session

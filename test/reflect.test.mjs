@@ -72,3 +72,24 @@ test('reflect: a report that arrives cut is no verdict, never a crash', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A turn judged again whose commits also touch a protected path: the engine says "fail" for the path, so reflect works out
+// what it would have said without it. Engine 0.9.5 calls a Node run that found no tests inconclusive, never a pass; read
+// as a pass, the record said "the source earned the green" where nothing was measured (2026-12-29).
+test('reflect: beside a protected path, a Node run that found no tests has not earned the green', () => {
+  const { dir, env } = setupRepo();
+  try {
+    const said = (m) => {
+      const report = { verdict: 'fail', metrics: [{ name: 'tests_pass', guard: true, ok: true, status: 'unchanged', before: 1, after: 1, ...m }], mandates: [{ name: 'workflows-frozen', files: ['app.js'] }], gate: { goalposts: ['app.js'] } };
+      writeFileSync(join(dir, 'pw-stub.mjs'), `console.log(${JSON.stringify(JSON.stringify(report))}); process.exitCode = 1;\n`);
+      rmSync(join(dir, '.sawbuck'), { recursive: true, force: true });
+      const r = spawnSync(process.execPath, [REFLECT, '--repo', dir, '--answer', '--by', 'hook', '--was', ''], { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr); const rec = join(dir, '.sawbuck', 'results.json');
+      return { out: r.stdout, kind: existsSync(rec) ? (JSON.parse(readFileSync(rec, 'utf8')).latest || {}).kind : undefined };
+    };
+    const ran = said({}); assert.equal(ran.kind, 'verified', `with tests that ran, it is earned: ${ran.out}`);
+    const empty = said({ emptyTests: true }); assert.notEqual(empty.kind, 'verified', empty.out); assert.doesNotMatch(empty.out, /earned/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
