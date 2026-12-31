@@ -2,11 +2,13 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## Unreleased
+## 0.4.11 (2026-12-31)
 
 - **A `cargo test` or `go test` that finds no tests says so too.** The check is now `inconclusive` (exit 3) there, as it
   has been for Node's test runner since 0.4.10. It used to pass. The pull request check fails on it too, so a new Rust
   or Go project needs one test first, or `inconclusive: pass` in its workflow.
+
+<!-- covers: #71 -->
 
 ## 0.4.10 (2026-12-30)
 
