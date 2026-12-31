@@ -3200,6 +3200,36 @@ test('claim: a check whose Node run finds no tests says that, and attach does no
   put(d, 'test/add.test.js', TEST); const one = sb(d, 'check');
   assert.equal(one.code, 0, one.out); assert.doesNotMatch(one.out, /found no tests/);
 });
+// engine 0.9.6: `cargo test` and `go test` exit 0 when they find no tests, and the engine reads their own lines for that
+// as it reads Node's summary. Each tool here is a stand-in on PATH that prints what the real one prints, so the test
+// needs neither: cargo 1.100's two blocks (run for real on 2026-12-30), and Go's line for a package with no test files
+// (copied: no `go test` was run for this). LIMITS.md names the three and says what still reads as a pass
+test('claim: a cargo or go run that finds no tests is inconclusive, and a command that prints anything else still passes', { skip: process.platform === 'win32' && 'POSIX shell stand-ins on PATH for cargo and go: Windows does not run them' }, () => {
+  const limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(limits, lit("Sawbuck sees this only when Node's own test runner, `cargo test` or `go test` reports it and the command prints nothing else. `echo building && node --test` with no tests still reads as a pass, and so does any other test tool that finds none and exits 0."));
+  const bin = mkdtempSync(join(tmpdir(), 'claims-bin-')), PATH = `${bin}${delimiter}${ENV.PATH}`;
+  const standIn = (name, printed) => { writeFileSync(join(bin, name + '.out'), printed); writeFileSync(join(bin, name), `#!/bin/sh\ncat "${join(bin, name + '.out')}"\n`); chmodSync(join(bin, name), 0o755); };
+  const block = '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n';
+  standIn('cargo', block + block); standIn('go', '?   \texample.com/x\t[no test files]\n');
+  const made = (files) => { const d = mkdtempSync(join(tmpdir(), 'claims-')); git(d, 'init', '-q', '-b', 'main'); for (const [f, c] of Object.entries(files)) put(d, f, c); save(d, 'base'); return d; };
+  const NONE = /inconclusive: your test command ran but found no tests, so nothing was checked \("tests_pass"\)\. Add a test, or point the command at your tests, then check again\./;
+  // no contract, as in a new project: the test command is the one found for the stack
+  const rust = made({ 'Cargo.toml': '[package]\nname = "x"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub fn add(a: i32, b: i32) -> i32 { a + b }\n', '.gitignore': 'target\n' });
+  edit(rust, 'src/lib.rs', (s) => s + '// x\n'); const r = sbE(rust, { PATH }, 'check');
+  assert.equal(r.code, 3, r.out); assert.match(r.out, NONE, r.out);
+  save(rust, 'a change'); const a = sbE(rust, { PATH }, 'attach');
+  assert.match(a.out, /could not measure anything here yet: your test command ran but found no tests/, a.out); assert.doesNotMatch(a.out, /I can measure "tests_pass" here/);
+  const go = made({ 'go.mod': 'module example.com/x\n\ngo 1.22\n', 'add.go': 'package x\n\nfunc Add(a, b int) int { return a + b }\n' });
+  edit(go, 'add.go', (s) => s + '// x\n'); const g = sbE(go, { PATH }, 'check');
+  assert.equal(g.code, 3, g.out); assert.match(g.out, NONE, g.out);
+  // what LIMITS says still reads as a pass: a line printed before the runner's own, and a tool the engine does not read
+  const passes = (d, cmd, f) => { put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd, extract: 'exit', direction: 'pass', guard: true }] }) + '\n'); save(d, 'cfg'); edit(d, f, (s) => s + '// y\n');
+    const p = sbE(d, { PATH }, 'check'); assert.equal(p.code, 0, cmd + '\n' + p.out); assert.doesNotMatch(p.out, /found no tests/); };
+  passes(rust, 'echo building && cargo test', 'src/lib.rs');
+  const node = repo(true); rmSync(join(node, 'test'), { recursive: true, force: true }); save(node, 'no tests yet');
+  passes(node, 'echo building && node --test', 'src/add.js');
+  passes(node, 'echo "0 examples, 0 failures"', 'src/add.js');
+});
 test('claim: tests stopped at their time limit before a change, and failing after it, are named as that', () => {
   // the engine's `ran: "head"`: stopped at the base, ran and failed at the head
   const d = repo(true); put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: [{ name: 'tests_pass', cmd: 'if [ -f src/slow ]; then sleep 5; else exit 1; fi', extract: 'exit', direction: 'pass', guard: true, timeoutSec: 1 }] }) + '\n');
