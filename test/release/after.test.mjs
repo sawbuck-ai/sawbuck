@@ -3,7 +3,7 @@
 //   node --test test/release/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { kit } from './testkit.mjs';
 import { request } from '../../release/request.mjs';
@@ -125,7 +125,7 @@ test('a step no check answers for is said as not checked, and an "until" that na
 test('a check that was itself wrong: the receipt says to mend it and run after again, and that passes', () => {
   const { R, s, id } = released({ after: [{ what: 'served', run: 'exit 1' }] });
   const o = after(s, id, opts()); const t = receipt(o);
-  assert.ok(t.includes(`The fault is in the check itself: mend it in ${join(R.d, 'release.json')}, then \`sawbuck release after ${id}\``), t);
+  assert.ok(t.includes(`The fault is in the check itself: mend it in ${join(realpathSync.native(R.d), 'release.json')}, then \`sawbuck release after ${id}\``), t);
   assert.match(o.state, new RegExp(`In the check itself: mend it in release\\.json, then sawbuck release after ${id}$`));
   const m = JSON.parse(readFileSync(join(R.d, 'release.json'), 'utf8')); m.after[0].run = 'exit 0'; writeFileSync(join(R.d, 'release.json'), JSON.stringify(m));
   const o2 = after(s, id, opts()); assert.equal(o2.ok, true); assert.ok(!receipt(o2).includes('What now'));
