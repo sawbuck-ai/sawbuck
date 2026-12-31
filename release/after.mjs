@@ -12,6 +12,7 @@
 //  - again: a fault outside the repository (a registry's form, a service down): the same tag publishes again, on a yes
 //    that still holds (a new one is the owner's).
 //  - withdraw: a fault in it: the owner takes the tag back, here and on the remote, with their reason.
+//  - after, run again: a fault in the check itself, once it is mended in release.json, which is read as it lies.
 // GitHub is asked through gh (opts.gh, a command or a command and its first arguments) for runs of the tag that wait,
 // and, after a failure, for npm's own words when it refused the publish workflow. No gh, or no answer: neither is said.
 import { spawnSync } from 'node:child_process';
@@ -19,7 +20,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git, sh, lastLine } from './request.mjs';
-import { readManifest } from './checks.mjs';
+import { readManifest, fill, ownerSteps } from './checks.mjs';
 import { save, stateOf, held, heldElsewhere, supersededBy, when, publishedButNotServed, howToWithdraw, codeOf, hookWired } from './state.mjs';
 import { load, yesHolds, inSession } from './approve.mjs';
 import { typed } from './yes.mjs';
@@ -30,7 +31,6 @@ import { ghCommand } from '../gh-cmd.mjs';
 const plainCli = (a) => `sawbuck ${a}`;
 const now = () => Date.now() / 1000;
 const sleepS = (s) => { if (s > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.round(s * 1000)); };
-const fill = (x, r) => String(x).replaceAll('{version}', r.version).replaceAll('{tag}', r.tag);
 const BYTES = 'the registry serves the bytes the checks before release ran against';
 
 function receiptHead(r, title, asks) {
@@ -145,16 +145,16 @@ export function after(store, id, opts = {}) {
     if (wr.length) { r.waiting = wr.map(([workflow, url]) => ({ workflow, url, at: now() })); save(store, r, opts); return { ok: false, waiting: true, state: stateOf(r, store, opts) }; }
   }
   mkdirSync(receipts, { recursive: true }); const p = join(receipts, `receipt-release-${r.name}-${r.version}.md`);
-  const refused = r.after_ok ? '' : npmRefused(r, opts); const pkgName = npmName(r.repo);
+  const refused = r.after_ok ? '' : npmRefused(r, opts); const pkgName = npmName(r.repo); const steps = ownerSteps(m, r);
   const txt = receiptHead(r, r.after_ok ? 'released, every check after release passed' : 'TAGGED, and a check after release FAILED', r.after_ok ? 'none' : r.session)
     + `- **What:** ${r.name} ${r.version}, the tag \`${r.tag}\` on commit ${r.commit} (${r.remote}/${r.branch})\n`
     + `- **The owner's yes** (${when(r.approved.at)}): "${r.approved.said}"\n- **Tagged and pushed:** ${when(r.tagged)}, by Sawbuck\n\n`
     + '## Checks before release, on that commit\n\n' + r.steps.map((x) => `- ${x.ok ? 'ok' : 'NOT ok'}: ${x.what}`).join('\n') + '\n\n'
     + '## Checks after release\n\n' + (r.after.map((x) => `- ${x.ok ? 'ok' : 'FAILED'}: ${x.what}${x.ok ? '' : `\n\n\`\`\`\n${x.said}\n\`\`\``}`).join('\n') || '- the repository names no checks after release') + '\n'
-    + (m.owner_after_tag?.length ? `\n## The owner's tasks, by hand\n\n${m.owner_after_tag.map((w) => `- ${fill(w, r)}`).join('\n')}\n` : '')
+    + (steps.length ? `\n## The owner's tasks, by hand\n\n${steps.map((l) => `- ${l}`).join('\n')}\n` : '')
     + (r.after_ok ? '' : publishedButNotServed(r)
       ? `\n## What now\n\n- The publish ran and passed; a registry does not serve the version yet. If it waits there as a staged version, approve it, then \`${cli(`release after ${r.id}`)}\`. Again would run a publish that already passed.\n`
-      : `\n## What now\n\n- The fault is outside the repository (a registry's form, a service): \`${cli(`release again ${r.id}`)}\` publishes the same tag again${m.again ? '' : ' (release.json names no "again" command yet)'}.\n- The fault is in the repository: the owner's \`${cli(`release withdraw ${r.id} --said "..."`)}\` takes the tag back, or the next version number.\n`)
+      : `\n## What now\n\n- The fault is outside the repository (a registry's form, a service): \`${cli(`release again ${r.id}`)}\` publishes the same tag again${m.again ? '' : ' (release.json names no "again" command yet)'}.\n- The fault is in the repository: the owner's \`${cli(`release withdraw ${r.id} --said "..."`)}\` takes the tag back, or the next version number.\n- The fault is in the check itself: mend it in ${join(r.repo, 'release.json')}, then \`${cli(`release after ${r.id}`)}\` runs the checks after release again.\n`)
     + (refused ? `\n## npm refused the workflow\n\n- npm said: \`${refused}\`. Its trusted publisher for ${pkgName ?? 'the package'} does not allow this publish: never set, or set and unused for ${TRUST_HOURS} h, when npm closes it. The owner sets it at npm (their login and 2FA) and \`${cli(`release trust ${pkgName ?? 'PACKAGE'}`)}\` records it; then \`${cli(`release again ${r.id}`)}\`.\n` : '')
     + (r.again?.length ? r.again.map((a) => `\n- publish run again ${when(a.at)}: ${a.ok ? 'started' : 'not started'}`).join('') + '\n' : '')
     + (!r.after_ok && m.way_back?.length ? `\n## The way back, if this release has to go\n\n${m.way_back.map((w) => `- ${fill(w, r)}`).join('\n')}\n` : '');

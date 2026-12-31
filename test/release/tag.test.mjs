@@ -78,6 +78,13 @@ test('approved at its commit: the tag is made on it and pushed, nothing else; it
   assert.throws(() => tag(s, r.id, opts()), /tagged already/);
 });
 
+// Reason: right after the tag no check after release has run, so every step is the owner's, in either form, in words.
+test('the lines after the tag give each step of "owner_after_tag", plain words or {"say", "until"}, as the owner\'s', () => {
+  const { s, r } = asked({ owner_after_tag: ['look at {version}', { say: 'create the release page for {tag}', until: 'the site lists {version}' }] }); approve(s, r.id, 'yes, this one', opts());
+  const said = tag(s, r.id, opts());
+  assert.ok(said.includes('  yours, by hand: look at 1.2.3')); assert.ok(said.includes('  yours, by hand: create the release page for v1.2.3'), said.join('\n'));
+});
+
 // Reason: a yes does not keep for ever: a day and more old, it tags nothing.
 test('a yes a day and more old tags nothing', () => {
   const { R, s, r } = asked(); approve(s, r.id, 'ship', opts());

@@ -61,7 +61,7 @@ test('a Drupal module: no v in its tag, the drupal.org remote, the release page 
   P.g('remote', 'add', 'drupal', 'git@git.drupal.org:project/drupalmod.git');
   const o = init(P.d, { env: K.ENV }); const m = rj(P.d);
   assert.equal(m.tag, '{version}'); assert.equal(m.remote, 'drupal'); assert.equal(m.version, 'ask');
-  assert.match(m.owner_after_tag[0], /drupal\.org\/project\/drupalmod/); assert.ok(m.preflight.some((c) => /no \.info\.yml names a version/.test(c.what)));
+  assert.match(m.owner_after_tag[0].say, /drupal\.org\/project\/drupalmod/); assert.ok(m.after.some((c) => c.what === m.owner_after_tag[0].until), 'its "until" names a check after release'); assert.ok(m.preflight.some((c) => /no \.info\.yml names a version/.test(c.what)));
   assert.ok(o.said.includes('  no workflow: pushing the tag is the whole release'));
 });
 

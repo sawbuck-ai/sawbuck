@@ -98,6 +98,39 @@ test('the moving tag is not moved while an after-check fails; once they pass it 
   assert.match(R.remoteTags(), /refs\/tags\/v1$/m); assert.match(receipt(o), /ok: the moving tag v1 points at this release/);
 });
 
+// Reason: a step of the owner's that names the check that shows it done is theirs until that check passes, and then no
+// more, though another check failed: followed again, "Add new release" makes a second release page.
+test('a step in "owner_after_tag" may be {"say", "until"}: in the receipt until its check passes, then left out', () => {
+  const page = { say: 'create the release page for {tag}', until: 'the site lists {version}' };
+  const { R, s, id } = released({ owner_after_tag: [page], after: [{ what: 'the site lists {version}', run: FLAG('listed-{version}') }, { what: 'it installs', run: 'exit 1' }] });
+  const t = receipt(after(s, id, opts()));
+  assert.match(t, /## The owner's tasks, by hand\n\n- yours still, its check has not passed: create the release page for v1\.2\.3\n/);
+  K.write(R.d, { 'listed-1.2.3': '' }); const o2 = after(s, id, opts()); const t2 = receipt(o2);
+  assert.equal(o2.ok, false); assert.match(t2, /ok: the site lists 1\.2\.3/);
+  assert.ok(!t2.includes('create the release page')); assert.ok(!t2.includes("The owner's tasks"));
+});
+
+// Reason: a step in plain words, or whose "until" names no check there, may be done already once the checks after
+// release have run: the receipt says nothing checked it, never that it is the owner's to do.
+test('a step no check answers for is said as not checked, and an "until" that names no check says so', () => {
+  const { s, id } = released({ owner_after_tag: ['look at the page of {version}', { say: 'tell the list', until: 'the site lsts {version}' }], after: [{ what: 'the site lists {version}', run: 'exit 0' }] });
+  const t = receipt(after(s, id, opts()));
+  assert.match(t, /- not checked by Sawbuck, it may be done already, so look first: look at the page of 1\.2\.3\n/);
+  assert.match(t, /look first \(its "until" names no check after release: the site lsts 1\.2\.3\): tell the list\n/);
+  assert.ok(!t.includes('- yours'));
+});
+
+// Reason: a check after release can itself be wrong: the receipt names that way on too, and it works as it says, the
+// check read from release.json as it was mended.
+test('a check that was itself wrong: the receipt says to mend it and run after again, and that passes', () => {
+  const { R, s, id } = released({ after: [{ what: 'served', run: 'exit 1' }] });
+  const o = after(s, id, opts()); const t = receipt(o);
+  assert.ok(t.includes(`The fault is in the check itself: mend it in ${join(R.d, 'release.json')}, then \`sawbuck release after ${id}\``), t);
+  assert.match(o.state, new RegExp(`In the check itself: mend it in release\\.json, then sawbuck release after ${id}$`));
+  const m = JSON.parse(readFileSync(join(R.d, 'release.json'), 'utf8')); m.after[0].run = 'exit 0'; writeFileSync(join(R.d, 'release.json'), JSON.stringify(m));
+  const o2 = after(s, id, opts()); assert.equal(o2.ok, true); assert.ok(!receipt(o2).includes('What now'));
+});
+
 // Reason: after_release runs once every check after release passes, each command once; one that fails is said, the
 // release does not read as done, and the next after runs only that one.
 test('after_release: not while a check fails; once they pass each runs once; a failed one runs again alone', () => {

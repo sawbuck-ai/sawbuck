@@ -181,7 +181,7 @@ export function draft(repo, f, { env = process.env, cli = plainCli } = {}) {
   if (k.includes('drupal')) {
     m.remote = f.drupal_remote ?? 'origin';
     pre.push({ what: 'no .info.yml names a version (drupal.org writes it)', run: "! grep -lE '^version:' *.info.yml" }, { what: 'composer.json is valid', run: 'composer validate --no-check-publish --quiet' });
-    m.owner_after_tag = [`create the release for {tag} at https://www.drupal.org/project/${f.drupal} (Edit > Releases > Add new release): drupal.org packages a tag only once its release is made`];
+    m.owner_after_tag = [{ say: `create the release for {tag} at https://www.drupal.org/project/${f.drupal} (Edit > Releases > Add new release): drupal.org packages a tag only once its release is made`, until: 'drupal.org lists {version}' }];
     after.push({ what: 'drupal.org lists {version}', run: `curl -fsS https://updates.drupal.org/release-history/${f.drupal}/current | grep -q '<version>{version}</version>' || exit 75` });
     m.after_minutes = 120; m.way_back = ['unpublish the release at drupal.org (a release there is never deleted)'];
     if (!f.drupal_remote) todo.push('no remote here points at drupal.org: add it (git remote add drupal git@git.drupal.org:project/<name>.git) and set "remote"');
