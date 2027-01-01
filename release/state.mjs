@@ -135,7 +135,7 @@ export function stateOf(r, store, { cli = plainCli, settings } = {}) {
   if (r.receipt && !r.after_ok && publishedButNotServed(r)) return `TAGGED and published; a registry does not serve it yet: if it waits as a staged version, approve it there, then ${cli(`release after ${r.id}`)} (again would run a publish that passed)`;
   if (r.receipt) {
     return r.after_ok ? `released: the receipt is ${r.receipt}`
-      : `TAGGED, and a check after release failed: ${r.receipt}. Outside the repository: ${cli(`release again ${r.id}`)}. In it: the owner's ${cli(`release withdraw ${r.id} --said "..."`)}, or the next version`;
+      : `TAGGED, and a check after release failed: ${r.receipt}. Outside the repository: ${cli(`release again ${r.id}`)}. In it: the owner's ${cli(`release withdraw ${r.id} --said "..."`)}, or the next version. In the check itself: mend it in release.json, then ${cli(`release after ${r.id}`)}`;
   }
   if (r.tagged) return `tagged ${when(r.tagged, true)}: the publish runs; next: ${cli(`release after ${r.id}`)}`;
   if (r.approved) return `approved ("${r.approved.said}"); next: ${cli(`release tag ${r.id}`)}`;

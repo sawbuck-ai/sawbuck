@@ -13,6 +13,26 @@ export const versionReads = (v) => typeof v === 'string' && VERSION.test(v);
 /** The tag for a version: release.json's pattern, v{version} unless it names another. */
 export const tagFor = (m, version) => String(m.tag ?? 'v{version}').replaceAll('{version}', version);
 
+/** A line of release.json's for this request: {version} and {tag} are its own. */
+export const fill = (x, r) => String(x).replaceAll('{version}', r.version).replaceAll('{tag}', r.tag);
+
+/** The steps of "owner_after_tag" that are still the owner's on request r, each with how it stands. A step is plain
+ * words, or {"say", "until"}: until is the "what" of the check after release that shows it done. Before those checks
+ * have run every step is the owner's, by hand. Afterwards one whose check passed is left out, and one that names no
+ * check there is not said to be theirs: a Drupal module's receipt told its owner to make the release page 19 hours
+ * after they had, under its own line that drupal.org offered the version (mcp_tools 1.0.0-beta54, 2026-12-30). */
+export function ownerSteps(m, r) {
+  const ran = r.after && new Map(r.after.map((x) => [x.what, x.ok])); const out = [];
+  for (const w of m.owner_after_tag ?? []) {
+    const step = w && typeof w === 'object' ? w : { say: w };
+    const until = step.until ? fill(step.until, r) : null; const ok = ran?.get(until);
+    if (ok) continue;
+    out.push(`${!ran ? 'yours, by hand' : ok === false ? 'yours still, its check has not passed'
+      : `not checked by Sawbuck, it may be done already, so look first${until ? ` (its "until" names no check after release: ${until})` : ''}`}: ${fill(step.say ?? JSON.stringify(w), r)}`);
+  }
+  return out;
+}
+
 /** Does the text hold the version as itself: not inside 1.2.30, 11.2.3 or 1.2.3.4? */
 export const hasVersion = (text, version) => new RegExp(`(?<![\\d.])${escape(version)}(?![\\d.])`).test(String(text ?? ''));
 

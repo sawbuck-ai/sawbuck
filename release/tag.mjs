@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, tagTaken } from './request.mjs';
-import { readManifest } from './checks.mjs';
+import { readManifest, ownerSteps } from './checks.mjs';
 import { save, stateOf, held, heldElsewhere, supersededBy } from './state.mjs';
 import { load, yesHolds } from './approve.mjs';
 
@@ -40,7 +40,7 @@ export function tag(store, id, opts = {}) {
   if (git(repo, ['status', '--porcelain'], env).out) throw new Error('the tree has changes since the checks before release: ask again');
   const why = tagTaken(repo, r.remote, r.tag, env); if (why) throw new Error(`${why}: nothing is pushed`);
   const m = readManifest(repo); const said = [];
-  const byHand = () => { for (const w of m.owner_after_tag ?? []) said.push(`  yours, by hand: ${String(w).replaceAll('{version}', r.version).replaceAll('{tag}', r.tag)}`); };
+  const byHand = () => { for (const l of ownerSteps(m, r)) said.push(`  ${l}`); };
 
   if (m.release) {   // the repository's own release command does the chain and the tag: run once, no keyboard, its output kept
     const cmd = String(m.release).replaceAll('{branch}', r.from_branch ?? '').replaceAll('{id}', String(i)).replaceAll('{version}', r.version);

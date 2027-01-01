@@ -2,6 +2,15 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
+## Unreleased
+
+- **A release's receipt no longer asks you for a step you've done.** In `release.json`, a step in `owner_after_tag` can
+  name the check after release that shows it's done: `{"say": "...", "until": "<that check's what>"}`. Once the check
+  passes, the receipt leaves the step out. A step that names no check is now marked "not checked", so you look before
+  you repeat it. `sawbuck release init` writes the new form for a Drupal module.
+- **When a check after release was itself wrong, the receipt says what to do:** mend it in `release.json`, then run
+  `sawbuck release after <N>` again.
+
 ## 0.4.11 (2026-12-31)
 
 - **A `cargo test` or `go test` that finds no tests says so too.** The check is now `inconclusive` (exit 3) there, as it
