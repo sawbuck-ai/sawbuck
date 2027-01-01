@@ -98,7 +98,7 @@ function inconclusiveWhy(rep, repo) {
   if (ms.some((x) => x.unprovable)) return 'a win here could not be re-proved, because the source-only re-run did not apply. Do not trust this green on its own.';
   if (setupFailure(rep)) return `the setup command failed ${setupFailure(rep)}. Fix "setup" in promptwheel.config.json, then check again.`;
   // engine 0.9.5: the command exited 0 and its own summary counts zero tests, so nothing failed and nothing was measured.
-  // No runner is named: 0.9.5 reads Node's summary, and 0.9.6 `cargo test`'s and `go test`'s too
+  // No runner is named: 0.9.5 reads Node's summary, 0.9.6 `cargo test`'s and `go test`'s too, and 0.9.7 ten more
   const none = ms.find((x) => x.guard && x.emptyTests);
   if (none) return `your test command ran but found no tests, so nothing was checked ("${none.name || 'tests_pass'}"). Add a test, or point the command at your tests, then check again.`;
   // the contract the engine read: this checkout's own, or, in a linked worktree with none, the main checkout's (engine 0.8.22)
