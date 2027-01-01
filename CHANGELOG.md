@@ -2,7 +2,7 @@
 
 What was found and fixed in each version, newest first. For versions before 0.1.73 see the release notes at [github.com/sawbuck-ai/sawbuck/releases](https://github.com/sawbuck-ai/sawbuck/releases). 0.1.72 was never published. Nor was 0.2.12: what it holds went out with 0.2.13.
 
-## Unreleased
+## 0.4.12 (2027-01-01)
 
 - **Ten more test tools that find no tests say so too:** unittest (before Python 3.12), Bun, Deno, RSpec, minitest,
   ExUnit, PHPUnit, Pest, Mocha and Gradle. The check is now `inconclusive` (exit 3) there, as it has been for `cargo test`
@@ -14,6 +14,8 @@ What was found and fixed in each version, newest first. For versions before 0.1.
   you repeat it. `sawbuck release init` writes the new form for a Drupal module.
 - **When a check after release was itself wrong, the receipt says what to do:** mend it in `release.json`, then run
   `sawbuck release after <N>` again.
+
+<!-- covers: #73, #74 -->
 
 ## 0.4.11 (2026-12-31)
 
