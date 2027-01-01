@@ -4,6 +4,10 @@ What was found and fixed in each version, newest first. For versions before 0.1.
 
 ## Unreleased
 
+- **Ten more test tools that find no tests say so too:** unittest (before Python 3.12), Bun, Deno, RSpec, minitest,
+  ExUnit, PHPUnit, Pest, Mocha and Gradle. The check is now `inconclusive` (exit 3) there, as it has been for `cargo test`
+  and `go test` since 0.4.11. It used to pass. The pull request check fails on it too, so a new project on one of them
+  needs one test first, or `inconclusive: pass` in its workflow.
 - **A release's receipt no longer asks you for a step you've done.** In `release.json`, a step in `owner_after_tag` can
   name the check after release that shows it's done: `{"say": "...", "until": "<that check's what>"}`. Once the check
   passes, the receipt leaves the step out. A step that names no check is now marked "not checked", so you look before

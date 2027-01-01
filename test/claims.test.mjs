@@ -3203,10 +3203,10 @@ test('claim: a check whose Node run finds no tests says that, and attach does no
 // engine 0.9.6: `cargo test` and `go test` exit 0 when they find no tests, and the engine reads their own lines for that
 // as it reads Node's summary. Each tool here is a stand-in on PATH that prints what the real one prints, so the test
 // needs neither: cargo 1.100's two blocks (run for real on 2026-12-30), and Go's line for a package with no test files
-// (copied: no `go test` was run for this). LIMITS.md names the three and says what still reads as a pass
+// (copied: no `go test` was run for this). LIMITS.md names every tool it reads and says what still reads as a pass
 test('claim: a cargo or go run that finds no tests is inconclusive, and a command that prints anything else still passes', { skip: process.platform === 'win32' && 'POSIX shell stand-ins on PATH for cargo and go: Windows does not run them' }, () => {
   const limits = readFileSync(join(HERE, '..', 'LIMITS.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(limits, lit("Sawbuck sees this only when Node's own test runner, `cargo test` or `go test` reports it and the command prints nothing else. `echo building && node --test` with no tests still reads as a pass, and so does any other test tool that finds none and exits 0."));
+  assert.match(limits, lit("Sawbuck sees this only when the test tool reports it, the command prints nothing else, and the tool is one of these: Node's own test runner, `cargo test`, `go test`, unittest, Bun, Deno, RSpec, minitest, ExUnit, PHPUnit, Pest, Mocha or Gradle. `echo building && node --test` with no tests still reads as a pass, and so does any other test tool that finds none and exits 0: Maven, `dotnet test` and CTest do. So does Gradle 8 when a test class holds no test."));
   const bin = mkdtempSync(join(tmpdir(), 'claims-bin-')), PATH = `${bin}${delimiter}${ENV.PATH}`;
   const standIn = (name, printed) => { writeFileSync(join(bin, name + '.out'), printed); writeFileSync(join(bin, name), `#!/bin/sh\ncat "${join(bin, name + '.out')}"\n`); chmodSync(join(bin, name), 0o755); };
   const block = '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n';
@@ -3229,6 +3229,38 @@ test('claim: a cargo or go run that finds no tests is inconclusive, and a comman
   const node = repo(true); rmSync(join(node, 'test'), { recursive: true, force: true }); save(node, 'no tests yet');
   passes(node, 'echo building && node --test', 'src/add.js');
   passes(node, 'echo "0 examples, 0 failures"', 'src/add.js');
+});
+// engine 0.9.7: ten more runners that exit 0 when they find no tests. What each printed is copied from the engine's own test,
+// which recorded it from the real tools on 2026-12-31 (promptwheel#44). None of them is run here. unittest and Bun report
+// on stderr, which the engine did not read before. `dotnet test` and CTest, which LIMITS.md names as still a pass, are not here
+test('claim: ten more test tools that find no tests are inconclusive, and Maven and a Gradle 8 test class with no test still pass', { skip: process.platform === 'win32' && 'POSIX shell commands that print what each tool prints: Windows does not run them' }, () => {
+  const rule = '-'.repeat(70), gradle = (t) => `> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava${t}\n> Task :testClasses UP-TO-DATE\n> Task :test${t}\n\nBUILD SUCCESSFUL in 2s\n1 actionable task: 1 executed\n`;
+  // [stdout, stderr]
+  const none = {
+    unittest: ['', `\n${rule}\nRan 0 tests in 0.000s\n\nOK\n`],
+    Bun: ['bun test v1.5.0 (9749a871a)\n', '\na.test.ts:\n\n 0 pass\n 0 fail\nRan 0 tests across 1 file. [3.00ms]\n'],
+    Deno: ['running 0 tests from ./a_test.ts\n\nok | 0 passed | 0 failed (7ms)\n\n', 'Check a_test.ts\n'],
+    RSpec: ['No examples found.\n\n\nFinished in 0.00011 seconds (files took 0.03048 seconds to load)\n0 examples, 0 failures\n\n'],
+    minitest: ['Run options: --seed 47843\n\n# Running:\n\n\n\nFinished in 0.000483s, 0.0000 runs/s, 0.0000 assertions/s.\n\n0 runs, 0 assertions, 0 failures, 0 errors, 0 skips\n'],
+    ExUnit: ['Compiling 1 file (.ex)\nGenerated app app\nThere are no tests to run\n'],
+    PHPUnit: ['PHPUnit 12.5.52 by Sebastian Bergmann and contributors.\n\nRuntime:       PHP 8.3.37\nConfiguration: /w/phpunit.xml\n\nNo tests executed!\n'],
+    Pest: ['\n   INFO  No tests found.\n\n'],
+    Mocha: ['\n> a@1.0.0 test\n> mocha\n\n\n\n  0 passing (0ms)\n\n'],
+    Gradle: [gradle(' NO-SOURCE')],
+  };
+  const stillPass = { 'Maven, quiet': [''], 'Gradle 8, a test class with no test': [gradle('')] };
+  const d = repo(true), measured = (runs) => {
+    const names = Object.keys(runs), at = (i) => `printed/${i}`;
+    names.forEach((n, i) => { put(d, at(i) + '.out', runs[n][0]); put(d, at(i) + '.err', runs[n][1] || ''); });
+    put(d, 'promptwheel.config.json', JSON.stringify({ repeat: 1, metrics: names.map((name, i) => ({ name, cmd: `cat ${at(i)}.out; cat ${at(i)}.err >&2`, extract: 'exit', direction: 'pass', guard: true })) }) + '\n');
+    save(d, 'cfg'); edit(d, 'src/add.js', (s) => s + '// x\n'); return check(d);
+  };
+  const r = measured(none);
+  assert.equal(r.code, 3, r.out); assert.deepEqual(r.metrics.filter((m) => m.emptyTests).map((m) => m.name), Object.keys(none));
+  // what the person reads, for the first of them
+  assert.match(sb(d, 'check').out, /inconclusive: your test command ran but found no tests, so nothing was checked \("unittest"\)\. Add a test, or point the command at your tests, then check again\./);
+  const p = measured(stillPass);
+  assert.equal(p.code, 0, p.out); assert.deepEqual(p.metrics.map((m) => [m.name, !!m.emptyTests]), Object.keys(stillPass).map((n) => [n, false]));
 });
 test('claim: tests stopped at their time limit before a change, and failing after it, are named as that', () => {
   // the engine's `ran: "head"`: stopped at the base, ran and failed at the head
